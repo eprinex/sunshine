@@ -1,0 +1,440 @@
+import 'dart:io';
+import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sunshine_life_hub/features/annotate/annotation_storage_service.dart';
+import 'package:sunshine_life_hub/features/annotate/annotation_model.dart';
+import 'package:sunshine_life_hub/features/annotate/folder_storage_service.dart';
+import 'package:sunshine_life_hub/features/annotate/folder_model.dart';
+import 'package:sunshine_life_hub/models/backup/backup_enums.dart';
+import 'package:sunshine_life_hub/models/backup/backup_metadata.dart';
+import 'package:sunshine_life_hub/models/backup/backup_result.dart';
+import 'package:sunshine_life_hub/models/backup/project_metadata.dart';
+import 'package:sunshine_life_hub/models/backup/annotation_metadata.dart';
+import 'package:sunshine_life_hub/models/backup/progress_info.dart';
+import 'package:sunshine_life_hub/models/backup/offline_operation.dart';
+import 'package:sunshine_life_hub/services/backup/firestore_service.dart';
+import 'package:sunshine_life_hub/services/backup/storage_service.dart';
+import 'package:sunshine_life_hub/services/backup/delta_sync_manager.dart';
+import 'package:sunshine_life_hub/services/backup/debounce_timer.dart';
+import 'package:sunshine_life_hub/services/backup/offline_queue_manager.dart';
+import 'package:sunshine_life_hub/services/backup/backup_logger.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:uuid/uuid.dart';
+
+class BackupService {
+  final FirestoreService _firestoreService;
+  final StorageService _storageService;
+  final AnnotationStorageService _localStorage;
+  final DeltaSyncManager _deltaSyncManager;
+  final DebounceTimer _debounceTimer;
+  final OfflineQueueManager _offlineQueue;
+  final FirebaseAuth _auth;
+  final Connectivity _connectivity;
+  final Uuid _uuid = const Uuid();
+
+  static BackupService? _instance;
+
+  BackupService._({
+    required FirestoreService firestoreService,
+    required StorageService storageService,
+    required AnnotationStorageService localStorage,
+    required DeltaSyncManager deltaSyncManager,
+    required DebounceTimer debounceTimer,
+    required OfflineQueueManager offlineQueue,
+    required FirebaseAuth auth,
+    Connectivity? connectivity,
+  })  : _firestoreService = firestoreService,
+        _storageService = storageService,
+        _localStorage = localStorage,
+        _deltaSyncManager = deltaSyncManager,
+        _debounceTimer = debounceTimer,
+        _offlineQueue = offlineQueue,
+        _auth = auth,
+        _connectivity = connectivity ?? Connectivity();
+
+  static Future<BackupService> getInstance({
+    FirestoreService? firestoreService,
+    StorageService? storageService,
+    AnnotationStorageService? localStorage,
+    DeltaSyncManager? deltaSyncManager,
+    DebounceTimer? debounceTimer,
+    OfflineQueueManager? offlineQueue,
+    FirebaseAuth? auth,
+  }) async {
+    if (_instance == null) {
+      // Import SharedPreferences at the top of the file
+      final prefs = await SharedPreferences.getInstance();
+      
+      final service = BackupService._(
+        firestoreService: firestoreService ?? FirestoreService(),
+        storageService: storageService ?? StorageService(),
+        localStorage: localStorage ?? AnnotationStorageService(),
+        deltaSyncManager: deltaSyncManager ?? DeltaSyncManager(prefs),
+        debounceTimer: debounceTimer ?? DebounceTimer(),
+        offlineQueue: offlineQueue ?? OfflineQueueManager(prefs),
+        auth: auth ?? FirebaseAuth.instance,
+      );
+      _instance = service;
+    }
+    return _instance!;
+  }
+
+  String? get _userId => _auth.currentUser?.uid;
+
+  /// Schedule automatic backup with debounce
+  Future<void> scheduleBackup({
+    required BackupType type,
+    Duration debounceDelay = const Duration(seconds: 5),
+  }) async {
+    BackupLogger.info('Scheduling backup: type=$type');
+    _debounceTimer.schedule(() async {
+      try {
+        // Check connectivity before attempting backup
+        final connectivityResult = await _connectivity.checkConnectivity();
+        final isOnline = connectivityResult.any((result) =>
+            result == ConnectivityResult.mobile ||
+            result == ConnectivityResult.wifi ||
+            result == ConnectivityResult.ethernet);
+
+        if (!isOnline) {
+          BackupLogger.warning('Device offline, adding backup to queue');
+          // Add to offline queue if offline
+          await _addToOfflineQueue(type);
+          return;
+        }
+
+        BackupLogger.info('Starting scheduled backup: type=$type');
+        // Perform backup if online
+        if (type == BackupType.delta) {
+          await backupDelta(onProgress: (_) {});
+        } else {
+          await backupAll(onProgress: (_) {});
+        }
+        BackupLogger.info('Scheduled backup completed successfully');
+      } catch (e, stackTrace) {
+        BackupLogger.error('Scheduled backup failed', e, stackTrace);
+      }
+    });
+  }
+
+  /// Add backup operation to offline queue
+  Future<void> _addToOfflineQueue(BackupType type) async {
+    try {
+      BackupLogger.info('Adding backup to offline queue: type=$type');
+      final operation = OfflineOperation(
+        id: _uuid.v4(),
+        type: OperationType.backup,
+        dataType: DataType.project, // Generic for now
+        data: {
+          'backupType': type.name,
+          'timestamp': DateTime.now().toIso8601String(),
+        },
+        timestamp: DateTime.now(),
+      );
+
+      await _offlineQueue.enqueue(operation);
+      BackupLogger.info('Backup added to offline queue successfully');
+    } catch (e, stackTrace) {
+      BackupLogger.error('Failed to add backup to offline queue', e, stackTrace);
+    }
+  }
+
+  /// Full backup of all data
+  Future<BackupResult> backupAll({
+    required ProgressCallback onProgress,
+  }) async {
+    if (_userId == null) {
+      BackupLogger.error('Backup failed: User not authenticated');
+      return BackupResult.failure('User not authenticated', Duration.zero);
+    }
+
+    BackupLogger.info('Starting full backup for user: $_userId');
+    final startTime = DateTime.now();
+
+    try {
+      // 1. Load all local data
+      BackupLogger.info('Loading local projects');
+      onProgress(ProgressInfo(operation: 'backup', current: 1, total: 10, currentItem: 'Loading projects'));
+      
+      // Load from FolderStorageService (primary storage used by UI)
+      final folderService = FolderStorageService();
+      final folderItems = await folderService.loadAll();
+      
+      // Convert ALL folder items to ProjectMetadata (including pure folders)
+      final projects = <ProjectMetadata>[];
+      final deletedProjectIds = <String>[]; // Track deleted items for cloud cleanup
+
+      for (final item in folderItems.values) {
+        if (item.deletedAt != null) {
+          // Collect deleted project IDs for Firestore cleanup
+          if (item.projectId != null) {
+            deletedProjectIds.add(item.projectId!);
+          }
+          continue; // skip trashed items from backup
+        }
+
+        if (item.type == FolderItemType.folder) {
+          // Pure folder — no projectId, but we still need to back up hierarchy
+          projects.add(ProjectMetadata(
+            id: item.id, // use folderItem.id as the backup key
+            name: item.name,
+            type: ProjectType.canvas, // placeholder type for folders
+            createdAt: item.createdAt,
+            annotationCount: 0,
+            folderItemId: item.id,
+            parentId: item.parentId,
+            childIds: item.childIds,
+            colorValue: item.colorValue,
+            folderItemType: FolderItemType.folder,
+          ));
+        } else if (item.projectId != null) {
+          // Image or canvas project
+          projects.add(ProjectMetadata(
+            id: item.projectId!,
+            name: item.name,
+            type: item.type == FolderItemType.image ? ProjectType.image : ProjectType.canvas,
+            createdAt: item.createdAt,
+            annotationCount: 0, // filled below
+            folderItemId: item.id,
+            parentId: item.parentId,
+            childIds: item.childIds,
+            colorValue: item.colorValue,
+            folderItemType: item.type,
+          ));
+        }
+      }
+
+      BackupLogger.info('Loading local annotations');
+      onProgress(ProgressInfo(operation: 'backup', current: 2, total: 10, currentItem: 'Loading annotations'));
+      
+      // Load annotations per project and track which project they belong to
+      final allAnnotations = <Annotation>[];
+      final annotationProjectMap = <String, String>{}; // annotationId -> projectId
+      
+      for (final project in projects) {
+        if (project.folderItemType == FolderItemType.folder) continue; // folders have no annotations
+        final projectData = await _localStorage.loadProject(project.id);
+        if (projectData != null) {
+          for (final annotation in projectData.annotations) {
+            allAnnotations.add(annotation);
+            annotationProjectMap[annotation.id] = project.id;
+          }
+        }
+      }
+
+      // 2. Convert to metadata — update annotation counts
+      BackupLogger.info('Preparing metadata: ${projects.length} items, ${allAnnotations.length} annotations');
+      onProgress(ProgressInfo(operation: 'backup', current: 3, total: 10, currentItem: 'Preparing metadata'));
+      final projectMetadata = projects.map((p) => ProjectMetadata(
+            id: p.id,
+            name: p.name,
+            type: p.type,
+            photoStorageUrl: null, // Will be updated after upload
+            createdAt: p.createdAt,
+            lastModified: null,
+            annotationCount: allAnnotations.where((a) => annotationProjectMap[a.id] == p.id).length,
+            folderItemId: p.folderItemId,
+            parentId: p.parentId,
+            childIds: p.childIds,
+            colorValue: p.colorValue,
+            folderItemType: p.folderItemType,
+          )).toList();
+
+      final annotationMetadata = allAnnotations.map((a) => AnnotationMetadata(
+            id: a.id,
+            projectId: annotationProjectMap[a.id] ?? '', // Use tracked project ID
+            type: a.type.name,
+            data: a.toJson(),
+            createdAt: DateTime.now(),
+          )).where((a) => a.projectId.isNotEmpty).toList();
+
+      // 3. Upload photos
+      BackupLogger.info('Uploading photos');
+      onProgress(ProgressInfo(operation: 'backup', current: 4, total: 10, currentItem: 'Uploading photos'));
+      final photoTasks = <PhotoUploadTask>[];
+      for (final project in projectMetadata) {
+        // Only image projects have photos; folders and canvas projects don't
+        if (project.folderItemType != FolderItemType.image) continue;
+        // Get imagePath from the original folderItem
+        final folderItem = folderItems.values.firstWhere(
+          (item) => item.projectId == project.id,
+          orElse: () => FolderItem(id: '', name: '', type: FolderItemType.image, createdAt: DateTime.now()),
+        );
+        if (folderItem.imagePath != null) {
+          final file = File(folderItem.imagePath!);
+          if (await file.exists()) {
+            photoTasks.add(PhotoUploadTask(file: file, projectId: project.id));
+          }
+        }
+      }
+
+      BackupLogger.info('Uploading ${photoTasks.length} photos');
+      final photoUrls = await _storageService.uploadPhotos(
+        tasks: photoTasks,
+        onProgress: (info) {
+          onProgress(ProgressInfo(
+            operation: 'backup',
+            current: 4 + (info.current * 2 ~/ info.total),
+            total: 10,
+            currentItem: 'Uploading photo ${info.current}/${info.total}',
+          ));
+        },
+      );
+
+      // Update project metadata with photo URLs
+      for (var i = 0; i < photoTasks.length; i++) {
+        final projectId = photoTasks[i].projectId;
+        final photoUrl = photoUrls[i];
+        BackupLogger.info('Setting photoStorageUrl for project $projectId: $photoUrl');
+        final index = projectMetadata.indexWhere((p) => p.id == projectId);
+        if (index != -1) {
+          final existing = projectMetadata[index];
+          projectMetadata[index] = ProjectMetadata(
+            id: existing.id,
+            name: existing.name,
+            type: existing.type,
+            photoStorageUrl: photoUrl,
+            createdAt: existing.createdAt,
+            lastModified: DateTime.now(),
+            annotationCount: existing.annotationCount,
+            folderItemId: existing.folderItemId,
+            parentId: existing.parentId,
+            childIds: existing.childIds,
+            colorValue: existing.colorValue,
+            folderItemType: existing.folderItemType,
+          );
+          BackupLogger.info('Updated projectMetadata[$index] with photoStorageUrl (parent=${existing.parentId})');
+        } else {
+          BackupLogger.warning('Could not find project $projectId in metadata list');
+        }
+      }
+
+      // 4. Save to Firestore
+      BackupLogger.info('Saving projects to Firestore');
+      onProgress(ProgressInfo(operation: 'backup', current: 7, total: 10, currentItem: 'Saving projects'));
+      await _firestoreService.saveProjects(projectMetadata);
+
+      // Delete trashed items from Firestore
+      if (deletedProjectIds.isNotEmpty) {
+        BackupLogger.info('Deleting ${deletedProjectIds.length} trashed projects from Firestore');
+        for (final projectId in deletedProjectIds) {
+          try {
+            await _firestoreService.deleteProject(projectId);
+          } catch (e) {
+            BackupLogger.warning('Could not delete trashed project $projectId from Firestore: $e');
+          }
+        }
+      }
+
+      BackupLogger.info('Saving annotations to Firestore');
+      onProgress(ProgressInfo(operation: 'backup', current: 8, total: 10, currentItem: 'Saving annotations'));
+      await _firestoreService.saveAnnotations(annotationMetadata);
+
+      // 5. Save backup metadata
+      BackupLogger.info('Saving backup metadata');
+      onProgress(ProgressInfo(operation: 'backup', current: 9, total: 10, currentItem: 'Saving metadata'));
+      final metadata = BackupMetadata(
+        userId: _userId!,
+        timestamp: DateTime.now(),
+        version: '1.0',
+        projectCount: projectMetadata.length,
+        taskCount: 0,
+        photoCount: photoTasks.length,
+        annotationCount: annotationMetadata.length,
+        totalSizeBytes: 0,
+        type: BackupType.full,
+      );
+
+      await _firestoreService.saveBackupMetadata(metadata);
+
+      // 6. Update sync time
+      await _deltaSyncManager.updateLastSyncTime(DateTime.now());
+      await _deltaSyncManager.clearChanges();
+
+      onProgress(ProgressInfo(operation: 'backup', current: 10, total: 10, currentItem: 'Complete'));
+
+      final duration = DateTime.now().difference(startTime);
+      BackupLogger.info('Full backup completed successfully in ${duration.inSeconds}s');
+      return BackupResult.success(metadata, duration);
+    } catch (e, stackTrace) {
+      final duration = DateTime.now().difference(startTime);
+      BackupLogger.error('Full backup failed', e, stackTrace);
+      
+      // Provide more helpful error messages
+      String errorMessage = e.toString();
+      if (errorMessage.contains('Cloud Firestore API has not been used')) {
+        errorMessage = 'Firebase Firestore API aktif değil. Lütfen Firebase Console\'dan Firestore\'u aktifleştirin.\n\nAdımlar:\n1. https://console.firebase.google.com/ adresine gidin\n2. Projenizi seçin\n3. Firestore Database\'i aktifleştirin\n\nDetaylı bilgi için FIREBASE_SETUP_INSTRUCTIONS.md dosyasına bakın.';
+      } else if (errorMessage.contains('storage') || errorMessage.contains('Storage')) {
+        errorMessage = 'Firebase Storage aktif değil. Lütfen Firebase Console\'dan Storage\'ı aktifleştirin.\n\nDetaylı bilgi için FIREBASE_SETUP_INSTRUCTIONS.md dosyasına bakın.';
+      } else if (errorMessage.contains('permission') || errorMessage.contains('Permission')) {
+        errorMessage = 'Yetki hatası. Firebase Security Rules\'ların doğru yapılandırıldığından emin olun.\n\nDetaylı bilgi için FIREBASE_SECURITY_RULES_DEPLOYMENT.md dosyasına bakın.';
+      }
+      
+      return BackupResult.failure(errorMessage, duration);
+    }
+  }
+
+  /// Delta backup (only changed data)
+  Future<BackupResult> backupDelta({
+    required ProgressCallback onProgress,
+  }) async {
+    if (_userId == null) {
+      BackupLogger.error('Delta backup failed: User not authenticated');
+      return BackupResult.failure('User not authenticated', Duration.zero);
+    }
+
+    BackupLogger.info('Starting delta backup for user: $_userId');
+    final startTime = DateTime.now();
+
+    try {
+      // Get changed items
+      final changedItems = await _deltaSyncManager.getChangedItems();
+      BackupLogger.info('Found ${changedItems.length} changed items');
+
+      if (changedItems.isEmpty) {
+        BackupLogger.info('No changes to backup');
+        return BackupResult.success(null, Duration.zero);
+      }
+
+      // Process changed items
+      // For MVP, we'll do a full backup for simplicity
+      BackupLogger.info('Performing full backup for delta sync (MVP)');
+      return await backupAll(onProgress: onProgress);
+    } catch (e, stackTrace) {
+      final duration = DateTime.now().difference(startTime);
+      BackupLogger.error('Delta backup failed', e, stackTrace);
+      return BackupResult.failure(e.toString(), duration);
+    }
+  }
+
+  /// Get last backup info
+  Future<BackupMetadata?> getLastBackupInfo() async {
+    try {
+      final data = await _firestoreService.fetchAllMetadata();
+      return data.metadata;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  /// Delete all cloud data
+  Future<void> deleteCloudData() async {
+    if (_userId == null) throw Exception('User not authenticated');
+
+    BackupLogger.info('Deleting all cloud data for user: $_userId');
+    try {
+      // Delete Firestore data
+      BackupLogger.info('Deleting Firestore data');
+      await _firestoreService.deleteAllData();
+
+      // Delete Storage photos
+      BackupLogger.info('Deleting Storage photos');
+      await _storageService.deleteAllPhotos(_userId!);
+      
+      BackupLogger.info('Cloud data deleted successfully');
+    } catch (e, stackTrace) {
+      BackupLogger.error('Failed to delete cloud data', e, stackTrace);
+      rethrow;
+    }
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "enabled": true,
+  "name": "Wiki Auto Ingest",
+  "description": "obsidian-vault/knowledge/raw/ altına yeni dosya eklenince AGENTS.md kurallarına göre wiki'ye otomatik ingest et",
+  "version": "1",
+  "when": {
+    "type": "fileCreated",
+    "patterns": [
+      "obsidian-vault/knowledge/raw/**/*.md"
+    ]
+  },
+  "then": {
+    "type": "askAgent",
+    "prompt": "Yeni bir raw kaynak eklendi: {{file}}\n\nAGENTS.md kurallarına göre INGEST operasyonunu çalıştır:\n1. Dosyayı oku\n2. İçindeki kavramları, kişileri, araçları çıkar\n3. obsidian-vault/knowledge/wiki/ altında ilgili sayfaları oluştur veya güncelle\n4. obsidian-vault/knowledge/wiki/_index.md'yi güncelle\n5. obsidian-vault/knowledge/_log.md'ye kayıt düş\n6. Dosyanın frontmatter'ına compiled: true ekle"
+  }
+}

@@ -1,0 +1,233 @@
+{
+  "main": {
+    "id": "d3840b3192b72a14",
+    "type": "split",
+    "children": [
+      {
+        "id": "0b327eca91730b6a",
+        "type": "tabs",
+        "children": [
+          {
+            "id": "c33a438eb9981171",
+            "type": "leaf",
+            "state": {
+              "type": "graph",
+              "state": {},
+              "icon": "lucide-git-fork",
+              "title": "Grafik Görünümü"
+            }
+          }
+        ]
+      }
+    ],
+    "direction": "vertical"
+  },
+  "left": {
+    "id": "7ad8ac1aaf22d7f5",
+    "type": "split",
+    "children": [
+      {
+        "id": "d26a1f017f37907e",
+        "type": "tabs",
+        "children": [
+          {
+            "id": "6164dde3d2a0d4ab",
+            "type": "leaf",
+            "state": {
+              "type": "file-explorer",
+              "state": {
+                "sortOrder": "alphabetical",
+                "autoReveal": false
+              },
+              "icon": "lucide-folder-closed",
+              "title": "Dosya Gezgini"
+            }
+          },
+          {
+            "id": "464273c4f31ec496",
+            "type": "leaf",
+            "state": {
+              "type": "search",
+              "state": {
+                "query": "",
+                "matchingCase": false,
+                "explainSearch": false,
+                "collapseAll": false,
+                "extraContext": false,
+                "sortOrder": "alphabetical"
+              },
+              "icon": "lucide-search",
+              "title": "Ara"
+            }
+          },
+          {
+            "id": "530bb580835122c2",
+            "type": "leaf",
+            "state": {
+              "type": "bookmarks",
+              "state": {},
+              "icon": "lucide-bookmark",
+              "title": "Yer İmleri"
+            }
+          }
+        ]
+      }
+    ],
+    "direction": "horizontal",
+    "width": 300
+  },
+  "right": {
+    "id": "b1d50c3241733411",
+    "type": "split",
+    "children": [
+      {
+        "id": "a32d39d1ba464855",
+        "type": "tabs",
+        "children": [
+          {
+            "id": "a77ef7e69d2dd550",
+            "type": "leaf",
+            "state": {
+              "type": "backlink",
+              "state": {
+                "file": "01 - Projects/Sunshine Life Hub/_INDEX.md",
+                "collapseAll": false,
+                "extraContext": false,
+                "sortOrder": "alphabetical",
+                "showSearch": false,
+                "searchQuery": "",
+                "backlinkCollapsed": false,
+                "unlinkedCollapsed": true
+              },
+              "icon": "links-coming-in",
+              "title": "_INDEX için geri bağlantılar"
+            }
+          },
+          {
+            "id": "79efb0c33175dc59",
+            "type": "leaf",
+            "state": {
+              "type": "outgoing-link",
+              "state": {
+                "file": "01 - Projects/Sunshine Life Hub/_INDEX.md",
+                "linksCollapsed": false,
+                "unlinkedCollapsed": true
+              },
+              "icon": "links-going-out",
+              "title": "_INDEX'dan giden bağlantılar"
+            }
+          },
+          {
+            "id": "66d8c03db4a0eedd",
+            "type": "leaf",
+            "state": {
+              "type": "tag",
+              "state": {
+                "sortOrder": "frequency",
+                "useHierarchy": true,
+                "showSearch": false,
+                "searchQuery": ""
+              },
+              "icon": "lucide-tags",
+              "title": "Etiketler"
+            }
+          },
+          {
+            "id": "fe705f263b5d0017",
+            "type": "leaf",
+            "state": {
+              "type": "all-properties",
+              "state": {
+                "sortOrder": "frequency",
+                "showSearch": false,
+                "searchQuery": ""
+              },
+              "icon": "lucide-archive",
+              "title": "Tüm özellikler"
+            }
+          },
+          {
+            "id": "2a9c428e3102bc2c",
+            "type": "leaf",
+            "state": {
+              "type": "outline",
+              "state": {
+                "file": "01 - Projects/Sunshine Life Hub/_INDEX.md",
+                "followCursor": false,
+                "showSearch": false,
+                "searchQuery": ""
+              },
+              "icon": "lucide-list",
+              "title": "_INDEX ana hatları"
+            }
+          },
+          {
+            "id": "42dd4ca78c7f8f08",
+            "type": "leaf",
+            "state": {
+              "type": "calendar",
+              "state": {},
+              "icon": "calendar-with-checkmark",
+              "title": "Calendar"
+            }
+          }
+        ]
+      }
+    ],
+    "direction": "horizontal",
+    "width": 200,
+    "collapsed": true
+  },
+  "left-ribbon": {
+    "hiddenItems": {
+      "switcher:Hızlı geçişi aç": false,
+      "graph:Grafik görünümünü aç": false,
+      "canvas:Yeni tuval oluşturun": false,
+      "daily-notes:Bugünün Notunu Aç": false,
+      "templates:Şablon ekle": false,
+      "command-palette:Komut paletini aç": false,
+      "bases:Yeni taban oluştur": false,
+      "templater-obsidian:Templater": false,
+      "obsidian-kanban:Create new board": false
+    }
+  },
+  "active": "c33a438eb9981171",
+  "lastOpenFiles": [
+    "01 - Projects/Sunshine Life Hub/_INDEX.md",
+    "knowledge/wiki/concepts/Riverpod.md",
+    "knowledge/wiki/_index.md",
+    "knowledge/wiki/concepts/Google-Auth.md",
+    "knowledge/wiki/tools/Firebase.md",
+    "knowledge/wiki/concepts/GoRouter.md",
+    "Settings.md",
+    "05 - Templates/📦 Release Note Template.md",
+    "knowledge/_log.md",
+    "05 - Templates/🗒️ Meeting Note Template.md",
+    "01 - Projects/Sunshine Life Hub/Bugs & Issues/Backup Çözüm Planı.md",
+    "knowledge/raw/notes/deneme.md",
+    "knowledge/wiki/concepts/StateNotifier.md",
+    "Başlıksız",
+    "knowledge/raw/notes/test.txt",
+    "knowledge/raw/notes/Yeni Metin Belgesi.txt",
+    "knowledge/raw/notes/test.md.txt",
+    "knowledge/HOW-TO-USE.md",
+    "AGENTS.md",
+    "knowledge/wiki/tools/README.md",
+    "knowledge/wiki/tools",
+    "knowledge/wiki/people/README.md",
+    "knowledge/wiki/people",
+    "knowledge/wiki/concepts/README.md",
+    "knowledge/wiki/concepts",
+    "knowledge/wiki",
+    "knowledge/raw/notes/README.md",
+    "knowledge/raw/notes",
+    "knowledge/raw/transcripts/README.md",
+    "knowledge/raw/transcripts",
+    "knowledge/raw/articles/README.md",
+    "01 - Projects/Sunshine Life Hub/Bugs & Issues/Backup Sorunları.md",
+    "06 - Daily Notes/2026-04-14.md",
+    "01 - Projects/Sunshine Life Hub/Bugs & Issues/README.md",
+    "01 - Projects/Sunshine Life Hub/Architecture/State Management - Riverpod.md",
+    "01 - Projects/Sunshine Life Hub/Architecture/Router & Navigation.md"
+  ]
+}

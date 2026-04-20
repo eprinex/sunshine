@@ -1,0 +1,59 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:sunshine_life_hub/features/annotate/folder_detail_screen.dart';
+import 'package:sunshine_life_hub/features/navigation_hub/navigation_hub_screen.dart';
+import 'package:sunshine_life_hub/features/radio/radio_screen.dart';
+import 'package:sunshine_life_hub/features/settings/settings_screen.dart';
+
+import 'package:sunshine_life_hub/features/work/work_screen.dart';
+import 'package:sunshine_life_hub/features/games/games_screen.dart';
+import 'package:sunshine_life_hub/features/splash/splash_screen.dart';
+import 'package:sunshine_life_hub/features/auth/auth_screen.dart';
+import 'package:sunshine_life_hub/features/auth/screens/google_login_screen.dart';
+import 'package:sunshine_life_hub/features/auth/screens/profile_screen.dart';
+import 'package:sunshine_life_hub/features/cloud/screens/cloud_auth_screen.dart';
+import 'package:sunshine_life_hub/features/sync/screens/simple_backup_screen.dart';
+
+final routerProvider = Provider<GoRouter>((ref) {
+  return GoRouter(
+    initialLocation: '/cloud-auth',
+    routes: [
+      GoRoute(
+        path: '/cloud-auth',
+        builder: (context, state) => const CloudAuthScreen(),
+      ),
+      GoRoute(
+        path: '/splash',
+        builder: (context, state) => const SplashScreen(),
+      ),
+      GoRoute(
+        path: '/',
+        builder: (context, state) => const NavigationHubScreen(),
+      ),
+      GoRoute(
+        path: '/annotate',
+        builder: (context, state) => const FolderDetailScreen(),
+      ),
+      GoRoute(path: '/auth', builder: (context, state) => const AuthScreen()),
+      GoRoute(
+        path: '/google-login',
+        builder: (context, state) => const GoogleLoginScreen(),
+      ),
+      GoRoute(
+        path: '/profile',
+        builder: (context, state) => const ProfileScreen(),
+      ),
+      GoRoute(path: '/work', builder: (context, state) => const WorkScreen()),
+      GoRoute(path: '/radio', builder: (context, state) => const RadioScreen()),
+      GoRoute(path: '/games', builder: (context, state) => const GamesScreen()),
+      GoRoute(
+        path: '/settings',
+        builder: (context, state) => const SettingsScreen(),
+      ),
+      GoRoute(
+        path: '/backup',
+        builder: (context, state) => const SimpleBackupScreen(),
+      ),
+    ],
+  );
+});

@@ -1,0 +1,200 @@
+import 'dart:convert';
+import 'dart:io';
+import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sunshine_life_hub/features/annotate/annotation_model.dart';
+import 'package:sunshine_life_hub/services/backup/backup_service.dart';
+import 'package:sunshine_life_hub/services/backup/backup_logger.dart';
+import 'package:sunshine_life_hub/services/backup/delta_sync_manager.dart';
+import 'package:sunshine_life_hub/models/backup/backup_enums.dart';
+
+// Simple ProjectItem class for storage
+class ProjectItem {
+  final String id;
+  final String name;
+  final ProjectType type;
+  final String? imagePath;
+  final DateTime createdAt;
+
+  const ProjectItem({
+    required this.id,
+    required this.name,
+    required this.type,
+    this.imagePath,
+    required this.createdAt,
+  });
+}
+
+enum ProjectType { image, canvas }
+
+class AnnotationStorageService {
+  Future<Directory> get _appDir async {
+    final dir = await getApplicationDocumentsDirectory();
+    final appDir = Directory('${dir.path}/sunshine_annotations');
+    if (!await appDir.exists()) {
+      await appDir.create(recursive: true);
+    }
+    return appDir;
+  }
+
+  // Save project with annotations
+  Future<void> saveProject(ProjectItem project, List<Annotation> annotations) async {
+    final dir = await _appDir;
+    final projectFile = File('${dir.path}/${project.id}.json');
+    
+    final data = {
+      'project': {
+        'id': project.id,
+        'name': project.name,
+        'type': project.type.name,
+        'imagePath': project.imagePath,
+        'createdAt': project.createdAt.toIso8601String(),
+      },
+      'annotations': annotations.map((a) => a.toJson()).toList(),
+    };
+    
+    await projectFile.writeAsString(jsonEncode(data));
+    
+    // Mark as changed in DeltaSyncManager
+    await _markAsChanged(project.id, DataType.project);
+    
+    // Trigger automatic backup after project changes
+    _scheduleBackup();
+  }
+  
+  /// Mark item as changed for delta sync
+  Future<void> _markAsChanged(String itemId, DataType dataType) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final deltaSyncManager = DeltaSyncManager(prefs);
+      await deltaSyncManager.markChanged(
+        itemId: itemId,
+        dataType: dataType,
+        changeType: ChangeType.created,
+      );
+      BackupLogger.info('Marked $itemId as changed for delta sync');
+    } catch (e) {
+      BackupLogger.error('Failed to mark item as changed', e);
+    }
+  }
+  
+  void _scheduleBackup() {
+    // Schedule backup asynchronously without blocking the save operation
+    BackupService.getInstance().then((backupService) {
+      backupService.scheduleBackup(type: BackupType.delta);
+    }).catchError((error) {
+      // Silently fail - backup is not critical for project operations
+      if (error is! UnimplementedError) {
+        // Log error in production
+      }
+    });
+  }
+
+  // Load project with annotations
+  Future<({ProjectItem project, List<Annotation> annotations})?> loadProject(String projectId) async {
+    try {
+      final dir = await _appDir;
+      final projectFile = File('${dir.path}/$projectId.json');
+      
+      if (!await projectFile.exists()) return null;
+      
+      final jsonStr = await projectFile.readAsString();
+      final data = jsonDecode(jsonStr) as Map<String, dynamic>;
+      
+      final projectData = data['project'] as Map<String, dynamic>;
+      final project = ProjectItem(
+        id: projectData['id'],
+        name: projectData['name'],
+        type: ProjectType.values.firstWhere((e) => e.name == projectData['type']),
+        imagePath: projectData['imagePath'],
+        createdAt: DateTime.parse(projectData['createdAt']),
+      );
+      
+      final annotationsData = data['annotations'] as List;
+      final annotations = annotationsData
+          .map((a) => Annotation.fromJson(a as Map<String, dynamic>))
+          .toList();
+      
+      return (project: project, annotations: annotations);
+    } catch (e) {
+      BackupLogger.error('Error loading project $projectId', e);
+      return null;
+    }
+  }
+
+  // List all projects
+  Future<List<ProjectItem>> listProjects() async {
+    try {
+      final dir = await _appDir;
+      final files = dir.listSync()
+          .whereType<File>()
+          .where((f) => f.path.endsWith('.json'))
+          .toList();
+      
+      final projects = <ProjectItem>[];
+      for (final file in files) {
+        try {
+          final jsonStr = await file.readAsString();
+          final data = jsonDecode(jsonStr) as Map<String, dynamic>;
+          final projectData = data['project'] as Map<String, dynamic>;
+          
+          projects.add(ProjectItem(
+            id: projectData['id'],
+            name: projectData['name'],
+            type: ProjectType.values.firstWhere((e) => e.name == projectData['type']),
+            imagePath: projectData['imagePath'],
+            createdAt: DateTime.parse(projectData['createdAt']),
+          ));
+        } catch (e) {
+          BackupLogger.error('Error reading project file ${file.path}', e);
+        }
+      }
+      
+      projects.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      return projects;
+    } catch (e) {
+      BackupLogger.error('Error listing projects', e);
+      return [];
+    }
+  }
+
+  // Delete project
+  Future<void> deleteProject(String projectId) async {
+    try {
+      final dir = await _appDir;
+      final projectFile = File('${dir.path}/$projectId.json');
+      
+      if (await projectFile.exists()) {
+        await projectFile.delete();
+      }
+      
+      // Mark as changed in DeltaSyncManager
+      await _markAsChanged(projectId, DataType.project);
+      
+      // Trigger automatic backup after project deletion
+      _scheduleBackup();
+    } catch (e) {
+      BackupLogger.error('Error deleting project $projectId', e);
+    }
+  }
+
+  // Copy image to app directory
+  Future<String> copyImageToAppDir(File sourceImage, String projectId) async {
+    try {
+      final dir = await _appDir;
+      final imagesDir = Directory('${dir.path}/images');
+      if (!await imagesDir.exists()) {
+        await imagesDir.create(recursive: true);
+      }
+      
+      final extension = sourceImage.path.split('.').last;
+      final targetPath = '${imagesDir.path}/$projectId.$extension';
+      
+      await sourceImage.copy(targetPath);
+      return targetPath;
+    } catch (e) {
+      BackupLogger.error('Error copying image', e);
+      rethrow;
+    }
+  }
+}

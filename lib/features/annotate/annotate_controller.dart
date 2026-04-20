@@ -1,0 +1,969 @@
+import 'dart:math' as math;
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:sunshine_life_hub/features/annotate/annotation_model.dart';
+import 'package:sunshine_life_hub/core/units/units.dart';
+import 'package:sunshine_life_hub/features/annotate/annotation_storage_service.dart';
+import 'package:uuid/uuid.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+export 'package:sunshine_life_hub/features/annotate/annotation_model.dart' show ArrowEndStyle;
+
+enum DrawTool { 
+  none, 
+  freehand, 
+  line, 
+  rectangle, 
+  circle, 
+  triangle, 
+  arrow, 
+  dashedLine, 
+  polygon,
+  dimension,
+  polyline,
+  point,
+  angle,
+  text,
+  counter,  // Sayaç işaretleri
+  note,     // Metin kutusu
+}
+
+@immutable
+class AnnotateState {
+  final List<Annotation> annotations;
+  final Annotation? inProgress;
+  final DrawTool tool;
+  final int colorValue;
+  final double strokeWidth;
+  final List<List<Annotation>> _undoStack;
+  final List<List<Annotation>> _redoStack;
+  final bool calibrating;
+  final bool showGrid;
+  final double? unitsPerPixel;
+  final UnitType unit;
+  final Offset pan;
+  final double zoom;
+  final bool toolbarExpanded;
+  final DrawTool? lastSelectedTool;
+  final List<Offset>? calibPoints;
+  final String? selectedAnnotationId;
+  final Set<String> selectedAnnotationIds; // Multi-select
+  final bool selectionMode; // Selection mode active
+  
+  // Counter management
+  final Map<String, int> counterValues; // counterName -> next number
+  final String? activeCounterName;
+  final CounterSymbol? activeCounterSymbol;
+  
+  // Clipboard
+  final List<Annotation>? clipboard;
+
+  const AnnotateState({
+    this.annotations = const [],
+    this.inProgress,
+    this.tool = DrawTool.none,
+    this.colorValue = 0xFFF59E0B,
+    this.strokeWidth = 3.0,
+    List<List<Annotation>> undoStack = const [],
+    List<List<Annotation>> redoStack = const [],
+    this.calibrating = false,
+    this.showGrid = false,
+    this.unitsPerPixel,
+    this.unit = UnitType.cm,
+    this.pan = Offset.zero,
+    this.zoom = 1.0,
+    this.toolbarExpanded = true,
+    this.lastSelectedTool,
+    this.calibPoints,
+    this.selectedAnnotationId,
+    this.selectedAnnotationIds = const {},
+    this.selectionMode = false,
+    this.counterValues = const {},
+    this.activeCounterName,
+    this.activeCounterSymbol,
+    this.clipboard,
+  }) : _undoStack = undoStack,
+       _redoStack = redoStack;
+
+  AnnotateState copyWith({
+    List<Annotation>? annotations,
+    Annotation? inProgress,
+    DrawTool? tool,
+    int? colorValue,
+    double? strokeWidth,
+    bool? calibrating,
+    bool? showGrid,
+    double? unitsPerPixel,
+    UnitType? unit,
+    Offset? pan,
+    double? zoom,
+    List<List<Annotation>>? undoStack,
+    List<List<Annotation>>? redoStack,
+    bool? toolbarExpanded,
+    DrawTool? lastSelectedTool,
+    List<Offset>? calibPoints,
+    String? selectedAnnotationId,
+    Set<String>? selectedAnnotationIds,
+    bool? selectionMode,
+    Map<String, int>? counterValues,
+    String? activeCounterName,
+    CounterSymbol? activeCounterSymbol,
+    List<Annotation>? clipboard,
+    bool clearSelection = false,
+    bool clearInProgress = false,
+    bool clearClipboard = false,
+  }) {
+    return AnnotateState(
+      annotations: annotations ?? this.annotations,
+      inProgress: clearInProgress ? null : (inProgress ?? this.inProgress),
+      tool: tool ?? this.tool,
+      colorValue: colorValue ?? this.colorValue,
+      strokeWidth: strokeWidth ?? this.strokeWidth,
+      undoStack: undoStack ?? _undoStack,
+      redoStack: redoStack ?? _redoStack,
+      calibrating: calibrating ?? this.calibrating,
+      showGrid: showGrid ?? this.showGrid,
+      unitsPerPixel: unitsPerPixel ?? this.unitsPerPixel,
+      unit: unit ?? this.unit,
+      pan: pan ?? this.pan,
+      zoom: zoom ?? this.zoom,
+      toolbarExpanded: toolbarExpanded ?? this.toolbarExpanded,
+      lastSelectedTool: lastSelectedTool ?? this.lastSelectedTool,
+      calibPoints: calibPoints ?? this.calibPoints,
+      selectedAnnotationId: clearSelection ? null : (selectedAnnotationId ?? this.selectedAnnotationId),
+      selectedAnnotationIds: clearSelection ? {} : (selectedAnnotationIds ?? this.selectedAnnotationIds),
+      selectionMode: selectionMode ?? this.selectionMode,
+      counterValues: counterValues ?? this.counterValues,
+      activeCounterName: activeCounterName ?? this.activeCounterName,
+      activeCounterSymbol: activeCounterSymbol ?? this.activeCounterSymbol,
+      clipboard: clearClipboard ? null : (clipboard ?? this.clipboard),
+    );
+  }
+
+  List<List<Annotation>> get undoStack => _undoStack;
+  List<List<Annotation>> get redoStack => _redoStack;
+  Color get selectedColor => Color(colorValue);
+}
+
+final annotateControllerProvider = NotifierProvider<AnnotateController, AnnotateState>(
+  AnnotateController.new,
+);
+
+class AnnotateController extends Notifier<AnnotateState> {
+  final AnnotationStorageService _storage = AnnotationStorageService();
+  ProjectItem? _currentProject;
+
+  @override
+  AnnotateState build() {
+    // Load unit preference from SharedPreferences on initialization
+    _loadUnitPreference();
+    return const AnnotateState();
+  }
+
+  Future<void> _loadUnitPreference() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final unitString = prefs.getString('pref_unit') ?? 'cm';
+      final unit = UnitTypeX.fromLabel(unitString);
+      
+      // Update state with loaded unit preference
+      state = state.copyWith(unit: unit);
+    } catch (e) {
+      debugPrint('Error loading unit preference: $e');
+      // Keep default unit if loading fails
+    }
+  }
+
+  /// Reload unit preference from SharedPreferences
+  /// Call this when returning from settings screen
+  Future<void> reloadUnitPreference() async {
+    await _loadUnitPreference();
+  }
+
+  void setProject(ProjectItem project) {
+    _currentProject = project;
+    _loadProject();
+  }
+
+  Future<void> _loadProject() async {
+    if (_currentProject == null) return;
+    final data = await _storage.loadProject(_currentProject!.id);
+    if (data != null) {
+      // Build undo stack so each annotation can be undone individually
+      final undoStack = <List<Annotation>>[];
+      for (int i = 0; i < data.annotations.length; i++) {
+        undoStack.add(data.annotations.sublist(0, i));
+      }
+      state = state.copyWith(
+        annotations: data.annotations,
+        undoStack: undoStack,
+        redoStack: const [],
+      );
+    }
+  }
+
+  Future<void> _autoSave() async {
+    if (_currentProject == null) return;
+    await _storage.saveProject(_currentProject!, state.annotations);
+  }
+
+  void selectTool(DrawTool tool) {
+    state = state.copyWith(
+      tool: tool,
+      lastSelectedTool: tool != DrawTool.none ? tool : state.lastSelectedTool,
+    );
+  }
+  
+  void toggleToolbar() {
+    state = state.copyWith(toolbarExpanded: !state.toolbarExpanded);
+  }
+  
+  void collapseToolbar() {
+    state = state.copyWith(toolbarExpanded: false);
+  }
+  
+  void expandToolbar() {
+    state = state.copyWith(toolbarExpanded: true);
+  }
+  
+  void selectLastTool() {
+    if (state.lastSelectedTool != null) {
+      selectTool(state.lastSelectedTool!);
+    }
+  }
+  
+  void toggleSelectionMode() {
+    state = state.copyWith(
+      selectionMode: !state.selectionMode,
+      tool: !state.selectionMode ? DrawTool.none : state.tool,
+      clearSelection: true,
+    );
+  }
+  
+  // Store subtype selections for current annotation
+  TriangleSubtype? _pendingTriangleSubtype;
+  QuadrilateralSubtype? _pendingQuadSubtype;
+  PolygonSubtype? _pendingPolygonSubtype;
+  
+  void setTriangleSubtype(TriangleSubtype subtype) {
+    _pendingTriangleSubtype = subtype;
+  }
+  
+  void setQuadrilateralSubtype(QuadrilateralSubtype subtype) {
+    _pendingQuadSubtype = subtype;
+  }
+  
+  void setPolygonSubtype(PolygonSubtype subtype) {
+    _pendingPolygonSubtype = subtype;
+  }
+  
+  // Counter management
+  void setActiveCounter(String name, CounterSymbol symbol, int colorValue) {
+    state = state.copyWith(
+      activeCounterName: name,
+      activeCounterSymbol: symbol,
+      tool: DrawTool.counter,
+      colorValue: colorValue,
+    );
+  }
+  
+  int getNextCounterNumber(String counterName) {
+    return (state.counterValues[counterName] ?? 0) + 1;
+  }
+  
+  void incrementCounter(String counterName) {
+    final newValues = Map<String, int>.from(state.counterValues);
+    newValues[counterName] = (newValues[counterName] ?? 0) + 1;
+    state = state.copyWith(counterValues: newValues);
+  }
+
+  void setColor(int colorValue) {
+    state = state.copyWith(colorValue: colorValue);
+  }
+
+  void setStrokeWidth(double w) {
+    state = state.copyWith(strokeWidth: w);
+  }
+
+  void _pushUndoSnapshot() {
+    final newUndo = [...state.undoStack, List<Annotation>.of(state.annotations)];
+    state = state.copyWith(undoStack: newUndo, redoStack: const []);
+  }
+
+  // Calibration flow
+  void beginCalibration() {
+    state = state.copyWith(
+      calibrating: true,
+      tool: DrawTool.line,
+      calibPoints: null,
+    );
+  }
+
+  void resetCalibration() {
+    state = state.copyWith(calibrating: false, unitsPerPixel: null, calibPoints: null);
+  }
+
+  void finalizeCalibration({required double lengthInUnits, required UnitType unit}) {
+    final pts = state.calibPoints;
+    if (pts == null || pts.length < 2) return;
+    final dx = pts[1].dx - pts[0].dx;
+    final dy = pts[1].dy - pts[0].dy;
+    final px = math.sqrt(dx * dx + dy * dy);
+    if (px == 0) return;
+    final upx = lengthInUnits / px; // units per pixel
+    state = state.copyWith(unitsPerPixel: upx, unit: unit, calibrating: false);
+  }
+
+  void startStroke(Offset pos) {
+    if (state.tool == DrawTool.none) return;
+    
+    // Auto-collapse toolbar when drawing starts
+    if (state.toolbarExpanded) {
+      state = state.copyWith(toolbarExpanded: false);
+    }
+    
+    final id = const Uuid().v4();
+    
+    AnnotationType getAnnotationType(DrawTool tool) {
+      switch (tool) {
+        case DrawTool.freehand: return AnnotationType.freehand;
+        case DrawTool.line: return AnnotationType.line;
+        case DrawTool.rectangle: return AnnotationType.rectangle;
+        case DrawTool.circle: return AnnotationType.circle;
+        case DrawTool.triangle: return AnnotationType.triangle;
+        case DrawTool.arrow: return AnnotationType.arrow;
+        case DrawTool.dashedLine: return AnnotationType.dashedLine;
+        case DrawTool.polygon: return AnnotationType.polygon;
+        case DrawTool.dimension: return AnnotationType.dimension;
+        case DrawTool.polyline: return AnnotationType.polyline;
+        case DrawTool.point: return AnnotationType.point;
+        case DrawTool.angle: return AnnotationType.angle;
+        case DrawTool.text: return AnnotationType.text;
+        case DrawTool.counter: return AnnotationType.counter;
+        case DrawTool.note: return AnnotationType.note;
+        case DrawTool.none: return AnnotationType.line;
+      }
+    }
+    
+    switch (state.tool) {
+      case DrawTool.freehand:
+      case DrawTool.polygon:
+      case DrawTool.polyline:
+        state = state.copyWith(
+          inProgress: Annotation(
+            id: id,
+            type: getAnnotationType(state.tool),
+            points: [pos],
+            colorValue: state.colorValue,
+            strokeWidth: state.strokeWidth,
+            polygonSubtype: state.tool == DrawTool.polygon ? _pendingPolygonSubtype : null,
+          ),
+        );
+        break;
+      case DrawTool.line:
+      case DrawTool.rectangle:
+      case DrawTool.circle:
+      case DrawTool.arrow:
+      case DrawTool.dashedLine:
+      case DrawTool.dimension:
+        state = state.copyWith(
+          inProgress: Annotation(
+            id: id,
+            type: getAnnotationType(state.tool),
+            points: [pos, pos],
+            colorValue: state.colorValue,
+            strokeWidth: state.strokeWidth,
+            quadrilateralSubtype: state.tool == DrawTool.rectangle ? _pendingQuadSubtype : null,
+          ),
+        );
+        break;
+      case DrawTool.triangle:
+        state = state.copyWith(
+          inProgress: Annotation(
+            id: id,
+            type: AnnotationType.triangle,
+            points: [pos, pos],
+            colorValue: state.colorValue,
+            strokeWidth: state.strokeWidth,
+            triangleSubtype: _pendingTriangleSubtype,
+          ),
+        );
+        break;
+      case DrawTool.angle:
+        // Angle tool needs 3 points
+        state = state.copyWith(
+          inProgress: Annotation(
+            id: id,
+            type: AnnotationType.angle,
+            points: [pos],
+            colorValue: state.colorValue,
+            strokeWidth: state.strokeWidth,
+          ),
+        );
+        break;
+      case DrawTool.point:
+        // Point is instant - create and complete immediately
+        state = state.copyWith(
+          annotations: [
+            ...state.annotations,
+            Annotation(
+              id: id,
+              type: AnnotationType.point,
+              points: [pos],
+              colorValue: state.colorValue,
+              strokeWidth: state.strokeWidth * 2,
+            ),
+          ],
+        );
+        _autoSave();
+        break;
+      case DrawTool.text:
+        // Text is placed at tap; initially empty label shown as placeholder
+        state = state.copyWith(
+          annotations: [
+            ...state.annotations,
+            Annotation(
+              id: id,
+              type: AnnotationType.text,
+              points: [pos],
+              colorValue: state.colorValue,
+              strokeWidth: state.strokeWidth, // used as font size factor
+              name: 'Metin',
+              showHandles: false,
+            ),
+          ],
+          clearInProgress: true,
+        );
+        _autoSave();
+        break;
+      case DrawTool.counter:
+        // Counter is instant - place and auto-increment
+        if (state.activeCounterName != null && state.activeCounterSymbol != null) {
+          final counterNum = getNextCounterNumber(state.activeCounterName!);
+          state = state.copyWith(
+            annotations: [
+              ...state.annotations,
+              Annotation(
+                id: id,
+                type: AnnotationType.counter,
+                points: [pos],
+                colorValue: state.colorValue,
+                strokeWidth: 2.0,
+                counterName: state.activeCounterName,
+                counterSymbol: state.activeCounterSymbol,
+                counterNumber: counterNum,
+                showHandles: false,
+              ),
+            ],
+          );
+          incrementCounter(state.activeCounterName!);
+          _autoSave();
+        }
+        break;
+      case DrawTool.note:
+        // Note starts as resizable box
+        state = state.copyWith(
+          inProgress: Annotation(
+            id: id,
+            type: AnnotationType.note,
+            points: [pos, pos],
+            colorValue: state.colorValue,
+            strokeWidth: 2.0,
+            name: 'click to enter text',
+            isResizable: true,
+          ),
+        );
+        break;
+      case DrawTool.none:
+        break;
+    }
+  }
+
+  void updateStroke(Offset pos) {
+    final ip = state.inProgress;
+    if (ip == null) return;
+    
+    switch (ip.type) {
+      case AnnotationType.freehand:
+      case AnnotationType.polygon:
+      case AnnotationType.polyline:
+        final updated = ip.copyWith(points: [...ip.points, pos]);
+        state = state.copyWith(inProgress: updated);
+        break;
+        
+      case AnnotationType.line:
+      case AnnotationType.rectangle:
+      case AnnotationType.circle:
+      case AnnotationType.arrow:
+      case AnnotationType.dashedLine:
+      case AnnotationType.dimension:
+        final updatedPoints = [...ip.points];
+        if (updatedPoints.length < 2) {
+          updatedPoints.add(pos);
+        } else {
+          updatedPoints[1] = pos;
+        }
+        state = state.copyWith(inProgress: ip.copyWith(points: updatedPoints));
+        break;
+        
+      case AnnotationType.triangle:
+      case AnnotationType.angle:
+        final updatedPoints = [...ip.points];
+        if (updatedPoints.length < 3) {
+          updatedPoints.add(pos);
+        } else {
+          // For triangle, update the last two points to form dynamic triangle
+          updatedPoints[1] = Offset(pos.dx, ip.points[0].dy);
+          updatedPoints[2] = pos;
+        }
+        state = state.copyWith(inProgress: ip.copyWith(points: updatedPoints));
+        break;
+        
+      case AnnotationType.point:
+        // Point doesn't need update
+        break;
+        
+      case AnnotationType.text:
+        // Text doesn't need update during stroke
+        break;
+      
+      case AnnotationType.counter:
+        // Counter is instant - no update needed
+        break;
+      
+      case AnnotationType.note:
+        // Note updates like rectangle
+        final updatedPoints = [...ip.points];
+        if (updatedPoints.length < 2) {
+          updatedPoints.add(pos);
+        } else {
+          updatedPoints[1] = pos;
+        }
+        state = state.copyWith(inProgress: ip.copyWith(points: updatedPoints));
+        break;
+    }
+  }
+
+  void endStroke() {
+    final ip = state.inProgress;
+    if (ip == null) return;
+    if (state.calibrating && ip.type == AnnotationType.line && ip.points.length >= 2) {
+      // Capture calibration reference instead of adding annotation
+      state = state.copyWith(calibPoints: ip.points, clearInProgress: true);
+      return;
+    }
+    if (ip.points.length < 2 && ip.type == AnnotationType.freehand) {
+      // ignore taps with no movement
+      state = state.copyWith(clearInProgress: true);
+      return;
+    }
+    _pushUndoSnapshot();
+    state = state.copyWith(
+      annotations: [...state.annotations, ip],
+      clearInProgress: true,
+      tool: DrawTool.none, // One-shot mode: deactivate tool after drawing
+      toolbarExpanded: false, // Auto-collapse toolbar after drawing
+    );
+    _autoSave();
+  }
+
+  void cancelStroke() {
+    state = state.copyWith(clearInProgress: true);
+  }
+
+  void undo() {
+    if (state.undoStack.isEmpty) return;
+    final prev = List<List<Annotation>>.of(state.undoStack);
+    final snapshot = prev.removeLast();
+    final newRedo = [...state.redoStack, List<Annotation>.of(state.annotations)];
+    state = state.copyWith(
+      annotations: snapshot,
+      undoStack: prev,
+      redoStack: newRedo,
+      clearInProgress: true,
+    );
+    _autoSave();
+  }
+
+  void redo() {
+    if (state.redoStack.isEmpty) return;
+    final prevRedo = List<List<Annotation>>.of(state.redoStack);
+    final snapshot = prevRedo.removeLast();
+    final newUndo = [...state.undoStack, List<Annotation>.of(state.annotations)];
+    state = state.copyWith(
+      annotations: snapshot,
+      undoStack: newUndo,
+      redoStack: prevRedo,
+      clearInProgress: true,
+    );
+    _autoSave();
+  }
+
+  void clear() {
+    _pushUndoSnapshot();
+    state = state.copyWith(annotations: const [], clearInProgress: true);
+    _autoSave();
+  }
+
+  void updateAnnotationLabel(Annotation annotation, String label) {
+    final index = state.annotations.indexOf(annotation);
+    if (index == -1) return;
+    
+    final updated = annotation.copyWith(label: label);
+    final newAnnotations = [...state.annotations];
+    newAnnotations[index] = updated;
+    
+    state = state.copyWith(annotations: newAnnotations);
+  }
+
+  void updateAnnotation({
+    required String id,
+    String? name,
+    String? description,
+    String? label,
+    UnitType? unit,
+    int? colorValue,
+    double? strokeWidth,
+    bool? showHandles,
+    LabelPlacement? labelPlacement,
+    double? rotation,
+    int? labelColor,
+    double? labelFontSize,
+    double? labelBoxOpacity,
+    int? labelBoxColor,
+    double? labelBoxPadding,
+    bool? labelSeparate,
+    LabelPlacement? measurementPlacement,
+    ArrowEndStyle? arrowStartStyle,
+    ArrowEndStyle? arrowEndStyle,
+    TriangleSubtype? triangleSubtype,
+    QuadrilateralSubtype? quadrilateralSubtype,
+    PolygonSubtype? polygonSubtype,
+    double? angle1Measurement,
+    double? angle2Measurement,
+    double? angle3Measurement,
+    double? side1Measurement,
+    double? side2Measurement,
+    double? side3Measurement,
+    double? side4Measurement,
+    double? radiusMeasurement,
+    double? diameterMeasurement,
+    bool? showRadius,
+    bool? showCircumference,
+    bool? showArea,
+  }) {
+    final index = state.annotations.indexWhere((a) => a.id == id);
+    if (index == -1) return;
+    
+    _pushUndoSnapshot(); // Add to undo stack
+    
+    final annotation = state.annotations[index];
+    final updated = annotation.copyWith(
+      name: name,
+      description: description,
+      label: label,
+      unit: unit,
+      colorValue: colorValue,
+      strokeWidth: strokeWidth,
+      showHandles: showHandles,
+      labelPlacement: labelPlacement,
+      rotation: rotation,
+      labelColor: labelColor,
+      labelFontSize: labelFontSize,
+      labelBoxOpacity: labelBoxOpacity,
+      labelBoxColor: labelBoxColor,
+      labelBoxPadding: labelBoxPadding,
+      labelSeparate: labelSeparate,
+      measurementPlacement: measurementPlacement,
+      arrowStartStyle: arrowStartStyle,
+      arrowEndStyle: arrowEndStyle,
+      triangleSubtype: triangleSubtype,
+      quadrilateralSubtype: quadrilateralSubtype,
+      polygonSubtype: polygonSubtype,
+      angle1Measurement: angle1Measurement,
+      angle2Measurement: angle2Measurement,
+      angle3Measurement: angle3Measurement,
+      side1Measurement: side1Measurement,
+      side2Measurement: side2Measurement,
+      side3Measurement: side3Measurement,
+      side4Measurement: side4Measurement,
+      radiusMeasurement: radiusMeasurement,
+      diameterMeasurement: diameterMeasurement,
+      showRadius: showRadius,
+      showCircumference: showCircumference,
+      showArea: showArea,
+    );
+    
+    final newAnnotations = [...state.annotations];
+    newAnnotations[index] = updated;
+    state = state.copyWith(annotations: newAnnotations);
+    _autoSave();
+  }
+
+  void setZoom(double z) {
+    state = state.copyWith(zoom: z.clamp(0.5, 5.0));
+  }
+
+  void setPan(Offset p) {
+    state = state.copyWith(pan: p);
+  }
+
+  void selectAnnotation(String? id) {
+    final newAnnotations = state.annotations
+        .map((a) => a.copyWith(
+              selected: a.id == id,
+              showHandles: a.id == id,
+            ))
+        .toList();
+    state = state.copyWith(annotations: newAnnotations, selectedAnnotationId: id);
+  }
+
+  void deselectAll() {
+    final newAnnotations = state.annotations.map((a) => a.copyWith(selected: false, showHandles: false)).toList();
+    state = state.copyWith(annotations: newAnnotations, selectedAnnotationId: null);
+  }
+
+  void moveAnnotation(String id, Offset delta) {
+    final index = state.annotations.indexWhere((a) => a.id == id);
+    if (index == -1) return;
+    
+    final annotation = state.annotations[index];
+    final newPoints = annotation.points.map((p) => p + delta).toList();
+    final updated = annotation.copyWith(points: newPoints);
+    
+    final newAnnotations = [...state.annotations];
+    newAnnotations[index] = updated;
+    state = state.copyWith(annotations: newAnnotations);
+  }
+
+  void updateAnnotationPoint(String id, int pointIndex, Offset newPos) {
+    final index = state.annotations.indexWhere((a) => a.id == id);
+    if (index == -1) return;
+    
+    final annotation = state.annotations[index];
+    if (pointIndex < 0 || pointIndex >= annotation.points.length) return;
+    
+    final newPoints = [...annotation.points];
+    newPoints[pointIndex] = newPos;
+    final updated = annotation.copyWith(points: newPoints);
+    
+    final newAnnotations = [...state.annotations];
+    newAnnotations[index] = updated;
+    state = state.copyWith(annotations: newAnnotations);
+  }
+
+  void updateAnnotationPoints(String id, List<Offset> newPoints) {
+    final index = state.annotations.indexWhere((a) => a.id == id);
+    if (index == -1) return;
+    final updated = state.annotations[index].copyWith(points: newPoints);
+    final newAnnotations = [...state.annotations];
+    newAnnotations[index] = updated;
+    state = state.copyWith(annotations: newAnnotations);
+    _autoSave();
+  }
+
+  void deleteAnnotation(String id) {
+    // Use soft delete instead of permanent delete
+    softDeleteAnnotation(id);
+  }
+
+  void updateLastAnnotation(Annotation updated) {
+    final newAnnotations = [...state.annotations];
+    if (newAnnotations.isEmpty) return;
+    newAnnotations[newAnnotations.length - 1] = updated;
+    state = state.copyWith(annotations: newAnnotations);
+    _autoSave();
+  }
+
+  // Selection methods
+  void toggleAnnotationSelection(String id) {
+    final newSelection = Set<String>.from(state.selectedAnnotationIds);
+    if (newSelection.contains(id)) {
+      newSelection.remove(id);
+    } else {
+      newSelection.add(id);
+    }
+    state = state.copyWith(selectedAnnotationIds: newSelection);
+  }
+  
+  void selectAll() {
+    final allIds = state.annotations.where((a) => a.deletedAt == null).map((a) => a.id).toSet();
+    state = state.copyWith(selectedAnnotationIds: allIds);
+  }
+  
+  void clearSelection() {
+    state = state.copyWith(selectedAnnotationIds: {}, selectionMode: false);
+  }
+  
+  // Delete selected annotations
+  void deleteSelected() {
+    if (state.selectedAnnotationIds.isEmpty) return;
+    
+    _pushUndoSnapshot();
+    final now = DateTime.now();
+    final updated = state.annotations.map((a) {
+      if (state.selectedAnnotationIds.contains(a.id)) {
+        return a.copyWith(deletedAt: now);
+      }
+      return a;
+    }).toList();
+    
+    state = state.copyWith(
+      annotations: updated,
+      selectedAnnotationIds: {},
+      selectionMode: false,
+    );
+    _autoSave();
+  }
+  
+  // Lock/Unlock
+  void toggleLock(String id) {
+    _pushUndoSnapshot();
+    final updated = state.annotations.map((a) {
+      if (a.id == id) {
+        return a.copyWith(locked: !a.locked);
+      }
+      return a;
+    }).toList();
+    state = state.copyWith(annotations: updated);
+    _autoSave();
+  }
+  
+  void lockSelected() {
+    if (state.selectedAnnotationIds.isEmpty) return;
+    
+    _pushUndoSnapshot();
+    final updated = state.annotations.map((a) {
+      if (state.selectedAnnotationIds.contains(a.id)) {
+        return a.copyWith(locked: true);
+      }
+      return a;
+    }).toList();
+    state = state.copyWith(annotations: updated);
+    _autoSave();
+  }
+  
+  void unlockSelected() {
+    if (state.selectedAnnotationIds.isEmpty) return;
+    
+    _pushUndoSnapshot();
+    final updated = state.annotations.map((a) {
+      if (state.selectedAnnotationIds.contains(a.id)) {
+        return a.copyWith(locked: false);
+      }
+      return a;
+    }).toList();
+    state = state.copyWith(annotations: updated);
+    _autoSave();
+  }
+  
+  // Copy/Paste
+  void copySelected() {
+    if (state.selectedAnnotationIds.isEmpty) return;
+    
+    final selected = state.annotations
+        .where((a) => state.selectedAnnotationIds.contains(a.id))
+        .toList();
+    state = state.copyWith(clipboard: selected);
+  }
+  
+  void paste() {
+    if (state.clipboard == null || state.clipboard!.isEmpty) return;
+    
+    _pushUndoSnapshot();
+    final newAnnotations = state.clipboard!.map((a) {
+      // Offset pasted annotations slightly
+      final offsetPoints = a.points.map((p) => p + const Offset(20, 20)).toList();
+      return a.copyWith(
+        id: const Uuid().v4(),
+        points: offsetPoints,
+      );
+    }).toList();
+    
+    state = state.copyWith(
+      annotations: [...state.annotations, ...newAnnotations],
+    );
+    _autoSave();
+  }
+  
+  // Change color of selected
+  void changeSelectedColor(int colorValue) {
+    if (state.selectedAnnotationIds.isEmpty) return;
+    
+    _pushUndoSnapshot();
+    final updated = state.annotations.map((a) {
+      if (state.selectedAnnotationIds.contains(a.id)) {
+        return a.copyWith(colorValue: colorValue);
+      }
+      return a;
+    }).toList();
+    state = state.copyWith(annotations: updated);
+    _autoSave();
+  }
+  
+  // Rename annotation
+  void renameAnnotation(String id, String name) {
+    _pushUndoSnapshot();
+    final updated = state.annotations.map((a) {
+      if (a.id == id) {
+        return a.copyWith(name: name);
+      }
+      return a;
+    }).toList();
+    state = state.copyWith(annotations: updated);
+    _autoSave();
+  }
+  
+  // Copy single annotation
+  void copyAnnotation(String id) {
+    final annotation = state.annotations.firstWhere(
+      (a) => a.id == id,
+      orElse: () => state.annotations.first,
+    );
+    state = state.copyWith(clipboard: [annotation]);
+  }
+  
+  // Soft delete annotation (mark as deleted)
+  void softDeleteAnnotation(String id) {
+    _pushUndoSnapshot();
+    final updated = state.annotations.map((a) {
+      if (a.id == id) {
+        return a.copyWith(deletedAt: DateTime.now());
+      }
+      return a;
+    }).toList();
+    state = state.copyWith(annotations: updated);
+    _autoSave();
+  }
+  
+  // Restore soft-deleted annotation
+  void restoreAnnotation(String id) {
+    _pushUndoSnapshot();
+    final updated = state.annotations.map((a) {
+      if (a.id == id) {
+        return a.copyWith(deletedAt: null);
+      }
+      return a;
+    }).toList();
+    state = state.copyWith(annotations: updated);
+    _autoSave();
+  }
+  
+  // Get deleted annotations
+  List<Annotation> getDeletedAnnotations() {
+    return state.annotations.where((a) => a.deletedAt != null).toList();
+  }
+  
+  // Get active (non-deleted) annotations
+  List<Annotation> getActiveAnnotations() {
+    return state.annotations.where((a) => a.deletedAt == null).toList();
+  }
+  
+  // Permanently delete annotation
+  void permanentlyDeleteAnnotation(String id) {
+    _pushUndoSnapshot();
+    final updated = state.annotations.where((a) => a.id != id).toList();
+    state = state.copyWith(annotations: updated);
+    _autoSave();
+  }
+}

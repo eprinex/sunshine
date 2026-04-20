@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "869609126212",
+    "project_id": "superapp-9d985",
+    "storage_bucket": "superapp-9d985.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:869609126212:android:b8e8a3656bd7f611febf11",
+        "android_client_info": {
+          "package_name": "com.superapp"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "869609126212-ij006vch8808tvtnuplod3sumkqbcdok.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.superapp",
+            "certificate_hash": "9dbfa3599ea37e83228d50c76fcaf2a29c7d2ae9"
+          }
+        },
+        {
+          "client_id": "869609126212-p0kct7ncgfe9ugvfejk4vb2e67qtte24.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyB-xo7Jw6DC67cx_CbdDyLhPPoXxpHnjg8"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "869609126212-p0kct7ncgfe9ugvfejk4vb2e67qtte24.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
