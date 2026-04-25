@@ -79,6 +79,111 @@ class InteractivePainter extends CustomPainter {
         }
         break;
     }
+    // Her şeklin üzerine label/measurement çiz
+    _drawLabel(canvas, ann);
+  }
+
+  /// Annotation'ın adını ve ölçüm değerini çizer.
+  void _drawLabel(Canvas canvas, Annotation ann) {
+    // Gösterilecek metin parçalarını topla
+    final parts = <String>[];
+
+    if (ann.name != null && ann.name!.isNotEmpty) {
+      parts.add(ann.name!);
+    }
+
+    // Ölçüm değeri (label alanında "değer birim" formatında saklanıyor)
+    if (ann.label != null && ann.label!.isNotEmpty) {
+      parts.add(ann.label!);
+    }
+
+    if (parts.isEmpty) return;
+
+    final text = parts.join('\n');
+    final labelPos = _getLabelPosition(ann);
+    if (labelPos == null) return;
+
+    final fontSize = ann.labelFontSize / zoom;
+    final textColor = ann.labelColor != null
+        ? Color(ann.labelColor!)
+        : Color(ann.colorValue);
+
+    final tp = TextPainter(
+      text: TextSpan(
+        text: text,
+        style: TextStyle(
+          color: textColor,
+          fontSize: fontSize,
+          fontWeight: FontWeight.bold,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+      textAlign: TextAlign.center,
+    )..layout();
+
+    final padding = ann.labelBoxPadding / zoom;
+    final boxRect = Rect.fromCenter(
+      center: labelPos,
+      width: tp.width + padding * 2,
+      height: tp.height + padding * 2,
+    );
+
+    // Arka plan kutusu
+    if (ann.labelBoxOpacity > 0) {
+      final bgColor = ann.labelBoxColor != null
+          ? Color(ann.labelBoxColor!).withValues(alpha: ann.labelBoxOpacity)
+          : Colors.white.withValues(alpha: ann.labelBoxOpacity);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(boxRect, Radius.circular(4 / zoom)),
+        Paint()..color = bgColor,
+      );
+    }
+
+    tp.paint(
+      canvas,
+      Offset(labelPos.dx - tp.width / 2, labelPos.dy - tp.height / 2),
+    );
+  }
+
+  /// Annotation tipine göre label pozisyonunu hesaplar.
+  Offset? _getLabelPosition(Annotation ann) {
+    if (ann.points.isEmpty) return null;
+
+    switch (ann.type) {
+      case AnnotationType.triangle:
+        if (ann.points.length < 3) return null;
+        return Offset(
+          (ann.points[0].dx + ann.points[1].dx + ann.points[2].dx) / 3,
+          (ann.points[0].dy + ann.points[1].dy + ann.points[2].dy) / 3,
+        );
+      case AnnotationType.rectangle:
+        if (ann.points.length < 2) return null;
+        return Rect.fromPoints(ann.points[0], ann.points[1]).center;
+      case AnnotationType.circle:
+        if (ann.points.length < 2) return null;
+        final center = ann.points[0];
+        final radius = (ann.points[1] - center).distance;
+        return Offset(center.dx, center.dy - radius - 20 / zoom);
+      case AnnotationType.arrow:
+      case AnnotationType.line:
+      case AnnotationType.dashedLine:
+      case AnnotationType.dimension:
+        if (ann.points.length < 2) return null;
+        return Offset(
+          (ann.points[0].dx + ann.points[1].dx) / 2,
+          (ann.points[0].dy + ann.points[1].dy) / 2 - 16 / zoom,
+        );
+      case AnnotationType.point:
+        return ann.points[0] + Offset(0, -20 / zoom);
+      default:
+        if (ann.points.length >= 2) {
+          return Offset(
+            (ann.points[0].dx + ann.points[1].dx) / 2,
+            (ann.points[0].dy + ann.points[1].dy) / 2 - 16 / zoom,
+          );
+        }
+        return ann.points.isNotEmpty ? ann.points[0] : null;
+    }
   }
 
   void _drawTriangle(Canvas canvas, Annotation ann, Paint paint) {

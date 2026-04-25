@@ -748,9 +748,17 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
   }
 
   void _showAnnotationSettings(Annotation annotation) async {
-    final result = await showDialog<AnnotationSettingsResult>(
+    final result = await showModalBottomSheet<AnnotationSettingsResult>(
       context: context,
-      builder: (_) => AnnotationSettingsDialog(annotation: annotation),
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.viewInsetsOf(ctx).bottom,
+        ),
+        child: AnnotationSettingsDialog(annotation: annotation),
+      ),
     );
 
     if (result != null && mounted) {

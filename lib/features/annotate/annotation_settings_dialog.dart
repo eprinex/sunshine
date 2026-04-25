@@ -18,6 +18,15 @@ class _AnnotationSettingsDialogState extends ConsumerState<AnnotationSettingsDia
   late TextEditingController _nameController;
   late TextEditingController _descriptionController;
   late TextEditingController _valueController;
+  // Measurement controllers — initState'de oluşturulur, build'de yeni controller yaratılmaz
+  late TextEditingController _radiusController;
+  late TextEditingController _diameterController;
+  late TextEditingController _side1Controller;
+  late TextEditingController _side2Controller;
+  late TextEditingController _side3Controller;
+  late TextEditingController _angle1Controller;
+  late TextEditingController _angle2Controller;
+  late TextEditingController _angle3Controller;
   late UnitType _selectedUnit;
   late Color _selectedColor;
   late double _strokeWidth;
@@ -128,6 +137,16 @@ class _AnnotationSettingsDialogState extends ConsumerState<AnnotationSettingsDia
     _showRadius = widget.annotation.showRadius;
     _showCircumference = widget.annotation.showCircumference;
     _showArea = widget.annotation.showArea;
+
+    // Measurement TextEditingController'ları — build'de yeni controller yaratmamak için burada oluştur
+    _radiusController = TextEditingController(text: _radiusMeasurement > 0 ? _radiusMeasurement.toString() : '');
+    _diameterController = TextEditingController(text: _diameterMeasurement > 0 ? _diameterMeasurement.toString() : '');
+    _side1Controller = TextEditingController(text: _side1Measurement > 0 ? _side1Measurement.toString() : '');
+    _side2Controller = TextEditingController(text: _side2Measurement > 0 ? _side2Measurement.toString() : '');
+    _side3Controller = TextEditingController(text: _side3Measurement > 0 ? _side3Measurement.toString() : '');
+    _angle1Controller = TextEditingController(text: _angle1Measurement > 0 ? _angle1Measurement.toString() : '');
+    _angle2Controller = TextEditingController(text: _angle2Measurement > 0 ? _angle2Measurement.toString() : '');
+    _angle3Controller = TextEditingController(text: _angle3Measurement > 0 ? _angle3Measurement.toString() : '');
   }
 
   @override
@@ -135,72 +154,85 @@ class _AnnotationSettingsDialogState extends ConsumerState<AnnotationSettingsDia
     _nameController.dispose();
     _descriptionController.dispose();
     _valueController.dispose();
+    _radiusController.dispose();
+    _diameterController.dispose();
+    _side1Controller.dispose();
+    _side2Controller.dispose();
+    _side3Controller.dispose();
+    _angle1Controller.dispose();
+    _angle2Controller.dispose();
+    _angle3Controller.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final accentColor = ref.watch(accentControllerProvider);
-    final isLandscape = MediaQuery.of(context).orientation == Orientation.landscape;
-    
-    return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      child: Container(
-        constraints: const BoxConstraints(maxHeight: 600),
-        padding: const EdgeInsets.all(20),
+
+    return Container(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * 0.85,
+      ),
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
           color: Theme.of(context).cardColor,
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Header
-            Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: accentColor,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: const Icon(Icons.tune, color: Colors.white, size: 24),
+            // Sürükleme çubuğu
+            Center(
+              child: Container(
+                margin: const EdgeInsets.only(top: 12, bottom: 4),
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Colors.grey.withValues(alpha: 0.4),
+                  borderRadius: BorderRadius.circular(2),
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Ölçüm Ayarları',
-                        style: TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.bold,
-                          color: Theme.of(context).textTheme.titleLarge?.color,
-                        ),
-                      ),
-                      Text(
-                        'Ölçümünüzü özelleştirin',
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: Theme.of(context).textTheme.bodySmall?.color,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                IconButton(
-                  onPressed: () => Navigator.pop(context),
-                  icon: const Icon(Icons.close),
-                ),
-              ],
+              ),
             ),
-            const SizedBox(height: 20),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: accentColor,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Icon(Icons.tune, color: Colors.white, size: 22),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Ölçüm Ayarları',
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold,
+                            color: Theme.of(context).textTheme.titleLarge?.color,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(Icons.close),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 16),
             
             Flexible(
               child: SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -577,8 +609,8 @@ class _AnnotationSettingsDialogState extends ConsumerState<AnnotationSettingsDia
                                 suffixText: _selectedUnit.label,
                               ),
                               keyboardType: TextInputType.numberWithOptions(decimal: true),
+                              controller: _radiusController,
                               onChanged: (val) => _radiusMeasurement = double.tryParse(val) ?? 0.0,
-                              controller: TextEditingController(text: _radiusMeasurement > 0 ? _radiusMeasurement.toString() : ''),
                             ),
                           ),
                           const SizedBox(width: 8),
@@ -591,8 +623,8 @@ class _AnnotationSettingsDialogState extends ConsumerState<AnnotationSettingsDia
                                 suffixText: _selectedUnit.label,
                               ),
                               keyboardType: TextInputType.numberWithOptions(decimal: true),
+                              controller: _diameterController,
                               onChanged: (val) => _diameterMeasurement = double.tryParse(val) ?? 0.0,
-                              controller: TextEditingController(text: _diameterMeasurement > 0 ? _diameterMeasurement.toString() : ''),
                             ),
                           ),
                         ],
@@ -620,8 +652,8 @@ class _AnnotationSettingsDialogState extends ConsumerState<AnnotationSettingsDia
                                     suffixText: _selectedUnit.label,
                                   ),
                                   keyboardType: TextInputType.numberWithOptions(decimal: true),
+                                  controller: _side1Controller,
                                   onChanged: (val) => _side1Measurement = double.tryParse(val) ?? 0.0,
-                                  controller: TextEditingController(text: _side1Measurement > 0 ? _side1Measurement.toString() : ''),
                                 ),
                               ),
                               const SizedBox(width: 8),
@@ -634,8 +666,8 @@ class _AnnotationSettingsDialogState extends ConsumerState<AnnotationSettingsDia
                                     suffixText: _selectedUnit.label,
                                   ),
                                   keyboardType: TextInputType.numberWithOptions(decimal: true),
+                                  controller: _side2Controller,
                                   onChanged: (val) => _side2Measurement = double.tryParse(val) ?? 0.0,
-                                  controller: TextEditingController(text: _side2Measurement > 0 ? _side2Measurement.toString() : ''),
                                 ),
                               ),
                             ],
@@ -649,8 +681,8 @@ class _AnnotationSettingsDialogState extends ConsumerState<AnnotationSettingsDia
                               suffixText: _selectedUnit.label,
                             ),
                             keyboardType: TextInputType.numberWithOptions(decimal: true),
+                            controller: _side3Controller,
                             onChanged: (val) => _side3Measurement = double.tryParse(val) ?? 0.0,
-                            controller: TextEditingController(text: _side3Measurement > 0 ? _side3Measurement.toString() : ''),
                           ),
                         ],
                       ),
@@ -671,8 +703,8 @@ class _AnnotationSettingsDialogState extends ConsumerState<AnnotationSettingsDia
                                     suffixText: '°',
                                   ),
                                   keyboardType: TextInputType.numberWithOptions(decimal: true),
+                                  controller: _angle1Controller,
                                   onChanged: (val) => _angle1Measurement = double.tryParse(val) ?? 0.0,
-                                  controller: TextEditingController(text: _angle1Measurement > 0 ? _angle1Measurement.toString() : ''),
                                 ),
                               ),
                               const SizedBox(width: 8),
@@ -685,8 +717,8 @@ class _AnnotationSettingsDialogState extends ConsumerState<AnnotationSettingsDia
                                     suffixText: '°',
                                   ),
                                   keyboardType: TextInputType.numberWithOptions(decimal: true),
+                                  controller: _angle2Controller,
                                   onChanged: (val) => _angle2Measurement = double.tryParse(val) ?? 0.0,
-                                  controller: TextEditingController(text: _angle2Measurement > 0 ? _angle2Measurement.toString() : ''),
                                 ),
                               ),
                             ],
@@ -701,7 +733,7 @@ class _AnnotationSettingsDialogState extends ConsumerState<AnnotationSettingsDia
                             ),
                             keyboardType: TextInputType.numberWithOptions(decimal: true),
                             onChanged: (val) => _angle3Measurement = double.tryParse(val) ?? 0.0,
-                            controller: TextEditingController(text: _angle3Measurement > 0 ? _angle3Measurement.toString() : ''),
+                            controller: _angle3Controller,
                           ),
                         ],
                       ),
@@ -729,7 +761,7 @@ class _AnnotationSettingsDialogState extends ConsumerState<AnnotationSettingsDia
                                   ),
                                   keyboardType: TextInputType.numberWithOptions(decimal: true),
                                   onChanged: (val) => _side1Measurement = double.tryParse(val) ?? 0.0,
-                                  controller: TextEditingController(text: _side1Measurement > 0 ? _side1Measurement.toString() : ''),
+                                  controller: _side1Controller,
                                 ),
                               ),
                               const SizedBox(width: 8),
@@ -743,7 +775,7 @@ class _AnnotationSettingsDialogState extends ConsumerState<AnnotationSettingsDia
                                   ),
                                   keyboardType: TextInputType.numberWithOptions(decimal: true),
                                   onChanged: (val) => _side2Measurement = double.tryParse(val) ?? 0.0,
-                                  controller: TextEditingController(text: _side2Measurement > 0 ? _side2Measurement.toString() : ''),
+                                  controller: _side2Controller,
                                 ),
                               ),
                             ],
@@ -755,81 +787,82 @@ class _AnnotationSettingsDialogState extends ConsumerState<AnnotationSettingsDia
                 ),
               ),
             ),
-            
-            const SizedBox(height: 20),
+            const SizedBox(height: 12),
             // Action Buttons
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: () => Navigator.pop(context),
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(vertical: 16),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                      side: BorderSide(color: accentColor, width: 2),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () => Navigator.pop(context),
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 16),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        side: BorderSide(color: accentColor, width: 2),
+                      ),
+                      child: Text('İptal', style: TextStyle(color: accentColor, fontWeight: FontWeight.w600)),
                     ),
-                    child: Text('İptal', style: TextStyle(color: accentColor, fontWeight: FontWeight.w600)),
                   ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  flex: 2,
-                  child: ElevatedButton(
-                    onPressed: () {
-                      final val = double.tryParse(_valueController.text) ?? 0;
-                      Navigator.pop(
-                        context,
-                        AnnotationSettingsResult(
-                          name: _nameController.text,
-                          description: _descriptionController.text,
-                          value: val,
-                          unit: _selectedUnit,
-                          color: _selectedColor,
-                          strokeWidth: _strokeWidth,
-                          showHandles: _showHandles,
-                          placement: _placement,
-                          rotation: _rotation,
-                          labelColor: _labelColor,
-                          labelFontSize: _labelFontSize,
-                          labelBoxOpacity: _labelBoxOpacity,
-                          labelBoxColor: _labelBoxColor,
-                          labelBoxPadding: _labelBoxPadding,
-                          labelSeparate: _labelSeparate,
-                          measurementPlacement: _measurementPlacement,
-                          arrowStartStyle: _arrowStartStyle,
-                          arrowEndStyle: _arrowEndStyle,
-                          triangleSubtype: _triangleSubtype,
-                          quadrilateralSubtype: _quadrilateralSubtype,
-                          polygonSubtype: _polygonSubtype,
-                          angle1Measurement: _angle1Measurement,
-                          angle2Measurement: _angle2Measurement,
-                          angle3Measurement: _angle3Measurement,
-                          side1Measurement: _side1Measurement,
-                          side2Measurement: _side2Measurement,
-                          side3Measurement: _side3Measurement,
-                          side4Measurement: _side4Measurement,
-                          radiusMeasurement: _radiusMeasurement,
-                          diameterMeasurement: _diameterMeasurement,
-                          showRadius: _showRadius,
-                          showCircumference: _showCircumference,
-                          showArea: _showArea,
-                        ),
-                      );
-                    },
-                    style: ElevatedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(vertical: 16),
-                      backgroundColor: accentColor,
-                      foregroundColor: Colors.white,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    flex: 2,
+                    child: ElevatedButton(
+                      onPressed: () {
+                        final val = double.tryParse(_valueController.text) ?? 0;
+                        Navigator.pop(
+                          context,
+                          AnnotationSettingsResult(
+                            name: _nameController.text,
+                            description: _descriptionController.text,
+                            value: val,
+                            unit: _selectedUnit,
+                            color: _selectedColor,
+                            strokeWidth: _strokeWidth,
+                            showHandles: _showHandles,
+                            placement: _placement,
+                            rotation: _rotation,
+                            labelColor: _labelColor,
+                            labelFontSize: _labelFontSize,
+                            labelBoxOpacity: _labelBoxOpacity,
+                            labelBoxColor: _labelBoxColor,
+                            labelBoxPadding: _labelBoxPadding,
+                            labelSeparate: _labelSeparate,
+                            measurementPlacement: _measurementPlacement,
+                            arrowStartStyle: _arrowStartStyle,
+                            arrowEndStyle: _arrowEndStyle,
+                            triangleSubtype: _triangleSubtype,
+                            quadrilateralSubtype: _quadrilateralSubtype,
+                            polygonSubtype: _polygonSubtype,
+                            angle1Measurement: _angle1Measurement,
+                            angle2Measurement: _angle2Measurement,
+                            angle3Measurement: _angle3Measurement,
+                            side1Measurement: _side1Measurement,
+                            side2Measurement: _side2Measurement,
+                            side3Measurement: _side3Measurement,
+                            side4Measurement: _side4Measurement,
+                            radiusMeasurement: _radiusMeasurement,
+                            diameterMeasurement: _diameterMeasurement,
+                            showRadius: _showRadius,
+                            showCircumference: _showCircumference,
+                            showArea: _showArea,
+                          ),
+                        );
+                      },
+                      style: ElevatedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 16),
+                        backgroundColor: accentColor,
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      ),
+                      child: const Text('Kaydet', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white)),
                     ),
-                    child: const Text('Kaydet', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white)),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ],
         ),
-      ),
     );
   }
 
