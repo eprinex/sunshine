@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -152,10 +153,16 @@ final annotateControllerProvider = NotifierProvider<AnnotateController, Annotate
 class AnnotateController extends Notifier<AnnotateState> {
   final AnnotationStorageService _storage = AnnotationStorageService();
   ProjectItem? _currentProject;
+  Timer? _autoSaveDebounce;
+  bool _isSaving = false;
+  bool _saveQueued = false;
 
   @override
   AnnotateState build() {
     // Load unit preference from SharedPreferences on initialization
+    ref.onDispose(() {
+      _autoSaveDebounce?.cancel();
+    });
     _loadUnitPreference();
     return const AnnotateState();
   }
@@ -202,9 +209,34 @@ class AnnotateController extends Notifier<AnnotateState> {
     }
   }
 
-  Future<void> _autoSave() async {
+  void _autoSave() {
     if (_currentProject == null) return;
-    await _storage.saveProject(_currentProject!, state.annotations);
+
+    // Debounce frequent updates (e.g. drag/move) to avoid UI freezes.
+    _autoSaveDebounce?.cancel();
+    _autoSaveDebounce = Timer(const Duration(milliseconds: 350), () {
+      _flushAutoSave();
+    });
+  }
+
+  Future<void> _flushAutoSave() async {
+    if (_currentProject == null) return;
+
+    if (_isSaving) {
+      _saveQueued = true;
+      return;
+    }
+
+    _isSaving = true;
+    try {
+      await _storage.saveProject(_currentProject!, state.annotations);
+    } finally {
+      _isSaving = false;
+      if (_saveQueued) {
+        _saveQueued = false;
+        _autoSave();
+      }
+    }
   }
 
   void selectTool(DrawTool tool) {
@@ -614,6 +646,7 @@ class AnnotateController extends Notifier<AnnotateState> {
     newAnnotations[index] = updated;
     
     state = state.copyWith(annotations: newAnnotations);
+    _autoSave();
   }
 
   void updateAnnotation({
@@ -734,6 +767,7 @@ class AnnotateController extends Notifier<AnnotateState> {
     final newAnnotations = [...state.annotations];
     newAnnotations[index] = updated;
     state = state.copyWith(annotations: newAnnotations);
+    _autoSave();
   }
 
   void updateAnnotationPoint(String id, int pointIndex, Offset newPos) {
@@ -750,6 +784,7 @@ class AnnotateController extends Notifier<AnnotateState> {
     final newAnnotations = [...state.annotations];
     newAnnotations[index] = updated;
     state = state.copyWith(annotations: newAnnotations);
+    _autoSave();
   }
 
   void updateAnnotationPoints(String id, List<Offset> newPoints) {

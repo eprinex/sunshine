@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sunshine_life_hub/core/config/app_bootstrap.dart';
 import '../services/authentication_guard.dart';
 import '../services/auth_error_handler.dart';
 import 'package:sunshine_life_hub/services/backup/restore_service.dart';
@@ -33,6 +34,16 @@ class _CloudAuthScreenState extends ConsumerState<CloudAuthScreen> {
 
   /// Mevcut authentication durumunu kontrol et
   Future<void> _checkExistingAuth() async {
+    if (!AppBootstrap.firebaseReady) {
+      if (mounted) {
+        setState(() {
+          _isCheckingAuth = false;
+          _errorMessage = 'Firebase hazır değil. Uygulama çevrimdışı modda devam ediyor.';
+        });
+      }
+      return;
+    }
+
     try {
       // Önce Firebase Auth'u kontrol et - en güvenilir yöntem
       final firebaseUser = FirebaseAuth.instance.currentUser;
@@ -185,6 +196,13 @@ class _CloudAuthScreenState extends ConsumerState<CloudAuthScreen> {
 
   /// Google ile giriş yap
   Future<void> _signInWithGoogle() async {
+    if (!AppBootstrap.firebaseReady) {
+      setState(() {
+        _errorMessage = 'Firebase başlatılamadı. Google girişi şu an kullanılamıyor.';
+      });
+      return;
+    }
+
     setState(() {
       _isLoading = true;
       _errorMessage = null;

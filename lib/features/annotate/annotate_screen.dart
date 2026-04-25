@@ -56,7 +56,6 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
   final GlobalKey _imageKey = GlobalKey();
   Size? _imageSize;
   Rect? _imageBounds;
-  late AnimationController _anim;
   ui.Image? _uiImage;
   Offset? _currentTouchPosition;
 
@@ -71,13 +70,6 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
       // Load unit preference from settings
       ref.read(annotateControllerProvider.notifier).reloadUnitPreference();
       _updateImageBounds();
-    });
-    _anim = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1800),
-    )..repeat();
-    _anim.addListener(() {
-      if (mounted) setState(() {});
     });
     // Load image if this is an image project
     if (widget.projectItem.type == ProjectType.image &&
@@ -110,7 +102,6 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
 
   @override
   void dispose() {
-    _anim.dispose();
     _uiImage?.dispose();
     super.dispose();
   }
@@ -1065,7 +1056,6 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
                   zoom: state.zoom,
                   imageBounds: _imageBounds,
                   imageSize: _imageSize,
-                  animPhase: _anim.value,
                 ),
               ),
             ),

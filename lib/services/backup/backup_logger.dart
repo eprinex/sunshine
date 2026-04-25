@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:sunshine_life_hub/services/diagnostics/app_error_reporter.dart';
 
 /// Logger for backup and restore operations
 class BackupLogger {
@@ -17,6 +18,13 @@ class BackupLogger {
       if (error != null) print('Error: $error');
       if (stackTrace != null) print('StackTrace: $stackTrace');
     }
+    AppErrorReporter.record(
+      source: 'backup_error',
+      message: message,
+      error: error,
+      stackTrace: stackTrace,
+      fatal: true,
+    );
     // In production, send to Firebase Crashlytics
     // FirebaseCrashlytics.instance.recordError(error, stackTrace, reason: message);
   }
@@ -26,6 +34,11 @@ class BackupLogger {
     if (kDebugMode) {
       print('[BACKUP WARNING] $message');
     }
+    AppErrorReporter.record(
+      source: 'backup_warning',
+      message: message,
+      fatal: false,
+    );
     // In production, send to Firebase Crashlytics or other logging service
   }
 }

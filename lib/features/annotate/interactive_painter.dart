@@ -12,7 +12,6 @@ class InteractivePainter extends CustomPainter {
   final double zoom;
   final Rect? imageBounds;
   final Size? imageSize;
-  final double animPhase;
 
   InteractivePainter({
     required this.annotations,
@@ -23,7 +22,6 @@ class InteractivePainter extends CustomPainter {
     required this.zoom,
     this.imageBounds,
     this.imageSize,
-    this.animPhase = 0,
   });
 
   @override
@@ -297,8 +295,7 @@ class InteractivePainter extends CustomPainter {
         oldDelegate.pan != pan ||
         oldDelegate.zoom != zoom ||
         oldDelegate.imageBounds != imageBounds ||
-        oldDelegate.imageSize != imageSize ||
-        oldDelegate.animPhase != animPhase;
+        oldDelegate.imageSize != imageSize;
   }
 
   static String? getTappedHandle(

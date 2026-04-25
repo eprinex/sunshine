@@ -7,6 +7,7 @@ import 'package:sunshine_life_hub/services/backup/backup_service.dart';
 import 'package:sunshine_life_hub/services/backup/backup_logger.dart';
 import 'package:sunshine_life_hub/services/backup/delta_sync_manager.dart';
 import 'package:sunshine_life_hub/models/backup/backup_enums.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 
 // Simple ProjectItem class for storage
 class ProjectItem {
@@ -28,6 +29,9 @@ class ProjectItem {
 enum ProjectType { image, canvas }
 
 class AnnotationStorageService {
+  static DateTime? _lastBackupScheduleAt;
+  static final Set<String> _corruptProjectIds = <String>{};
+
   Future<Directory> get _appDir async {
     final dir = await getApplicationDocumentsDirectory();
     final appDir = Directory('${dir.path}/sunshine_annotations');
@@ -79,6 +83,19 @@ class AnnotationStorageService {
   }
   
   void _scheduleBackup() {
+    // Skip background backup trigger when auth is unavailable/not ready.
+    if (!_canScheduleBackup()) {
+      return;
+    }
+
+    // Throttle backup scheduling to avoid rapid repeated triggers.
+    final now = DateTime.now();
+    if (_lastBackupScheduleAt != null &&
+        now.difference(_lastBackupScheduleAt!) < const Duration(seconds: 60)) {
+      return;
+    }
+    _lastBackupScheduleAt = now;
+
     // Schedule backup asynchronously without blocking the save operation
     BackupService.getInstance().then((backupService) {
       backupService.scheduleBackup(type: BackupType.delta);
@@ -90,8 +107,21 @@ class AnnotationStorageService {
     });
   }
 
+  bool _canScheduleBackup() {
+    try {
+      return FirebaseAuth.instance.currentUser != null;
+    } catch (_) {
+      // Firebase may not be initialized in some environments; skip backup.
+      return false;
+    }
+  }
+
   // Load project with annotations
   Future<({ProjectItem project, List<Annotation> annotations})?> loadProject(String projectId) async {
+    if (_corruptProjectIds.contains(projectId)) {
+      return null;
+    }
+
     try {
       final dir = await _appDir;
       final projectFile = File('${dir.path}/$projectId.json');
@@ -116,8 +146,11 @@ class AnnotationStorageService {
           .toList();
       
       return (project: project, annotations: annotations);
-    } catch (e) {
-      BackupLogger.error('Error loading project $projectId', e);
+    } catch (e, stackTrace) {
+      // Avoid repeating the same corruption log on every refresh/backup cycle.
+      if (_corruptProjectIds.add(projectId)) {
+        BackupLogger.error('Error loading project $projectId', e, stackTrace);
+      }
       return null;
     }
   }

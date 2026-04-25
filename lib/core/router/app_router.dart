@@ -1,9 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:sunshine_life_hub/core/config/app_bootstrap.dart';
 import 'package:sunshine_life_hub/features/annotate/folder_detail_screen.dart';
 import 'package:sunshine_life_hub/features/navigation_hub/navigation_hub_screen.dart';
 import 'package:sunshine_life_hub/features/radio/radio_screen.dart';
 import 'package:sunshine_life_hub/features/settings/settings_screen.dart';
+import 'package:sunshine_life_hub/features/settings/error_report_screen.dart';
 
 import 'package:sunshine_life_hub/features/work/work_screen.dart';
 import 'package:sunshine_life_hub/features/games/games_screen.dart';
@@ -16,7 +18,7 @@ import 'package:sunshine_life_hub/features/sync/screens/simple_backup_screen.dar
 
 final routerProvider = Provider<GoRouter>((ref) {
   return GoRouter(
-    initialLocation: '/cloud-auth',
+    initialLocation: AppBootstrap.firebaseReady ? '/cloud-auth' : '/',
     routes: [
       GoRoute(
         path: '/cloud-auth',
@@ -49,6 +51,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/settings',
         builder: (context, state) => const SettingsScreen(),
+      ),
+      GoRoute(
+        path: '/error-report',
+        builder: (context, state) => const ErrorReportScreen(),
       ),
       GoRoute(
         path: '/backup',

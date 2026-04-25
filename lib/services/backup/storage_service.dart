@@ -1,12 +1,30 @@
 import 'dart:io';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
 import 'package:image/image.dart' as img;
 import 'package:sunshine_life_hub/models/backup/progress_info.dart';
 import 'package:sunshine_life_hub/services/backup/chunk_uploader.dart';
 import 'package:sunshine_life_hub/services/backup/chunk_downloader.dart';
 import 'package:sunshine_life_hub/services/backup/retry_handler.dart';
 import 'package:sunshine_life_hub/services/backup/backup_logger.dart';
+
+/// Parameters for isolate-based image compression.
+class _CompressParams {
+  final Uint8List bytes;
+  final int quality;
+
+  const _CompressParams({required this.bytes, required this.quality});
+}
+
+/// Top-level function that runs in a separate isolate.
+/// Decodes and re-encodes the image as JPEG with the given quality.
+/// Returns null if decoding fails.
+Uint8List? _compressImageInIsolate(_CompressParams params) {
+  final image = img.decodeImage(params.bytes);
+  if (image == null) return null;
+  return Uint8List.fromList(img.encodeJpg(image, quality: params.quality));
+}
 
 class PhotoUploadTask {
   final File file;
@@ -241,24 +259,29 @@ class StorageService {
   }
 
   /// Compress image (quality: 85)
+  /// CPU-intensive decode/encode runs in a separate isolate via compute()
+  /// so the main UI thread stays completely free — prevents ANR.
   Future<File> _compressImage(File file) async {
     try {
-      // Read image
+      // Read raw bytes (async I/O — non-blocking)
       final bytes = await file.readAsBytes();
-      final image = img.decodeImage(bytes);
 
-      if (image == null) return file;
+      // Offload CPU work to a background isolate
+      final compressedBytes = await compute(
+        _compressImageInIsolate,
+        _CompressParams(bytes: bytes, quality: 85),
+      );
 
-      // Compress with quality 85
-      final compressedBytes = img.encodeJpg(image, quality: 85);
+      // If isolate returned null (decode failed), use original
+      if (compressedBytes == null) return file;
 
-      // Write to temp file
+      // Write compressed bytes back (async I/O — non-blocking)
       final compressedFile = File('${file.path}.compressed.jpg');
       await compressedFile.writeAsBytes(compressedBytes);
 
       return compressedFile;
     } catch (e) {
-      // If compression fails, return original
+      // If anything fails, fall back to original file
       return file;
     }
   }

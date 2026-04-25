@@ -31,6 +31,7 @@ class BackupService {
   final FirebaseAuth _auth;
   final Connectivity _connectivity;
   final Uuid _uuid = const Uuid();
+  bool _isBackupRunning = false;
 
   static BackupService? _instance;
 
@@ -84,11 +85,22 @@ class BackupService {
   /// Schedule automatic backup with debounce
   Future<void> scheduleBackup({
     required BackupType type,
-    Duration debounceDelay = const Duration(seconds: 5),
+    Duration debounceDelay = const Duration(seconds: 15),
   }) async {
-    BackupLogger.info('Scheduling backup: type=$type');
+    // Skip auto-backup when user is not authenticated.
+    if (_userId == null) {
+      return;
+    }
+
+    BackupLogger.info('Scheduling backup: type=$type (debounce: ${debounceDelay.inSeconds}s)');
     _debounceTimer.schedule(() async {
+      if (_isBackupRunning) {
+        BackupLogger.info('Backup already running, skipping scheduled run');
+        return;
+      }
+
       try {
+        _isBackupRunning = true;
         // Check connectivity before attempting backup
         final connectivityResult = await _connectivity.checkConnectivity();
         final isOnline = connectivityResult.any((result) =>
@@ -113,8 +125,10 @@ class BackupService {
         BackupLogger.info('Scheduled backup completed successfully');
       } catch (e, stackTrace) {
         BackupLogger.error('Scheduled backup failed', e, stackTrace);
+      } finally {
+        _isBackupRunning = false;
       }
-    });
+    }, delay: debounceDelay);
   }
 
   /// Add backup operation to offline queue
@@ -174,7 +188,7 @@ class BackupService {
         }
 
         if (item.type == FolderItemType.folder) {
-          // Pure folder — no projectId, but we still need to back up hierarchy
+          // Pure folder â€” no projectId, but we still need to back up hierarchy
           projects.add(ProjectMetadata(
             id: item.id, // use folderItem.id as the backup key
             name: item.name,
@@ -222,7 +236,7 @@ class BackupService {
         }
       }
 
-      // 2. Convert to metadata — update annotation counts
+      // 2. Convert to metadata â€” update annotation counts
       BackupLogger.info('Preparing metadata: ${projects.length} items, ${allAnnotations.length} annotations');
       onProgress(ProgressInfo(operation: 'backup', current: 3, total: 10, currentItem: 'Preparing metadata'));
       final projectMetadata = projects.map((p) => ProjectMetadata(
@@ -363,18 +377,19 @@ class BackupService {
       // Provide more helpful error messages
       String errorMessage = e.toString();
       if (errorMessage.contains('Cloud Firestore API has not been used')) {
-        errorMessage = 'Firebase Firestore API aktif değil. Lütfen Firebase Console\'dan Firestore\'u aktifleştirin.\n\nAdımlar:\n1. https://console.firebase.google.com/ adresine gidin\n2. Projenizi seçin\n3. Firestore Database\'i aktifleştirin\n\nDetaylı bilgi için FIREBASE_SETUP_INSTRUCTIONS.md dosyasına bakın.';
+        errorMessage = 'Firebase Firestore API aktif deÄŸil. LÃ¼tfen Firebase Console\'dan Firestore\'u aktifleÅŸtirin.\n\nAdÄ±mlar:\n1. https://console.firebase.google.com/ adresine gidin\n2. Projenizi seÃ§in\n3. Firestore Database\'i aktifleÅŸtirin\n\nDetaylÄ± bilgi iÃ§in FIREBASE_SETUP_INSTRUCTIONS.md dosyasÄ±na bakÄ±n.';
       } else if (errorMessage.contains('storage') || errorMessage.contains('Storage')) {
-        errorMessage = 'Firebase Storage aktif değil. Lütfen Firebase Console\'dan Storage\'ı aktifleştirin.\n\nDetaylı bilgi için FIREBASE_SETUP_INSTRUCTIONS.md dosyasına bakın.';
+        errorMessage = 'Firebase Storage aktif deÄŸil. LÃ¼tfen Firebase Console\'dan Storage\'Ä± aktifleÅŸtirin.\n\nDetaylÄ± bilgi iÃ§in FIREBASE_SETUP_INSTRUCTIONS.md dosyasÄ±na bakÄ±n.';
       } else if (errorMessage.contains('permission') || errorMessage.contains('Permission')) {
-        errorMessage = 'Yetki hatası. Firebase Security Rules\'ların doğru yapılandırıldığından emin olun.\n\nDetaylı bilgi için FIREBASE_SECURITY_RULES_DEPLOYMENT.md dosyasına bakın.';
+        errorMessage = 'Yetki hatasÄ±. Firebase Security Rules\'larÄ±n doÄŸru yapÄ±landÄ±rÄ±ldÄ±ÄŸÄ±ndan emin olun.\n\nDetaylÄ± bilgi iÃ§in FIREBASE_SECURITY_RULES_DEPLOYMENT.md dosyasÄ±na bakÄ±n.';
       }
       
       return BackupResult.failure(errorMessage, duration);
     }
   }
 
-  /// Delta backup (only changed data)
+  /// Delta backup — only uploads data for projects that actually changed.
+  /// Preserves existing storage URLs for unchanged projects.
   Future<BackupResult> backupDelta({
     required ProgressCallback onProgress,
   }) async {
@@ -387,7 +402,7 @@ class BackupService {
     final startTime = DateTime.now();
 
     try {
-      // Get changed items
+      // 1. Determine which items changed
       final changedItems = await _deltaSyncManager.getChangedItems();
       BackupLogger.info('Found ${changedItems.length} changed items');
 
@@ -396,10 +411,170 @@ class BackupService {
         return BackupResult.success(null, Duration.zero);
       }
 
-      // Process changed items
-      // For MVP, we'll do a full backup for simplicity
-      BackupLogger.info('Performing full backup for delta sync (MVP)');
-      return await backupAll(onProgress: onProgress);
+      final changedProjectIds = changedItems
+          .where((item) => item.dataType == DataType.project)
+          .map((item) => item.itemId)
+          .toSet();
+
+      BackupLogger.info('Changed project IDs: $changedProjectIds');
+
+      // 2. Load full folder hierarchy
+      onProgress(ProgressInfo(operation: 'delta', current: 1, total: 6, currentItem: 'Loading projects'));
+      final folderService = FolderStorageService();
+      final folderItems = await folderService.loadAll();
+
+      final projects = <ProjectMetadata>[];
+      final deletedProjectIds = <String>[];
+
+      for (final item in folderItems.values) {
+        if (item.deletedAt != null) {
+          if (item.projectId != null) deletedProjectIds.add(item.projectId!);
+          continue;
+        }
+        if (item.type == FolderItemType.folder) {
+          projects.add(ProjectMetadata(
+            id: item.id,
+            name: item.name,
+            type: ProjectType.canvas,
+            createdAt: item.createdAt,
+            annotationCount: 0,
+            folderItemId: item.id,
+            parentId: item.parentId,
+            childIds: item.childIds,
+            colorValue: item.colorValue,
+            folderItemType: FolderItemType.folder,
+          ));
+        } else if (item.projectId != null) {
+          projects.add(ProjectMetadata(
+            id: item.projectId!,
+            name: item.name,
+            type: item.type == FolderItemType.image ? ProjectType.image : ProjectType.canvas,
+            createdAt: item.createdAt,
+            annotationCount: 0,
+            folderItemId: item.id,
+            parentId: item.parentId,
+            childIds: item.childIds,
+            colorValue: item.colorValue,
+            folderItemType: item.type,
+          ));
+        }
+      }
+
+      // 3. Load annotations only for changed projects
+      onProgress(ProgressInfo(operation: 'delta', current: 2, total: 6, currentItem: 'Loading annotations'));
+      final allAnnotations = <Annotation>[];
+      final annotationProjectMap = <String, String>{};
+
+      for (final project in projects) {
+        if (project.folderItemType == FolderItemType.folder) continue;
+        if (!changedProjectIds.contains(project.id)) continue;
+        final projectData = await _localStorage.loadProject(project.id);
+        if (projectData != null) {
+          for (final annotation in projectData.annotations) {
+            allAnnotations.add(annotation);
+            annotationProjectMap[annotation.id] = project.id;
+          }
+        }
+      }
+
+      // 4. Fetch existing cloud URLs so unchanged projects keep their photos
+      onProgress(ProgressInfo(operation: 'delta', current: 3, total: 6, currentItem: 'Fetching cloud metadata'));
+      final existingPhotoUrls = <String, String?>{};
+      try {
+        final cloudData = await _firestoreService.fetchAllMetadata();
+        for (final p in cloudData.projects) {
+          existingPhotoUrls[p.id] = p.photoStorageUrl;
+        }
+        BackupLogger.info('Fetched ${existingPhotoUrls.length} existing photo URLs from cloud');
+      } catch (e) {
+        BackupLogger.warning('Could not fetch existing cloud metadata: $e');
+      }
+
+      // 5. Build metadata — upload ONLY changed image projects
+      onProgress(ProgressInfo(operation: 'delta', current: 4, total: 6, currentItem: 'Uploading changed photos'));
+      final projectMetadata = <ProjectMetadata>[];
+
+      for (final project in projects) {
+        final isChanged = changedProjectIds.contains(project.id);
+        String? photoUrl = existingPhotoUrls[project.id];
+
+        if (isChanged && project.folderItemType == FolderItemType.image) {
+          final folderItem = folderItems.values.firstWhere(
+            (item) => item.projectId == project.id,
+            orElse: () => FolderItem(id: '', name: '', type: FolderItemType.image, createdAt: DateTime.now()),
+          );
+          if (folderItem.imagePath != null) {
+            final file = File(folderItem.imagePath!);
+            if (await file.exists()) {
+              try {
+                BackupLogger.info('Delta: uploading photo for changed project ${project.id}');
+                photoUrl = await _storageService.uploadPhoto(
+                  file: file,
+                  projectId: project.id,
+                  onProgress: (_) {},
+                );
+              } catch (e) {
+                BackupLogger.warning('Delta: photo upload failed for ${project.id}: $e');
+              }
+            }
+          }
+        }
+
+        projectMetadata.add(ProjectMetadata(
+          id: project.id,
+          name: project.name,
+          type: project.type,
+          photoStorageUrl: photoUrl,
+          createdAt: project.createdAt,
+          lastModified: isChanged ? DateTime.now() : null,
+          annotationCount: allAnnotations.where((a) => annotationProjectMap[a.id] == project.id).length,
+          folderItemId: project.folderItemId,
+          parentId: project.parentId,
+          childIds: project.childIds,
+          colorValue: project.colorValue,
+          folderItemType: project.folderItemType,
+        ));
+      }
+
+      // 6. Save to Firestore
+      onProgress(ProgressInfo(operation: 'delta', current: 5, total: 6, currentItem: 'Saving to cloud'));
+      await _firestoreService.saveProjects(projectMetadata);
+
+      for (final projectId in deletedProjectIds) {
+        try { await _firestoreService.deleteProject(projectId); } catch (_) {}
+      }
+
+      if (allAnnotations.isNotEmpty) {
+        final annotationMetadata = allAnnotations.map((a) => AnnotationMetadata(
+          id: a.id,
+          projectId: annotationProjectMap[a.id] ?? '',
+          type: a.type.name,
+          data: a.toJson(),
+          createdAt: DateTime.now(),
+        )).where((a) => a.projectId.isNotEmpty).toList();
+        await _firestoreService.saveAnnotations(annotationMetadata);
+      }
+
+      final metadata = BackupMetadata(
+        userId: _userId!,
+        timestamp: DateTime.now(),
+        version: '1.0',
+        projectCount: projectMetadata.length,
+        taskCount: 0,
+        photoCount: changedProjectIds.length,
+        annotationCount: allAnnotations.length,
+        totalSizeBytes: 0,
+        type: BackupType.delta,
+      );
+      await _firestoreService.saveBackupMetadata(metadata);
+      await _deltaSyncManager.updateLastSyncTime(DateTime.now());
+      await _deltaSyncManager.clearChanges();
+
+      onProgress(ProgressInfo(operation: 'delta', current: 6, total: 6, currentItem: 'Complete'));
+
+      final duration = DateTime.now().difference(startTime);
+      BackupLogger.info('Delta backup done in ${duration.inSeconds}s — ${changedProjectIds.length} project(s) updated');
+      return BackupResult.success(metadata, duration);
     } catch (e, stackTrace) {
       final duration = DateTime.now().difference(startTime);
       BackupLogger.error('Delta backup failed', e, stackTrace);

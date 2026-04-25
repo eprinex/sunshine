@@ -1,35 +1,50 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:sunshine_life_hub/core/config/app_bootstrap.dart';
 import 'package:sunshine_life_hub/core/router/app_router.dart';
 import 'package:sunshine_life_hub/core/theme/app_theme.dart';
 import 'package:sunshine_life_hub/core/theme/theme_controller.dart';
 import 'package:sunshine_life_hub/core/theme/accent_controller.dart';
+import 'package:sunshine_life_hub/services/diagnostics/app_error_reporter.dart';
 
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/services.dart';
 
-void main() async {
-  WidgetsFlutterBinding.ensureInitialized();
+void main() {
+  runZonedGuarded(() async {
+    WidgetsFlutterBinding.ensureInitialized();
+    AppErrorReporter.installGlobalHandlers();
 
-  // Firebase başlatma
-  // Not: google-services.json (Android) ve GoogleService-Info.plist (iOS)
-  // dosyalarınızın doğru yerlerde olduğundan emin olun.
-  try {
-    await Firebase.initializeApp();
-  } catch (e) {
-    debugPrint('Firebase başlatma hatası: $e');
-  }
+    // Firebase initialization
+    try {
+      await Firebase.initializeApp();
+      AppBootstrap.firebaseReady = true;
+    } catch (e) {
+      debugPrint('Firebase initialization error: $e');
+      AppBootstrap.firebaseReady = false;
+      AppBootstrap.firebaseInitError = e.toString();
+      AppErrorReporter.record(
+        source: 'firebase_init',
+        message: 'Firebase initialization failed',
+        error: e,
+        fatal: true,
+      );
+    }
 
-  // System UI Overlay Style - Status bar rengi
-  SystemChrome.setSystemUIOverlayStyle(
-    const SystemUiOverlayStyle(
-      statusBarColor: Colors.transparent,
-      statusBarIconBrightness: Brightness.dark,
-    ),
-  );
+    // System UI Overlay Style - Status bar color
+    SystemChrome.setSystemUIOverlayStyle(
+      const SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: Brightness.dark,
+      ),
+    );
 
-  runApp(const ProviderScope(child: AppRoot()));
+    runApp(const ProviderScope(child: AppRoot()));
+  }, (error, stackTrace) {
+    AppErrorReporter.captureZoneError(error, stackTrace);
+  });
 }
 
 class AppRoot extends ConsumerWidget {

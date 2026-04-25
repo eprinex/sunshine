@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:sunshine_life_hub/core/theme/theme_controller.dart';
 import 'package:sunshine_life_hub/core/theme/accent_controller.dart';
 import 'package:sunshine_life_hub/features/auth/providers/auth_provider.dart';
@@ -1277,6 +1278,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
           _sectionHeader(Icons.info_outline, 'Uygulama Hakkında', accentColor),
           const SizedBox(height: 12),
           _settingsCard(isDark, [
+            _actionTile(
+              icon: Icons.bug_report_outlined,
+              title: 'Hata Raporu',
+              subtitle: 'Son hataları görüntüle ve paylaş',
+              accentColor: Colors.deepOrange,
+              onTap: () => context.push('/error-report'),
+            ),
             _actionTile(
               icon: Icons.star_outline,
               title: 'Uygulamayı Değerlendir',
