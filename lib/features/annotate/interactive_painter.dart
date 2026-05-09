@@ -1,7 +1,7 @@
+import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:sunshine_life_hub/features/annotate/annotation_model.dart';
 import 'package:sunshine_life_hub/core/units/units.dart';
-import 'dart:math';
 
 class InteractivePainter extends CustomPainter {
   final List<Annotation> annotations;
@@ -12,6 +12,10 @@ class InteractivePainter extends CustomPainter {
   final double zoom;
   final Rect? imageBounds;
   final Size? imageSize;
+  final double? liveRotationAngle;
+  final String? rotatingAnnotationId;
+  /// Gear spin tick – increment to animate gears. Pass a Listenable for repaint.
+  final double gearAngle;
 
   InteractivePainter({
     required this.annotations,
@@ -22,6 +26,9 @@ class InteractivePainter extends CustomPainter {
     required this.zoom,
     this.imageBounds,
     this.imageSize,
+    this.liveRotationAngle,
+    this.rotatingAnnotationId,
+    this.gearAngle = 0.0,
   });
 
   @override
@@ -29,29 +36,34 @@ class InteractivePainter extends CustomPainter {
     canvas.save();
     canvas.translate(pan.dx, pan.dy);
     canvas.scale(zoom);
-    final activeAnnotations = annotations.where((a) => a.deletedAt == null).toList();
-    final allAnnotations = [...activeAnnotations];
-    if (inProgress != null) allAnnotations.add(inProgress!);
-    for (final ann in allAnnotations) {
-      final transformedAnnotation = _transformAnnotation(ann);
-      _drawAnnotation(canvas, transformedAnnotation);
-      _drawHandles(canvas, transformedAnnotation);
+    final active = annotations.where((a) => a.deletedAt == null).toList();
+    final all = [...active, if (inProgress != null) inProgress!];
+    for (final ann in all) {
+      final t = _transform(ann);
+      _drawAnnotation(canvas, t);
+      _drawHandles(canvas, t);
     }
     canvas.restore();
   }
 
-  Annotation _transformAnnotation(Annotation ann) {
+  Annotation _transform(Annotation ann) {
     if (imageBounds == null || imageSize == null) return ann;
-    final transformedPoints = ann.points.map((p) {
-      final normalizedX = p.dx / 1000;
-      final normalizedY = p.dy / 1000;
-      return Offset(
-        imageBounds!.left + normalizedX * imageBounds!.width,
-        imageBounds!.top + normalizedY * imageBounds!.height,
-      );
-    }).toList();
-    return ann.copyWith(points: transformedPoints);
+    return ann.copyWith(points: ann.points.map((p) => Offset(
+      imageBounds!.left + (p.dx / 1000) * imageBounds!.width,
+      imageBounds!.top  + (p.dy / 1000) * imageBounds!.height,
+    )).toList());
   }
+
+  // Static version for external use (hit testing)
+  static Annotation transformAnnotation(Annotation ann, Rect? imageBounds, Size? imageSize) {
+    if (imageBounds == null || imageSize == null) return ann;
+    return ann.copyWith(points: ann.points.map((p) => Offset(
+      imageBounds.left + (p.dx / 1000) * imageBounds.width,
+      imageBounds.top  + (p.dy / 1000) * imageBounds.height,
+    )).toList());
+  }
+
+  // ─── ANNOTATION DRAWING ──────────────────────────────────────────────────
 
   void _drawAnnotation(Canvas canvas, Annotation ann) {
     final paint = Paint()
@@ -60,418 +72,407 @@ class InteractivePainter extends CustomPainter {
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round
       ..style = PaintingStyle.stroke;
+
     switch (ann.type) {
-      case AnnotationType.triangle:
-        _drawTriangle(canvas, ann, paint);
-        break;
-      case AnnotationType.rectangle:
-        _drawRectangle(canvas, ann, paint);
-        break;
-      case AnnotationType.circle:
-        _drawCircle(canvas, ann, paint);
-        break;
-      case AnnotationType.arrow:
-        _drawArrow(canvas, ann, paint);
+      case AnnotationType.triangle:    _drawTriangle(canvas, ann, paint);
+      case AnnotationType.rectangle:   _drawRectangle(canvas, ann, paint);
+      case AnnotationType.circle:      _drawCircle(canvas, ann, paint);
+      case AnnotationType.arrow:       _drawArrow(canvas, ann, paint);
+      case AnnotationType.freehand:
+        if (ann.points.length >= 2) {
+          final path = Path()..moveTo(ann.points.first.dx, ann.points.first.dy);
+          for (int i = 1; i < ann.points.length; i++) path.lineTo(ann.points[i].dx, ann.points[i].dy);
+          canvas.drawPath(path, paint);
+        }
+      case AnnotationType.dashedLine:
+        if (ann.points.length >= 2) _drawDashed(canvas, ann.points.first, ann.points.last, paint);
+      case AnnotationType.angle:
+        if (ann.points.length >= 3) {
+          canvas.drawLine(ann.points[1], ann.points[0], paint);
+          canvas.drawLine(ann.points[1], ann.points[2], paint);
+          final v1 = ann.points[0] - ann.points[1];
+          final v2 = ann.points[2] - ann.points[1];
+          final sa = atan2(v1.dy, v1.dx);
+          canvas.drawArc(Rect.fromCircle(center: ann.points[1], radius: 30 / zoom), sa, atan2(v2.dy, v2.dx) - sa, false, paint);
+        } else if (ann.points.length == 2) {
+          canvas.drawLine(ann.points[0], ann.points[1], paint);
+        }
+      case AnnotationType.polyline:
+        if (ann.points.length >= 2) {
+          final path = Path()..moveTo(ann.points.first.dx, ann.points.first.dy);
+          for (int i = 1; i < ann.points.length; i++) path.lineTo(ann.points[i].dx, ann.points[i].dy);
+          canvas.drawPath(path, paint);
+        }
+      case AnnotationType.line:
+      case AnnotationType.dimension:
+        if (ann.points.length >= 2) canvas.drawLine(ann.points.first, ann.points.last, paint);
+      case AnnotationType.text:
+        if (ann.points.isNotEmpty) {
+          final text = ann.name ?? ann.label ?? '';
+          if (text.isNotEmpty) {
+            final fs = (ann.labelFontSize / zoom).clamp(8.0, 72.0);
+            final tp = TextPainter(text: TextSpan(text: text, style: TextStyle(color: Color(ann.colorValue), fontSize: fs, fontWeight: FontWeight.w600)), textDirection: TextDirection.ltr)..layout();
+            final bg = RRect.fromRectAndRadius(Rect.fromCenter(center: ann.points[0], width: tp.width + 16/zoom, height: tp.height + 10/zoom), Radius.circular(6/zoom));
+            canvas.drawRRect(bg, Paint()..color = Colors.white.withValues(alpha: 0.9));
+            canvas.drawRRect(bg, Paint()..style = PaintingStyle.stroke..strokeWidth = 1.5/zoom..color = Color(ann.colorValue).withValues(alpha: 0.6));
+            tp.paint(canvas, Offset(ann.points[0].dx - tp.width/2, ann.points[0].dy - tp.height/2));
+          }
+        }
+      case AnnotationType.point:
+        if (ann.points.isNotEmpty) canvas.drawCircle(ann.points[0], ann.strokeWidth * 1.5, paint..style = PaintingStyle.fill);
+      case AnnotationType.counter:
+      case AnnotationType.note:
         break;
       default:
-        if (ann.points.length >= 2) {
-          canvas.drawLine(ann.points.first, ann.points.last, paint);
-        }
-        break;
+        if (ann.points.length >= 2) canvas.drawLine(ann.points.first, ann.points.last, paint);
     }
-    // Her şeklin üzerine label/measurement çiz
     _drawLabel(canvas, ann);
   }
 
-  /// Annotation'ın adını ve ölçüm değerini çizer.
   void _drawLabel(Canvas canvas, Annotation ann) {
-    // Gösterilecek metin parçalarını topla
+    if (ann.type == AnnotationType.text) return;
     final parts = <String>[];
-
-    if (ann.name != null && ann.name!.isNotEmpty) {
-      parts.add(ann.name!);
-    }
-
-    // Ölçüm değeri (label alanında "değer birim" formatında saklanıyor)
-    if (ann.label != null && ann.label!.isNotEmpty) {
-      parts.add(ann.label!);
-    }
-
+    if (ann.name != null && ann.name!.isNotEmpty) parts.add(ann.name!);
+    if (ann.label != null && ann.label!.isNotEmpty) parts.add(ann.label!);
     if (parts.isEmpty) return;
-
-    final text = parts.join('\n');
-    final labelPos = _getLabelPosition(ann);
-    if (labelPos == null) return;
-
-    final fontSize = ann.labelFontSize / zoom;
-    final textColor = ann.labelColor != null
-        ? Color(ann.labelColor!)
-        : Color(ann.colorValue);
-
+    final pos = _labelPos(ann);
+    if (pos == null) return;
     final tp = TextPainter(
-      text: TextSpan(
-        text: text,
-        style: TextStyle(
-          color: textColor,
-          fontSize: fontSize,
-          fontWeight: FontWeight.bold,
-        ),
-      ),
-      textDirection: TextDirection.ltr,
-      textAlign: TextAlign.center,
+      text: TextSpan(text: parts.join('\n'), style: TextStyle(
+        color: ann.labelColor != null ? Color(ann.labelColor!) : Color(ann.colorValue),
+        fontSize: ann.labelFontSize / zoom, fontWeight: FontWeight.bold)),
+      textDirection: TextDirection.ltr, textAlign: TextAlign.center,
     )..layout();
-
-    final padding = ann.labelBoxPadding / zoom;
-    final boxRect = Rect.fromCenter(
-      center: labelPos,
-      width: tp.width + padding * 2,
-      height: tp.height + padding * 2,
-    );
-
-    // Arka plan kutusu
+    final pad = ann.labelBoxPadding / zoom;
+    final box = Rect.fromCenter(center: pos, width: tp.width + pad*2, height: tp.height + pad*2);
     if (ann.labelBoxOpacity > 0) {
-      final bgColor = ann.labelBoxColor != null
-          ? Color(ann.labelBoxColor!).withValues(alpha: ann.labelBoxOpacity)
-          : Colors.white.withValues(alpha: ann.labelBoxOpacity);
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(boxRect, Radius.circular(4 / zoom)),
-        Paint()..color = bgColor,
-      );
+      final bg = ann.labelBoxColor != null ? Color(ann.labelBoxColor!).withValues(alpha: ann.labelBoxOpacity) : Colors.white.withValues(alpha: ann.labelBoxOpacity);
+      canvas.drawRRect(RRect.fromRectAndRadius(box, Radius.circular(4/zoom)), Paint()..color = bg);
     }
-
-    tp.paint(
-      canvas,
-      Offset(labelPos.dx - tp.width / 2, labelPos.dy - tp.height / 2),
-    );
+    tp.paint(canvas, Offset(pos.dx - tp.width/2, pos.dy - tp.height/2));
   }
 
-  /// Annotation tipine göre label pozisyonunu hesaplar.
-  Offset? _getLabelPosition(Annotation ann) {
+  Offset? _labelPos(Annotation ann) {
     if (ann.points.isEmpty) return null;
-
     switch (ann.type) {
       case AnnotationType.triangle:
         if (ann.points.length < 3) return null;
-        return Offset(
-          (ann.points[0].dx + ann.points[1].dx + ann.points[2].dx) / 3,
-          (ann.points[0].dy + ann.points[1].dy + ann.points[2].dy) / 3,
-        );
+        return Offset((ann.points[0].dx+ann.points[1].dx+ann.points[2].dx)/3, (ann.points[0].dy+ann.points[1].dy+ann.points[2].dy)/3);
       case AnnotationType.rectangle:
         if (ann.points.length < 2) return null;
         return Rect.fromPoints(ann.points[0], ann.points[1]).center;
       case AnnotationType.circle:
         if (ann.points.length < 2) return null;
-        final center = ann.points[0];
-        final radius = (ann.points[1] - center).distance;
-        return Offset(center.dx, center.dy - radius - 20 / zoom);
-      case AnnotationType.arrow:
-      case AnnotationType.line:
-      case AnnotationType.dashedLine:
-      case AnnotationType.dimension:
-        if (ann.points.length < 2) return null;
-        return Offset(
-          (ann.points[0].dx + ann.points[1].dx) / 2,
-          (ann.points[0].dy + ann.points[1].dy) / 2 - 16 / zoom,
-        );
-      case AnnotationType.point:
-        return ann.points[0] + Offset(0, -20 / zoom);
+        return Offset(ann.points[0].dx, ann.points[0].dy - (ann.points[1]-ann.points[0]).distance - 20/zoom);
       default:
-        if (ann.points.length >= 2) {
-          return Offset(
-            (ann.points[0].dx + ann.points[1].dx) / 2,
-            (ann.points[0].dy + ann.points[1].dy) / 2 - 16 / zoom,
-          );
-        }
-        return ann.points.isNotEmpty ? ann.points[0] : null;
+        if (ann.points.length >= 2) return Offset((ann.points[0].dx+ann.points[1].dx)/2, (ann.points[0].dy+ann.points[1].dy)/2 - 16/zoom);
+        return ann.points[0];
     }
   }
 
-  void _drawTriangle(Canvas canvas, Annotation ann, Paint paint) {
+  void _drawTriangle(Canvas canvas, Annotation ann, Paint p) {
     if (ann.points.length < 3) return;
-    final path = Path()
-      ..moveTo(ann.points[0].dx, ann.points[0].dy)
-      ..lineTo(ann.points[1].dx, ann.points[1].dy)
-      ..lineTo(ann.points[2].dx, ann.points[2].dy)
-      ..close();
-    if (ann.selected) {
-      final highlightPaint = Paint()
-        ..color = Color(ann.colorValue).withValues(alpha: 0.2)
-        ..style = PaintingStyle.fill;
-      canvas.drawPath(path, highlightPaint);
-    }
-    canvas.drawPath(path, paint);
+    final path = Path()..moveTo(ann.points[0].dx,ann.points[0].dy)..lineTo(ann.points[1].dx,ann.points[1].dy)..lineTo(ann.points[2].dx,ann.points[2].dy)..close();
+    if (ann.selected) canvas.drawPath(path, Paint()..color=Color(ann.colorValue).withValues(alpha:0.15)..style=PaintingStyle.fill);
+    canvas.drawPath(path, p);
   }
 
-  void _drawRectangle(Canvas canvas, Annotation ann, Paint paint) {
+  void _drawRectangle(Canvas canvas, Annotation ann, Paint p) {
     if (ann.points.length < 2) return;
-    final rect = Rect.fromPoints(ann.points[0], ann.points[1]);
-    if (ann.selected) {
-      final highlightPaint = Paint()
-        ..color = Color(ann.colorValue).withValues(alpha: 0.2)
-        ..style = PaintingStyle.fill;
-      canvas.drawRect(rect, highlightPaint);
-    }
-    canvas.drawRect(rect, paint);
+    final r = Rect.fromPoints(ann.points[0], ann.points[1]);
+    if (ann.selected) canvas.drawRect(r, Paint()..color=Color(ann.colorValue).withValues(alpha:0.15)..style=PaintingStyle.fill);
+    canvas.drawRect(r, p);
   }
 
-  void _drawCircle(Canvas canvas, Annotation ann, Paint paint) {
+  void _drawCircle(Canvas canvas, Annotation ann, Paint p) {
     if (ann.points.length < 2) return;
-    final center = ann.points[0];
-    final edge = ann.points[1];
-    final radius = (edge - center).distance;
-    if (ann.selected) {
-      final highlightPaint = Paint()
-        ..color = Color(ann.colorValue).withValues(alpha: 0.2)
-        ..style = PaintingStyle.fill;
-      canvas.drawCircle(center, radius, highlightPaint);
-    }
-    canvas.drawCircle(center, radius, paint);
+    final c = ann.points[0]; final r = (ann.points[1]-c).distance;
+    if (ann.selected) canvas.drawCircle(c, r, Paint()..color=Color(ann.colorValue).withValues(alpha:0.15)..style=PaintingStyle.fill);
+    canvas.drawCircle(c, r, p);
   }
 
-  void _drawArrow(Canvas canvas, Annotation ann, Paint paint) {
+  void _drawArrow(Canvas canvas, Annotation ann, Paint p) {
     if (ann.points.length < 2) return;
-    final start = ann.points[0];
-    final end = ann.points[1];
-
-    canvas.drawLine(start, end, paint);
-
-    _drawArrowEndpoint(canvas, start, end, ann.arrowStartStyle, paint);
-    _drawArrowEndpoint(canvas, end, start, ann.arrowEndStyle, paint);
+    canvas.drawLine(ann.points[0], ann.points[1], p);
+    _drawEndpoint(canvas, ann.points[0], ann.points[1], ann.arrowStartStyle, p);
+    _drawEndpoint(canvas, ann.points[1], ann.points[0], ann.arrowEndStyle, p);
   }
 
-  void _drawArrowEndpoint(
-    Canvas canvas,
-    Offset position,
-    Offset direction,
-    ArrowEndStyle style,
-    Paint paint,
-  ) {
-    const arrowSize = 12.0;
-    final angle = (direction - position).direction;
-
+  void _drawEndpoint(Canvas canvas, Offset pos, Offset dir, ArrowEndStyle style, Paint p) {
+    final sz = (p.strokeWidth * 4.0).clamp(10.0, 24.0);
+    final ang = (dir - pos).direction;
     switch (style) {
       case ArrowEndStyle.arrow:
-        final p1 = Offset(
-          position.dx - arrowSize * 1.5 * cos(angle - pi / 6),
-          position.dy - arrowSize * 1.5 * sin(angle - pi / 6),
-        );
-        final p2 = Offset(
-          position.dx - arrowSize * 1.5 * cos(angle + pi / 6),
-          position.dy - arrowSize * 1.5 * sin(angle + pi / 6),
-        );
-        final arrowPaint = Paint()
-          ..color = paint.color
-          ..strokeWidth = paint.strokeWidth
-          ..strokeCap = StrokeCap.round
-          ..strokeJoin = StrokeJoin.round;
-        canvas.drawLine(position, p1, arrowPaint);
-        canvas.drawLine(position, p2, arrowPaint);
-        break;
+        final p1 = Offset(pos.dx + sz*1.6*cos(ang - pi/7), pos.dy + sz*1.6*sin(ang - pi/7));
+        final p2 = Offset(pos.dx + sz*1.6*cos(ang + pi/7), pos.dy + sz*1.6*sin(ang + pi/7));
+        canvas.drawPath(Path()..moveTo(pos.dx,pos.dy)..lineTo(p1.dx,p1.dy)..lineTo(p2.dx,p2.dy)..close(), Paint()..color=p.color..style=PaintingStyle.fill);
       case ArrowEndStyle.line:
-        final perpAngle = angle + pi / 2;
-        final p1 = Offset(
-          position.dx + arrowSize * cos(perpAngle),
-          position.dy + arrowSize * sin(perpAngle),
-        );
-        final p2 = Offset(
-          position.dx - arrowSize * cos(perpAngle),
-          position.dy - arrowSize * sin(perpAngle),
-        );
-        canvas.drawLine(p1, p2, paint);
-        break;
+        final pp = ang + pi/2;
+        canvas.drawLine(Offset(pos.dx+sz*cos(pp),pos.dy+sz*sin(pp)), Offset(pos.dx-sz*cos(pp),pos.dy-sz*sin(pp)), p);
       case ArrowEndStyle.circle:
-        final circlePaint = Paint()
-          ..color = paint.color
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = paint.strokeWidth;
-        canvas.drawCircle(position, arrowSize / 2, circlePaint);
-        break;
+        canvas.drawCircle(pos, sz/2, Paint()..color=p.color..style=PaintingStyle.stroke..strokeWidth=p.strokeWidth);
       case ArrowEndStyle.filledCircle:
-        final circlePaint = Paint()
-          ..color = paint.color
-          ..style = PaintingStyle.fill;
-        canvas.drawCircle(position, arrowSize / 2, circlePaint);
-        break;
-      case ArrowEndStyle.none:
-        break;
+        canvas.drawCircle(pos, sz/2, Paint()..color=p.color..style=PaintingStyle.fill);
+      case ArrowEndStyle.none: break;
     }
   }
+
+  void _drawDashed(Canvas canvas, Offset p1, Offset p2, Paint paint) {
+    const dw = 8.0; const ds = 5.0;
+    final dist = (p2-p1).distance; if (dist == 0) return;
+    final ux = (p2.dx-p1.dx)/dist; final uy = (p2.dy-p1.dy)/dist;
+    double cur = 0;
+    while (cur < dist) {
+      final sx = p1.dx+ux*cur; final sy = p1.dy+uy*cur; cur += dw;
+      canvas.drawLine(Offset(sx,sy), Offset(p1.dx+ux*cur.clamp(0,dist), p1.dy+uy*cur.clamp(0,dist)), paint);
+      cur += ds;
+    }
+  }
+
+  // ─── HANDLE DRAWING ──────────────────────────────────────────────────────
 
   void _drawHandles(Canvas canvas, Annotation ann) {
     if (!ann.showHandles) return;
-    final handleSize = 12.0 / zoom;
-    final borderWidth = 2.0 / zoom;
+    final hs = 18.0 / zoom; // Increased from 14.0 to 18.0 for better visibility
+    final color = Color(ann.colorValue);
+
+    Offset center;
+    List<Offset> pts = [];
+    List<String> labels = [];
+
     switch (ann.type) {
       case AnnotationType.triangle:
         if (ann.points.length < 3) return;
-        for (int i = 0; i < 3; i++) {
-          _drawHandle(canvas, ann.points[i], handleSize, borderWidth,
-              Colors.white, Colors.red, '${i + 1}');
-        }
-        final triCenter = Offset(
-          (ann.points[0].dx + ann.points[1].dx + ann.points[2].dx) / 3,
-          (ann.points[0].dy + ann.points[1].dy + ann.points[2].dy) / 3,
-        );
-        _drawHandle(canvas, triCenter, handleSize * 1.2, borderWidth,
-            Colors.white, Colors.blue, 'S');
-        break;
+        pts = ann.points.sublist(0,3); labels = ['1','2','3'];
+        center = Offset((ann.points[0].dx+ann.points[1].dx+ann.points[2].dx)/3, (ann.points[0].dy+ann.points[1].dy+ann.points[2].dy)/3);
       case AnnotationType.rectangle:
         if (ann.points.length < 2) return;
-        final rect = Rect.fromPoints(ann.points[0], ann.points[1]);
-        final corners = [
-          rect.topLeft,
-          rect.topRight,
-          rect.bottomRight,
-          rect.bottomLeft,
-        ];
-        for (int i = 0; i < corners.length; i++) {
-          _drawHandle(canvas, corners[i], handleSize, borderWidth,
-              Colors.white, Colors.red, '${i + 1}');
-        }
-        _drawHandle(canvas, rect.center, handleSize * 1.2, borderWidth,
-            Colors.white, Colors.blue, 'S');
-        break;
+        final r = Rect.fromPoints(ann.points[0], ann.points[1]);
+        pts = [r.topLeft, r.topRight, r.bottomRight, r.bottomLeft]; labels = ['1','2','3','4'];
+        center = r.center;
       case AnnotationType.circle:
         if (ann.points.length < 2) return;
-        final center = ann.points[0];
-        final radius = (ann.points[1] - center).distance;
-        final handles = [
-          Offset(center.dx, center.dy - radius),
-          Offset(center.dx + radius, center.dy),
-          Offset(center.dx, center.dy + radius),
-          Offset(center.dx - radius, center.dy),
-        ];
-        for (int i = 0; i < handles.length; i++) {
-          _drawHandle(canvas, handles[i], handleSize, borderWidth,
-              Colors.white, Colors.red, '${i + 1}');
-        }
-        _drawHandle(canvas, center, handleSize * 1.2, borderWidth,
-            Colors.white, Colors.blue, 'S');
-        break;
+        final c = ann.points[0]; final r = (ann.points[1]-c).distance;
+        pts = [Offset(c.dx,c.dy-r), Offset(c.dx+r,c.dy), Offset(c.dx,c.dy+r), Offset(c.dx-r,c.dy)]; labels = ['1','2','3','4'];
+        center = c;
+      case AnnotationType.angle:
+        if (ann.points.length < 3) return;
+        pts = ann.points.sublist(0,3); labels = ['1','2','3'];
+        center = ann.points[1]; // vertex is center for angle
       default:
-        if (ann.points.length >= 2) {
-          _drawHandle(canvas, ann.points[0], handleSize, borderWidth,
-              Colors.white, Colors.red, '1');
-          _drawHandle(canvas, ann.points[1], handleSize, borderWidth,
-              Colors.white, Colors.red, '2');
-        }
-        break;
+        if (ann.points.length < 2) return;
+        pts = [ann.points[0], ann.points[1]]; labels = ['1','2'];
+        center = Offset((ann.points[0].dx+ann.points[1].dx)/2, (ann.points[0].dy+ann.points[1].dy)/2);
+    }
+
+    // 1. Rotation handle (single handle at top, largest hit area, drawn first = behind)
+    _drawRotationHandle(canvas, ann, center, hs);
+
+    // 2. Numbered point handles with spinning gear ring
+    for (int i = 0; i < pts.length; i++) {
+      _drawPointHandle(canvas, pts[i], hs, labels[i], color, i == 1 ? gearAngle + pi : gearAngle);
+    }
+
+    // 3. Center gear handle
+    _drawCenterGear(canvas, center, hs * 1.3, color);
+
+    // 4. Live degree badge during rotation
+    if (rotatingAnnotationId == ann.id && liveRotationAngle != null) {
+      _drawDegreeBadge(canvas, center, liveRotationAngle!, hs);
     }
   }
 
-  void _drawHandle(
-    Canvas canvas,
-    Offset position,
-    double size,
-    double borderWidth,
-    Color fillColor,
-    Color borderColor,
-    String label,
-  ) {
-    final borderPaint = Paint()
-      ..color = borderColor
-      ..style = PaintingStyle.fill;
-    canvas.drawCircle(position, size, borderPaint);
-    final fillPaint = Paint()
-      ..color = fillColor
-      ..style = PaintingStyle.fill;
-    canvas.drawCircle(position, size - borderWidth, fillPaint);
-    final tp = TextPainter(
-      text: TextSpan(
-        text: label,
-        style: TextStyle(
-          color: borderColor,
-          fontSize: size * 1.2,
-          fontWeight: FontWeight.bold,
-        ),
-      ),
-      textDirection: TextDirection.ltr,
-    )..layout();
-    tp.paint(
-      canvas,
-      Offset(position.dx - tp.width / 2, position.dy - tp.height / 2),
+  /// Numbered handle with a semi-transparent spinning gear ring around it
+  void _drawPointHandle(Canvas canvas, Offset pos, double hs, String label, Color color, double spin) {
+    // Shadow (larger for better visibility)
+    canvas.drawCircle(pos, hs + 3/zoom, Paint()..color = Colors.black.withValues(alpha:0.25)..maskFilter = MaskFilter.blur(BlurStyle.normal, 5/zoom));
+    // Gear ring (semi-transparent, rotated, larger)
+    canvas.save();
+    canvas.translate(pos.dx, pos.dy);
+    canvas.rotate(spin);
+    _drawGearPath(canvas, hs * 1.7, hs * 1.2, 8, color.withValues(alpha: 0.4)); // Increased from 1.55 to 1.7
+    canvas.restore();
+    // Main circle (larger)
+    canvas.drawCircle(pos, hs, Paint()..color = color);
+    canvas.drawCircle(pos, hs, Paint()..color = Colors.white.withValues(alpha:0.85)..style = PaintingStyle.stroke..strokeWidth = 2.5/zoom); // Thicker border
+    // Label (larger font)
+    final tp = TextPainter(text: TextSpan(text: label, style: TextStyle(color: Colors.white, fontSize: hs * 1.2, fontWeight: FontWeight.bold)), textDirection: TextDirection.ltr)..layout(); // Increased from 1.1 to 1.2
+    tp.paint(canvas, Offset(pos.dx - tp.width/2, pos.dy - tp.height/2));
+  }
+
+  /// Center handle: a full gear icon that spins
+  void _drawCenterGear(Canvas canvas, Offset pos, double hs, Color color) {
+    // Outer glow (larger)
+    canvas.drawCircle(pos, hs + 5/zoom, Paint()..color = color.withValues(alpha:0.18)); // Increased from 4 to 5
+    // Spinning gear
+    canvas.save();
+    canvas.translate(pos.dx, pos.dy);
+    canvas.rotate(gearAngle);
+    _drawGearPath(canvas, hs, hs * 0.62, 8, color.withValues(alpha: 0.9));
+    // Inner circle cutout (white)
+    canvas.drawCircle(Offset.zero, hs * 0.4, Paint()..color = Colors.white);
+    // Inner dot (larger)
+    canvas.drawCircle(Offset.zero, hs * 0.2, Paint()..color = color); // Increased from 0.18 to 0.2
+    canvas.restore();
+    // White border (thicker)
+    canvas.drawCircle(pos, hs * 0.42, Paint()..color = Colors.white.withValues(alpha:0.9)..style = PaintingStyle.stroke..strokeWidth = 2/zoom); // Increased from 1.5 to 2
+  }
+
+  /// Draws a gear shape (teeth + body) centered at origin
+  void _drawGearPath(Canvas canvas, double outerR, double innerR, int teeth, Color color) {
+    final path = Path();
+    final step = (2 * pi) / teeth;
+    final halfTooth = step * 0.3;
+    for (int i = 0; i < teeth; i++) {
+      final a = i * step;
+      // Valley point (inner)
+      path.moveTo(innerR * cos(a - halfTooth), innerR * sin(a - halfTooth));
+      // Rise to outer
+      path.lineTo(outerR * cos(a - halfTooth * 0.4), outerR * sin(a - halfTooth * 0.4));
+      // Tooth top
+      path.lineTo(outerR * cos(a + halfTooth * 0.4), outerR * sin(a + halfTooth * 0.4));
+      // Drop to inner
+      path.lineTo(innerR * cos(a + halfTooth), innerR * sin(a + halfTooth));
+    }
+    path.close();
+    canvas.drawPath(path, Paint()..color = color..style = PaintingStyle.fill);
+    // Inner body circle
+    canvas.drawCircle(Offset.zero, innerR * 0.9, Paint()..color = color..style = PaintingStyle.fill);
+  }
+
+  /// Single rotation arrow handle at top with large hit zone
+  void _drawRotationHandle(Canvas canvas, Annotation ann, Offset center, double hs) {
+    double maxDist = hs * 2;
+    for (final p in ann.points) {
+      final d = (p - center).distance;
+      if (d > maxDist) maxDist = d;
+    }
+    // Increased orbit so rotation handle is well clear of point handles
+    final orbitR = max(maxDist + 100 / zoom, 120 / zoom);
+    // Single handle at top
+    final angle = -(pi / 2);
+    final hPos = Offset(center.dx + orbitR * cos(angle), center.dy + orbitR * sin(angle));
+    _drawRotationArrow(canvas, hPos, angle, hs * 1.2, Color(ann.colorValue)); // Slightly larger
+  }
+
+  void _drawRotationArrow(Canvas canvas, Offset pos, double baseAngle, double sz, Color color) {
+    // Background circle
+    canvas.drawCircle(pos, sz, Paint()..color = Colors.white.withValues(alpha:0.95));
+    canvas.drawCircle(pos, sz, Paint()..color = color..style = PaintingStyle.stroke..strokeWidth = 2/zoom);
+    // Shadow
+    canvas.drawCircle(pos, sz + 1.5/zoom, Paint()..color = Colors.black.withValues(alpha:0.18)..maskFilter = MaskFilter.blur(BlurStyle.normal, 4/zoom));
+
+    final arcR = sz * 0.58;
+    // Arrowhead size
+    final ts = sz * 0.32;
+    // The arc sweep — leave a small gap at the end so the arc body doesn't
+    // overshoot the arrowhead triangle.
+    const sweep = pi * 1.35;
+    final arcStart = baseAngle + pi * 0.25;
+    // Arc ends here (in angle)
+    final arcEnd = arcStart + sweep;
+
+    // Draw arc (body only — stops before the tip)
+    canvas.drawArc(
+      Rect.fromCircle(center: pos, radius: arcR),
+      arcStart,
+      sweep,
+      false,
+      Paint()
+        ..color = color
+        ..strokeWidth = 2.2 / zoom
+        ..strokeCap = StrokeCap.round
+        ..style = PaintingStyle.stroke,
+    );
+
+    // Arrowhead placed exactly at the arc end point
+    final tipX = pos.dx + arcR * cos(arcEnd);
+    final tipY = pos.dy + arcR * sin(arcEnd);
+    // Direction tangent to the arc at arcEnd (perpendicular to radius, in sweep direction)
+    final tipDir = arcEnd + pi / 2;
+    final ap1 = Offset(tipX - ts * cos(tipDir - pi / 5), tipY - ts * sin(tipDir - pi / 5));
+    final ap2 = Offset(tipX - ts * cos(tipDir + pi / 5), tipY - ts * sin(tipDir + pi / 5));
+    canvas.drawPath(
+      Path()..moveTo(tipX, tipY)..lineTo(ap1.dx, ap1.dy)..lineTo(ap2.dx, ap2.dy)..close(),
+      Paint()..color = color..style = PaintingStyle.fill,
     );
   }
 
-  @override
-  bool shouldRepaint(covariant InteractivePainter oldDelegate) {
-    return oldDelegate.annotations != annotations ||
-        oldDelegate.inProgress != inProgress ||
-        oldDelegate.pan != pan ||
-        oldDelegate.zoom != zoom ||
-        oldDelegate.imageBounds != imageBounds ||
-        oldDelegate.imageSize != imageSize;
+  void _drawDegreeBadge(Canvas canvas, Offset center, double angle, double hs) {
+    final text = '${(angle * 180 / pi).toStringAsFixed(1)}°';
+    final badgePos = Offset(center.dx, center.dy - hs * 5.5);
+    final tp = TextPainter(text: TextSpan(text: text, style: TextStyle(color: Colors.white, fontSize: 12/zoom, fontWeight: FontWeight.bold)), textDirection: TextDirection.ltr)..layout();
+    final pad = 5.0/zoom;
+    canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromCenter(center: badgePos, width: tp.width + pad*2, height: tp.height + pad*2), Radius.circular(4/zoom)), Paint()..color = const Color(0xCC1E293B));
+    tp.paint(canvas, Offset(badgePos.dx - tp.width/2, badgePos.dy - tp.height/2));
   }
 
-  static String? getTappedHandle(
-    Offset tapPos,
-    Annotation annotation,
-    double zoom,
-  ) {
-    if (annotation.points.isEmpty) return null;
-    final touchRadius = 35.0 / zoom;
-    switch (annotation.type) {
+  @override
+  bool shouldRepaint(covariant InteractivePainter old) =>
+    old.annotations != annotations || old.inProgress != inProgress ||
+    old.pan != pan || old.zoom != zoom || old.imageBounds != imageBounds ||
+    old.liveRotationAngle != liveRotationAngle ||
+    old.rotatingAnnotationId != rotatingAnnotationId ||
+    old.gearAngle != gearAngle;
+
+  // ─── HIT TESTING ──────────────────────────────────────────────────────────
+
+  static String? getTappedHandle(Offset tapPos, Annotation ann, double zoom) {
+    if (ann.points.isEmpty) return null;
+    final tr = 35.0 / zoom; // Increased touch radius from 28.0 to 35.0 for easier tapping
+
+    Offset center;
+    List<Offset> pts;
+
+    switch (ann.type) {
       case AnnotationType.triangle:
-        if (annotation.points.length < 3) return null;
-        for (int i = 0; i < 3; i++) {
-          if ((tapPos - annotation.points[i]).distance < touchRadius) {
-            return 'point_$i';
-          }
-        }
-        final triCenter = Offset(
-          (annotation.points[0].dx +
-                  annotation.points[1].dx +
-                  annotation.points[2].dx) /
-              3,
-          (annotation.points[0].dy +
-                  annotation.points[1].dy +
-                  annotation.points[2].dy) /
-              3,
-        );
-        if ((tapPos - triCenter).distance < touchRadius * 1.2) return 'center';
-        return null;
+        if (ann.points.length < 3) return null;
+        pts = ann.points.sublist(0,3);
+        center = Offset((pts[0].dx+pts[1].dx+pts[2].dx)/3, (pts[0].dy+pts[1].dy+pts[2].dy)/3);
       case AnnotationType.rectangle:
-        if (annotation.points.length < 2) return null;
-        final rect =
-            Rect.fromPoints(annotation.points[0], annotation.points[1]);
-        final corners = [
-          rect.topLeft,
-          rect.topRight,
-          rect.bottomRight,
-          rect.bottomLeft,
-        ];
-        for (int i = 0; i < corners.length; i++) {
-          if ((tapPos - corners[i]).distance < touchRadius) return 'point_$i';
-        }
-        if ((tapPos - rect.center).distance < touchRadius * 1.2) {
-          return 'center';
-        }
-        return null;
+        if (ann.points.length < 2) return null;
+        final r = Rect.fromPoints(ann.points[0], ann.points[1]);
+        pts = [r.topLeft, r.topRight, r.bottomRight, r.bottomLeft];
+        center = r.center;
       case AnnotationType.circle:
-        if (annotation.points.length < 2) return null;
-        final c = annotation.points[0];
-        final r = (annotation.points[1] - c).distance;
-        final handles = [
-          Offset(c.dx, c.dy - r),
-          Offset(c.dx + r, c.dy),
-          Offset(c.dx, c.dy + r),
-          Offset(c.dx - r, c.dy),
-        ];
-        for (int i = 0; i < handles.length; i++) {
-          if ((tapPos - handles[i]).distance < touchRadius) return 'point_$i';
-        }
-        if ((tapPos - c).distance < touchRadius * 1.2) return 'center';
-        return null;
+        if (ann.points.length < 2) return null;
+        final c = ann.points[0]; final r = (ann.points[1]-c).distance;
+        pts = [Offset(c.dx,c.dy-r), Offset(c.dx+r,c.dy), Offset(c.dx,c.dy+r), Offset(c.dx-r,c.dy)];
+        center = c;
+      case AnnotationType.angle:
+        if (ann.points.length < 3) return null;
+        pts = ann.points.sublist(0,3);
+        center = ann.points[1];
       default:
-        if (annotation.points.length >= 2) {
-          final p0 = annotation.points[0];
-          final p1 = annotation.points[1];
-          final center = Offset((p0.dx + p1.dx) / 2, (p0.dy + p1.dy) / 2);
-          if ((tapPos - p0).distance < touchRadius) return 'point_0';
-          if ((tapPos - p1).distance < touchRadius) return 'point_1';
-          if ((tapPos - center).distance < touchRadius * 1.2) return 'center';
-        }
-        return null;
+        if (ann.points.length < 2) return null;
+        pts = [ann.points[0], ann.points[1]];
+        center = Offset((pts[0].dx+pts[1].dx)/2, (pts[0].dy+pts[1].dy)/2);
     }
+
+    // ── 1. Point handles (checked FIRST — highest priority) ──────────────
+    for (int i = 0; i < pts.length; i++) {
+      if ((tapPos - pts[i]).distance < tr) return 'point_$i';
+    }
+
+    // ── 2. Center gear handle ─────────────────────────────────────────────
+    // Use a smaller radius so it doesn't overlap nearby point handles
+    final centerTr = tr * 0.7; // Slightly reduced from 0.75 to 0.7 to avoid conflicts
+    if ((tapPos - center).distance < centerTr) return 'center';
+
+    // ── 3. Rotation handle (single handle at top) ────────────────────────
+    double maxDist = 0;
+    for (final p in ann.points) {
+      final d = (p - center).distance;
+      if (d > maxDist) maxDist = d;
+    }
+    final orbitR = max(maxDist + 100 / zoom, 120 / zoom); // Matches _drawRotationHandle
+    // Rotation touch radius is generous for easier tapping
+    final rotTr = 32.0 / zoom; // Increased from 26.0 to 32.0
+    // Single handle at top
+    final angle = -(pi / 2);
+    final hPos = Offset(center.dx + orbitR * cos(angle), center.dy + orbitR * sin(angle));
+    if ((tapPos - hPos).distance < rotTr) return 'rotate_$angle';
+
+    return null;
   }
 }
