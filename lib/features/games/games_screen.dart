@@ -1,10 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:sunshine_life_hub/features/games/memory_game.dart';
 import 'package:sunshine_life_hub/features/games/number_puzzle_game.dart';
-import 'package:sunshine_life_hub/features/games/tetris_game.dart';
-import 'package:sunshine_life_hub/features/games/snake_game.dart';
-import 'package:sunshine_life_hub/features/games/maze_game.dart';
-import 'package:sunshine_life_hub/features/games/candy_crush/screens/candy_game_screen.dart';
+import 'package:sunshine_life_hub/features/games/game_2048.dart';
 
 class GamesScreen extends StatelessWidget {
   const GamesScreen({super.key});
@@ -12,12 +9,27 @@ class GamesScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final games = [
-      GameItem('🍬 Şeker Kırma', Icons.celebration, 'Match-3 oyunu', const Color(0xFFEC4899)),
-      GameItem('Hafıza Oyunu', Icons.psychology, 'Kartları eşleştir', const Color(0xFFDC2626)),
-      GameItem('Labirent', Icons.grid_4x4, 'Çıkışı bul', const Color(0xFF059669)),
-      GameItem('Tetris', Icons.apps, 'Klasik blok oyunu', const Color(0xFF7C3AED)),
-      GameItem('Snake', Icons.timeline, 'Yılan oyunu', const Color(0xFFF59E0B)),
-      GameItem('Sayı Bulmacası', Icons.grid_on, '15-puzzle klasiği', const Color(0xFF2563EB)),
+      GameItem(
+        'Sayı Bulmacası',
+        Icons.grid_on,
+        '15-puzzle klasiği',
+        const Color(0xFF2563EB),
+        const Color(0xFF1E40AF),
+      ),
+      GameItem(
+        '2048',
+        Icons.apps,
+        'Karoları birleştir',
+        const Color(0xFFF59E0B),
+        const Color(0xFFD97706),
+      ),
+      GameItem(
+        'Hafıza Oyunu',
+        Icons.psychology,
+        'Kartları eşleştir',
+        const Color(0xFFDC2626),
+        const Color(0xFFB91C1C),
+      ),
     ];
 
     return Scaffold(
@@ -27,6 +39,7 @@ class GamesScreen extends StatelessWidget {
           onPressed: () => Navigator.pop(context),
         ),
         title: const Text('Akıl Oyunları'),
+        elevation: 0,
       ),
       body: Container(
         decoration: BoxDecoration(
@@ -39,14 +52,8 @@ class GamesScreen extends StatelessWidget {
             ],
           ),
         ),
-        child: GridView.builder(
-          padding: const EdgeInsets.all(16),
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 2,
-            mainAxisSpacing: 16,
-            crossAxisSpacing: 16,
-            childAspectRatio: 0.9,
-          ),
+        child: ListView.builder(
+          padding: const EdgeInsets.all(20),
           itemCount: games.length,
           itemBuilder: (context, i) {
             final game = games[i];
@@ -68,26 +75,58 @@ class _AnimatedGameCard extends StatefulWidget {
   State<_AnimatedGameCard> createState() => _AnimatedGameCardState();
 }
 
-class _AnimatedGameCardState extends State<_AnimatedGameCard> {
-  double _scale = 1.0;
+class _AnimatedGameCardState extends State<_AnimatedGameCard>
+    with SingleTickerProviderStateMixin {
+  late AnimationController _controller;
+  late Animation<double> _scaleAnimation;
+  late Animation<Offset> _slideAnimation;
+  bool _isPressed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 600),
+    );
+
+    _scaleAnimation = Tween<double>(begin: 0.8, end: 1.0).animate(
+      CurvedAnimation(
+        parent: _controller,
+        curve: Curves.elasticOut,
+      ),
+    );
+
+    _slideAnimation = Tween<Offset>(
+      begin: const Offset(0, 0.3),
+      end: Offset.zero,
+    ).animate(
+      CurvedAnimation(
+        parent: _controller,
+        curve: Curves.easeOutCubic,
+      ),
+    );
+
+    // Stagger animasyonu
+    Future.delayed(Duration(milliseconds: widget.index * 100), () {
+      if (mounted) _controller.forward();
+    });
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
 
   void _openGame() {
     Widget? gameScreen;
     switch (widget.game.title) {
-      case '🍬 Şeker Kırma':
-        gameScreen = const CandyGameScreen();
-        break;
       case 'Hafıza Oyunu':
         gameScreen = const MemoryGame();
         break;
-      case 'Labirent':
-        gameScreen = const MazeGame();
-        break;
-      case 'Tetris':
-        gameScreen = const TetrisGame();
-        break;
-      case 'Snake':
-        gameScreen = const SnakeGame();
+      case '2048':
+        gameScreen = const Game2048();
         break;
       case 'Sayı Bulmacası':
         gameScreen = const NumberPuzzleGame();
@@ -96,7 +135,21 @@ class _AnimatedGameCardState extends State<_AnimatedGameCard> {
     if (gameScreen != null) {
       Navigator.push(
         context,
-        MaterialPageRoute(builder: (_) => gameScreen!),
+        PageRouteBuilder(
+          pageBuilder: (context, animation, secondaryAnimation) => gameScreen!,
+          transitionsBuilder: (context, animation, secondaryAnimation, child) {
+            return FadeTransition(
+              opacity: animation,
+              child: ScaleTransition(
+                scale: Tween<double>(begin: 0.95, end: 1.0).animate(
+                  CurvedAnimation(parent: animation, curve: Curves.easeOut),
+                ),
+                child: child,
+              ),
+            );
+          },
+          transitionDuration: const Duration(milliseconds: 300),
+        ),
       );
     }
   }
@@ -104,123 +157,183 @@ class _AnimatedGameCardState extends State<_AnimatedGameCard> {
   @override
   Widget build(BuildContext context) {
     final game = widget.game;
-    return TweenAnimationBuilder<double>(
-      tween: Tween(begin: 0.9, end: 1.0),
-      duration: const Duration(milliseconds: 450),
-      curve: Curves.easeOutBack,
-      builder: (context, value, child) {
-        return Transform.scale(
-          scale: value * _scale,
-          child: child,
-        );
-      },
-      child: GestureDetector(
-        onTapDown: (_) => setState(() => _scale = 0.97),
-        onTapCancel: () => setState(() => _scale = 1.0),
-        onTapUp: (_) {
-          setState(() => _scale = 1.0);
-          _openGame();
-        },
-        child: Container(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(20),
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [
-                game.color.withValues(alpha: 0.85),
-                game.color,
-              ],
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: game.color.withValues(alpha: 0.35),
-                blurRadius: 18,
-                offset: const Offset(0, 10),
-              ),
-            ],
-          ),
-          child: Stack(
-            children: [
-              // Decorative gloss
-              Positioned(
-                right: -30,
-                top: -30,
-                child: Container(
-                  width: 120,
-                  height: 120,
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.08),
-                    shape: BoxShape.circle,
+    return SlideTransition(
+      position: _slideAnimation,
+      child: ScaleTransition(
+        scale: _scaleAnimation,
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: 16),
+          child: GestureDetector(
+            onTapDown: (_) => setState(() => _isPressed = true),
+            onTapCancel: () => setState(() => _isPressed = false),
+            onTapUp: (_) {
+              setState(() => _isPressed = false);
+              _openGame();
+            },
+            child: AnimatedScale(
+              scale: _isPressed ? 0.97 : 1.0,
+              duration: const Duration(milliseconds: 100),
+              child: Container(
+                height: 140,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(24),
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      game.color,
+                      game.secondaryColor,
+                    ],
                   ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: game.color.withValues(alpha: 0.4),
+                      blurRadius: 20,
+                      offset: const Offset(0, 10),
+                    ),
+                  ],
                 ),
-              ),
-              // Content
-              Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
+                child: Stack(
                   children: [
-                    Container(
-                      padding: const EdgeInsets.all(20),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.18),
-                        shape: BoxShape.circle,
-                        border: Border.all(color: Colors.white.withValues(alpha: 0.25), width: 1),
-                      ),
-                      child: Icon(game.icon, size: 48, color: Colors.white),
-                    ),
-                    const SizedBox(height: 16),
-                    Text(
-                      game.title,
-                      style: const TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w700,
-                        color: Colors.white,
-                      ),
-                      textAlign: TextAlign.center,
-                    ),
-                    const SizedBox(height: 6),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      child: Text(
-                        game.description,
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: Colors.white.withValues(alpha: 0.92),
+                    // Decorative circles
+                    Positioned(
+                      right: -40,
+                      top: -40,
+                      child: Container(
+                        width: 140,
+                        height: 140,
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.1),
+                          shape: BoxShape.circle,
                         ),
-                        textAlign: TextAlign.center,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    Positioned(
+                      left: -20,
+                      bottom: -20,
+                      child: Container(
+                        width: 80,
+                        height: 80,
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.08),
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                    ),
+
+                    // Content
+                    Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Row(
+                        children: [
+                          // Icon
+                          Container(
+                            width: 70,
+                            height: 70,
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.2),
+                              borderRadius: BorderRadius.circular(18),
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.3),
+                                width: 2,
+                              ),
+                            ),
+                            child: Icon(
+                              game.icon,
+                              size: 36,
+                              color: Colors.white,
+                            ),
+                          ),
+                          const SizedBox(width: 20),
+
+                          // Text
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Text(
+                                  game.title,
+                                  style: const TextStyle(
+                                    fontSize: 22,
+                                    fontWeight: FontWeight.w800,
+                                    color: Colors.white,
+                                    letterSpacing: 0.5,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  game.description,
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    color: Colors.white.withValues(alpha: 0.9),
+                                    height: 1.3,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+
+                          // Arrow
+                          Container(
+                            width: 40,
+                            height: 40,
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.2),
+                              shape: BoxShape.circle,
+                            ),
+                            child: const Icon(
+                              Icons.arrow_forward_ios_rounded,
+                              color: Colors.white,
+                              size: 18,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+
+                    // Badge
+                    Positioned(
+                      right: 20,
+                      top: 20,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.25),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.3),
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.sports_esports,
+                              size: 14,
+                              color: Colors.white,
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              'OYNA',
+                              style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.95),
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                letterSpacing: 0.8,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ],
                 ),
               ),
-              // Corner badge
-              Positioned(
-                left: 12,
-                top: 12,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.25),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: Colors.white.withValues(alpha: 0.25)),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.sports_esports, size: 14, color: Colors.white),
-                      const SizedBox(width: 6),
-                      Text(
-                        'OYUN',
-                        style: TextStyle(color: Colors.white.withValues(alpha: 0.95), fontSize: 11, letterSpacing: 0.4),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
+            ),
           ),
         ),
       ),
@@ -233,6 +346,13 @@ class GameItem {
   final IconData icon;
   final String description;
   final Color color;
+  final Color secondaryColor;
 
-  GameItem(this.title, this.icon, this.description, this.color);
+  GameItem(
+    this.title,
+    this.icon,
+    this.description,
+    this.color,
+    this.secondaryColor,
+  );
 }

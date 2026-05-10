@@ -1,10 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:sunshine_life_hub/features/games/tetris_game.dart';
-import 'package:sunshine_life_hub/features/games/snake_game.dart';
-import 'package:sunshine_life_hub/features/games/maze_game.dart';
+import 'package:sunshine_life_hub/features/games/game_2048.dart';
 import 'package:sunshine_life_hub/features/games/memory_game.dart';
 import 'package:sunshine_life_hub/features/games/number_puzzle_game.dart';
-import 'package:sunshine_life_hub/features/games/candy_crush/screens/candy_game_screen.dart';
 
 class GamesPlaceholderScreen extends StatelessWidget {
   const GamesPlaceholderScreen({super.key});
@@ -13,11 +10,19 @@ class GamesPlaceholderScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final games = [
       (
-        name: '🍬 Şeker Kırma',
-        icon: Icons.celebration,
+        name: 'Sayı Bulmacası',
+        icon: Icons.grid_on,
         onTap: () => Navigator.push(
           context,
-          MaterialPageRoute(builder: (_) => const CandyGameScreen()),
+          MaterialPageRoute(builder: (_) => const NumberPuzzleGame()),
+        ),
+      ),
+      (
+        name: '2048',
+        icon: Icons.apps,
+        onTap: () => Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const Game2048()),
         ),
       ),
       (
@@ -26,38 +31,6 @@ class GamesPlaceholderScreen extends StatelessWidget {
         onTap: () => Navigator.push(
           context,
           MaterialPageRoute(builder: (_) => const MemoryGame()),
-        ),
-      ),
-      (
-        name: 'Labirent',
-        icon: Icons.grid_4x4,
-        onTap: () => Navigator.push(
-          context,
-          MaterialPageRoute(builder: (_) => const MazeGame()),
-        ),
-      ),
-      (
-        name: 'Tetris',
-        icon: Icons.apps,
-        onTap: () => Navigator.push(
-          context,
-          MaterialPageRoute(builder: (_) => const TetrisGame()),
-        ),
-      ),
-      (
-        name: 'Snake',
-        icon: Icons.timeline,
-        onTap: () => Navigator.push(
-          context,
-          MaterialPageRoute(builder: (_) => const SnakeGame()),
-        ),
-      ),
-      (
-        name: 'Sayı Bulmaca',
-        icon: Icons.grid_on,
-        onTap: () => Navigator.push(
-          context,
-          MaterialPageRoute(builder: (_) => const NumberPuzzleGame()),
         ),
       ),
     ];

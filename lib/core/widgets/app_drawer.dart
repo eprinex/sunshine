@@ -1,59 +1,90 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:sunshine_life_hub/core/theme/app_theme.dart';
+import 'package:sunshine_life_hub/features/auth/providers/auth_provider.dart';
 
-class AppDrawer extends StatelessWidget {
+class AppDrawer extends ConsumerWidget {
   const AppDrawer({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final authState = ref.watch(authProvider);
+    final user = authState.user;
 
     return Drawer(
       backgroundColor: isDark ? const Color(0xFF121212) : Colors.white,
       child: SafeArea(
         child: Column(
           children: [
-            // Header
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
-              child: Column(
-                children: [
-                  // Logo
-                  Container(
-                    width: 80,
-                    height: 80,
-                    decoration: BoxDecoration(
-                      color: AppTheme.sunPrimary,
-                      borderRadius: BorderRadius.circular(20),
+            // ─── PROFİL BAŞLIĞI ──────────────────────────────────────────
+            GestureDetector(
+              onTap: () {
+                Navigator.pop(context);
+                context.push('/profile');
+              },
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
+                child: Row(
+                  children: [
+                    // Profil resmi
+                    user?.photoUrl != null
+                        ? CircleAvatar(
+                            radius: 32,
+                            backgroundImage: NetworkImage(user!.photoUrl!),
+                            backgroundColor: AppTheme.sunPrimary,
+                          )
+                        : CircleAvatar(
+                            radius: 32,
+                            backgroundColor: AppTheme.sunPrimary,
+                            child: Text(
+                              user?.displayName.isNotEmpty == true
+                                  ? user!.displayName[0].toUpperCase()
+                                  : 'S',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 24,
+                              ),
+                            ),
+                          ),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            user?.displayName.isNotEmpty == true
+                                ? user!.displayName
+                                : 'Sunshine Hub',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                              color: isDark ? Colors.white : Colors.grey[900],
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            user?.email ?? 'Profil bilgileri',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: isDark ? Colors.grey[500] : Colors.grey[600],
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
+                      ),
                     ),
-                    child: const Icon(
-                      Icons.wb_sunny_rounded,
-                      size: 42,
-                      color: Colors.white,
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      color: isDark ? Colors.grey[600] : Colors.grey[400],
                     ),
-                  ),
-                  const SizedBox(height: 16),
-                  Text(
-                    'SUNSHINE',
-                    style: TextStyle(
-                      fontSize: 22,
-                      fontWeight: FontWeight.w800,
-                      color: isDark ? Colors.white : Colors.grey[900],
-                      letterSpacing: 3,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'LIFE HUB',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w500,
-                      color: isDark ? Colors.grey[500] : Colors.grey[600],
-                      letterSpacing: 2,
-                    ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
 
@@ -66,9 +97,9 @@ class AppDrawer extends StatelessWidget {
               ),
             ),
 
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
 
-            // Navigation Items
+            // ─── NAVİGASYON ──────────────────────────────────────────────
             _DrawerMenuItem(
               icon: Icons.home_rounded,
               title: 'Ana Sayfa',
@@ -77,6 +108,17 @@ class AppDrawer extends StatelessWidget {
               onTap: () {
                 Navigator.pop(context);
                 context.go('/');
+              },
+            ),
+
+            _DrawerMenuItem(
+              icon: Icons.straighten_rounded,
+              title: 'Ölçüm & Notlar',
+              color: const Color(0xFF6366F1),
+              isDark: isDark,
+              onTap: () {
+                Navigator.pop(context);
+                context.push('/annotate');
               },
             ),
 
@@ -91,22 +133,6 @@ class AppDrawer extends StatelessWidget {
               },
             ),
 
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 20, 24, 12),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  'DİĞER',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: isDark ? Colors.grey[600] : Colors.grey[400],
-                    letterSpacing: 2,
-                  ),
-                ),
-              ),
-            ),
-
             _DrawerMenuItem(
               icon: Icons.sports_esports_rounded,
               title: 'Oyunlar',
@@ -115,28 +141,6 @@ class AppDrawer extends StatelessWidget {
               onTap: () {
                 Navigator.pop(context);
                 context.push('/games');
-              },
-            ),
-
-            _DrawerMenuItem(
-              icon: Icons.group_rounded,
-              title: 'Sosyal',
-              color: const Color(0xFF3B82F6),
-              isDark: isDark,
-              onTap: () {
-                Navigator.pop(context);
-                context.push('/social');
-              },
-            ),
-
-            _DrawerMenuItem(
-              icon: Icons.radio_rounded,
-              title: 'Radyo',
-              color: const Color(0xFFEC4899),
-              isDark: isDark,
-              onTap: () {
-                Navigator.pop(context);
-                context.push('/radio');
               },
             ),
 
@@ -214,7 +218,6 @@ class _DrawerMenuItemState extends State<_DrawerMenuItem> {
           ),
           child: Row(
             children: [
-              // Icon
               Container(
                 width: 40,
                 height: 40,
@@ -225,7 +228,6 @@ class _DrawerMenuItemState extends State<_DrawerMenuItem> {
                 child: Icon(widget.icon, color: Colors.white, size: 20),
               ),
               const SizedBox(width: 14),
-              // Title
               Expanded(
                 child: Text(
                   widget.title,

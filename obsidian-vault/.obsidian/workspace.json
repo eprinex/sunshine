@@ -11,10 +11,14 @@
             "id": "c33a438eb9981171",
             "type": "leaf",
             "state": {
-              "type": "graph",
-              "state": {},
-              "icon": "lucide-git-fork",
-              "title": "Grafik Görünümü"
+              "type": "markdown",
+              "state": {
+                "file": "01 - Projects/Sunshine Life Hub/_INDEX.md",
+                "mode": "source",
+                "source": false
+              },
+              "icon": "lucide-file",
+              "title": "_INDEX"
             }
           }
         ]

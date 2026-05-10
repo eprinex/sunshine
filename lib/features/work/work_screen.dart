@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'controllers/task_controller.dart';
 import 'models/task_item.dart';
 import 'widgets/task_dialog.dart';
+import 'widgets/quick_note_dialog.dart';
 import 'widgets/folder_dialog.dart';
 
 class WorkScreen extends ConsumerStatefulWidget {
@@ -22,6 +23,7 @@ class _WorkScreenState extends ConsumerState<WorkScreen>
   void initState() {
     super.initState();
     _tabController = TabController(length: 2, vsync: this);
+    _tabController.addListener(() => setState(() {}));
   }
 
   @override
@@ -42,6 +44,7 @@ class _WorkScreenState extends ConsumerState<WorkScreen>
     final state = ref.watch(taskControllerProvider);
     final controller = ref.read(taskControllerProvider.notifier);
     final hasSelection = state.selectedIds.isNotEmpty;
+    final isNotesTab = _tabController.index == 1;
 
     return Scaffold(
       appBar: AppBar(
@@ -49,7 +52,7 @@ class _WorkScreenState extends ConsumerState<WorkScreen>
           icon: const Icon(Icons.arrow_back),
           onPressed: () => Navigator.pop(context),
         ),
-        title: const Text('Yapılacaklar ve Notlar'),
+        title: const Text('Görevler ve Notlar'),
         actions: [
           if (_isSelectionMode && hasSelection)
             IconButton(
@@ -116,78 +119,80 @@ class _WorkScreenState extends ConsumerState<WorkScreen>
         bottom: TabBar(
           controller: _tabController,
           tabs: const [
-            Tab(icon: Icon(Icons.check_box), text: 'Görevler'),
-            Tab(icon: Icon(Icons.note), text: 'Notlar'),
+            Tab(icon: Icon(Icons.check_box_rounded), text: 'Görevler'),
+            Tab(icon: Icon(Icons.sticky_note_2_rounded), text: 'Notlar'),
           ],
         ),
       ),
-      body: Stack(
+      body: Column(
         children: [
-          Column(
-            children: [
-              if (state.folders.isNotEmpty)
-                SizedBox(
-                  height: 50,
-                  child: ListView(
-                    scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 8,
-                    ),
-                    children: [
-                      FilterChip(
-                        label: const Text('Tümü'),
-                        selected: state.activeFolder == null,
-                        onSelected: (_) => controller.setActiveFolder(null),
-                      ),
-                      const SizedBox(width: 8),
-                      ...state.folders.map(
-                        (f) => Padding(
-                          padding: const EdgeInsets.only(right: 8),
-                          child: FilterChip(
-                            label: Text(f),
-                            selected: state.activeFolder == f,
-                            onSelected: (_) => controller.setActiveFolder(f),
-                          ),
-                        ),
-                      ),
-                    ],
+          if (state.folders.isNotEmpty)
+            SizedBox(
+              height: 50,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 8,
+                ),
+                children: [
+                  FilterChip(
+                    label: const Text('Tümü'),
+                    selected: state.activeFolder == null,
+                    onSelected: (_) => controller.setActiveFolder(null),
                   ),
-                ),
-              Expanded(
-                child: TabBarView(
-                  controller: _tabController,
-                  children: [
-                    _TaskList(
-                      type: TaskType.todo,
-                      isSelectionMode: _isSelectionMode,
+                  const SizedBox(width: 8),
+                  ...state.folders.map(
+                    (f) => Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: FilterChip(
+                        label: Text(f),
+                        selected: state.activeFolder == f,
+                        onSelected: (_) => controller.setActiveFolder(f),
+                      ),
                     ),
-                    _TaskList(
-                      type: TaskType.note,
-                      isSelectionMode: _isSelectionMode,
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ),
-            ],
+            ),
+          Expanded(
+            child: TabBarView(
+              controller: _tabController,
+              children: [
+                _TaskList(
+                  type: TaskType.todo,
+                  isSelectionMode: _isSelectionMode,
+                ),
+                _NoteGrid(isSelectionMode: _isSelectionMode),
+              ],
+            ),
           ),
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () async {
-          await showDialog(
-            context: context,
-            builder: (_) => TaskDialog(
-              type: _tabController.index == 0 ? TaskType.todo : TaskType.note,
-            ),
-          );
+          if (isNotesTab) {
+            // Notlar için hızlı not dialog'u
+            await showDialog(
+              context: context,
+              builder: (_) => const QuickNoteDialog(),
+            );
+          } else {
+            // Görevler için standart dialog
+            await showDialog(
+              context: context,
+              builder: (_) => const TaskDialog(type: TaskType.todo),
+            );
+          }
         },
-        icon: const Icon(Icons.add),
-        label: Text(_tabController.index == 0 ? 'Görev Ekle' : 'Not Ekle'),
+        icon: Icon(isNotesTab ? Icons.sticky_note_2_rounded : Icons.add_task_rounded),
+        label: Text(isNotesTab ? 'Not Ekle' : 'Görev Ekle'),
       ),
     );
   }
 }
+
+// ─── GÖREV LİSTESİ ──────────────────────────────────────────────────────────
 
 class _TaskList extends ConsumerWidget {
   final TaskType type;
@@ -198,11 +203,21 @@ class _TaskList extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(taskControllerProvider);
     final controller = ref.read(taskControllerProvider.notifier);
-    final items = type == TaskType.todo ? state.todos : state.notes;
+    final items = state.todos;
 
     if (items.isEmpty) {
       return Center(
-        child: Text(type == TaskType.todo ? 'Görev yok' : 'Not yok'),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.task_alt_rounded, size: 64, color: Colors.grey[300]),
+            const SizedBox(height: 12),
+            Text(
+              'Henüz görev yok',
+              style: TextStyle(color: Colors.grey[500], fontSize: 16),
+            ),
+          ],
+        ),
       );
     }
 
@@ -213,7 +228,7 @@ class _TaskList extends ConsumerWidget {
         final task = items[i];
         final isSelected = state.selectedIds.contains(task.id);
         return Card(
-          color: task.color.withOpacity(0.1),
+          color: task.color.withValues(alpha: 0.1),
           margin: const EdgeInsets.symmetric(vertical: 4, horizontal: 8),
           child: ListTile(
             leading: isSelectionMode
@@ -221,18 +236,14 @@ class _TaskList extends ConsumerWidget {
                     value: isSelected,
                     onChanged: (_) => controller.toggleSelection(task.id),
                   )
-                : (type == TaskType.todo
-                      ? Checkbox(
-                          value: task.isCompleted,
-                          onChanged: (_) => controller.toggleTask(task.id),
-                        )
-                      : Icon(Icons.note, color: task.color)),
+                : Checkbox(
+                    value: task.isCompleted,
+                    onChanged: (_) => controller.toggleTask(task.id),
+                  ),
             title: Text(
               task.title,
               style: TextStyle(
-                decoration: task.isCompleted
-                    ? TextDecoration.lineThrough
-                    : null,
+                decoration: task.isCompleted ? TextDecoration.lineThrough : null,
                 fontSize: task.fontSize,
                 fontWeight: task.fontWeight,
                 color: task.isCompleted ? Colors.grey : null,
@@ -252,7 +263,7 @@ class _TaskList extends ConsumerWidget {
                       if (v == 'edit') {
                         await showDialog(
                           context: context,
-                          builder: (_) => TaskDialog(task: task, type: type),
+                          builder: (_) => TaskDialog(task: task, type: TaskType.todo),
                         );
                       } else if (v == 'delete') {
                         await controller.deleteTask(task.id);
@@ -262,33 +273,229 @@ class _TaskList extends ConsumerWidget {
                       const PopupMenuItem(
                         value: 'edit',
                         child: Row(
-                          children: [
-                            Icon(Icons.edit),
-                            SizedBox(width: 8),
-                            Text('Düzenle'),
-                          ],
+                          children: [Icon(Icons.edit), SizedBox(width: 8), Text('Düzenle')],
                         ),
                       ),
                       const PopupMenuItem(
                         value: 'delete',
                         child: Row(
-                          children: [
-                            Icon(Icons.delete),
-                            SizedBox(width: 8),
-                            Text('Sil'),
-                          ],
+                          children: [Icon(Icons.delete), SizedBox(width: 8), Text('Sil')],
                         ),
                       ),
                     ],
                   ),
             onTap: isSelectionMode
                 ? () => controller.toggleSelection(task.id)
-                : (type == TaskType.todo
-                      ? () => controller.toggleTask(task.id)
-                      : null),
+                : () => controller.toggleTask(task.id),
           ),
         );
       },
     );
+  }
+}
+
+// ─── NOT GRID'İ ─────────────────────────────────────────────────────────────
+
+class _NoteGrid extends ConsumerWidget {
+  final bool isSelectionMode;
+  const _NoteGrid({required this.isSelectionMode});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final state = ref.watch(taskControllerProvider);
+    final controller = ref.read(taskControllerProvider.notifier);
+    final notes = state.notes;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    if (notes.isEmpty) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.sticky_note_2_rounded, size: 64, color: Colors.grey[300]),
+            const SizedBox(height: 12),
+            Text(
+              'Henüz not yok',
+              style: TextStyle(color: Colors.grey[500], fontSize: 16),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Sağ alttaki butona basarak not ekleyin',
+              style: TextStyle(color: Colors.grey[400], fontSize: 13),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return GridView.builder(
+      padding: const EdgeInsets.all(12),
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 2,
+        mainAxisSpacing: 10,
+        crossAxisSpacing: 10,
+        childAspectRatio: 0.85,
+      ),
+      itemCount: notes.length,
+      itemBuilder: (context, i) {
+        final note = notes[i];
+        final isSelected = state.selectedIds.contains(note.id);
+
+        return GestureDetector(
+          onTap: isSelectionMode
+              ? () => controller.toggleSelection(note.id)
+              : () async {
+                  await showDialog(
+                    context: context,
+                    builder: (_) => QuickNoteDialog(task: note),
+                  );
+                },
+          onLongPress: () {
+            if (!isSelectionMode) {
+              controller.toggleSelection(note.id);
+            }
+          },
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 150),
+            decoration: BoxDecoration(
+              color: note.color,
+              borderRadius: BorderRadius.circular(16),
+              border: isSelected
+                  ? Border.all(
+                      color: Theme.of(context).colorScheme.primary,
+                      width: 2.5,
+                    )
+                  : null,
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: isDark ? 0.3 : 0.08),
+                  blurRadius: 8,
+                  offset: const Offset(0, 3),
+                ),
+              ],
+            ),
+            child: Stack(
+              children: [
+                // Seçim işareti
+                if (isSelectionMode)
+                  Positioned(
+                    top: 8,
+                    right: 8,
+                    child: Container(
+                      width: 24,
+                      height: 24,
+                      decoration: BoxDecoration(
+                        color: isSelected
+                            ? Theme.of(context).colorScheme.primary
+                            : Colors.white.withValues(alpha: 0.7),
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: Theme.of(context).colorScheme.primary,
+                          width: 2,
+                        ),
+                      ),
+                      child: isSelected
+                          ? const Icon(Icons.check, size: 14, color: Colors.white)
+                          : null,
+                    ),
+                  ),
+
+                // Not içeriği
+                Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // Başlık
+                      Text(
+                        note.title,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: isDark ? Colors.white : Colors.grey[900],
+                        ),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      if (note.description != null && note.description!.isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        Expanded(
+                          child: Text(
+                            note.description!,
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: isDark ? Colors.white70 : Colors.grey[700],
+                              height: 1.4,
+                            ),
+                            overflow: TextOverflow.fade,
+                          ),
+                        ),
+                      ] else
+                        const Spacer(),
+
+                      // Tarih
+                      Text(
+                        _formatDate(note.createdAt),
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: isDark ? Colors.white38 : Colors.grey[500],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+
+                // Sil butonu (seçim modu değilken)
+                if (!isSelectionMode)
+                  Positioned(
+                    top: 4,
+                    right: 4,
+                    child: PopupMenuButton<String>(
+                      icon: Icon(
+                        Icons.more_vert,
+                        size: 18,
+                        color: isDark ? Colors.white38 : Colors.grey[500],
+                      ),
+                      onSelected: (v) async {
+                        if (v == 'edit') {
+                          await showDialog(
+                            context: context,
+                            builder: (_) => QuickNoteDialog(task: note),
+                          );
+                        } else if (v == 'delete') {
+                          await controller.deleteTask(note.id);
+                        }
+                      },
+                      itemBuilder: (_) => [
+                        const PopupMenuItem(
+                          value: 'edit',
+                          child: Row(
+                            children: [Icon(Icons.edit, size: 18), SizedBox(width: 8), Text('Düzenle')],
+                          ),
+                        ),
+                        const PopupMenuItem(
+                          value: 'delete',
+                          child: Row(
+                            children: [Icon(Icons.delete, size: 18), SizedBox(width: 8), Text('Sil')],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  String _formatDate(DateTime dt) {
+    final now = DateTime.now();
+    final diff = now.difference(dt);
+    if (diff.inDays == 0) return 'Bugün';
+    if (diff.inDays == 1) return 'Dün';
+    if (diff.inDays < 7) return '${diff.inDays} gün önce';
+    return '${dt.day}.${dt.month}.${dt.year}';
   }
 }

@@ -16,6 +16,7 @@ class ProjectItem {
   final ProjectType type;
   final String? imagePath;
   final DateTime createdAt;
+  final String? description;
 
   const ProjectItem({
     required this.id,
@@ -23,6 +24,7 @@ class ProjectItem {
     required this.type,
     this.imagePath,
     required this.createdAt,
+    this.description,
   });
 }
 

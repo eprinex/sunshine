@@ -170,32 +170,53 @@ class _ProjectHomeScreenState extends ConsumerState<ProjectHomeScreen> {
   }
 
   void _createFolder() async {
-    final controller = TextEditingController();
-    final name = await showDialog<String>(
+    final nameCtrl = TextEditingController();
+    final descCtrl = TextEditingController();
+    final result = await showDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
         title: const Text('Yeni Klasör'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: const InputDecoration(labelText: 'Klasör Adı'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: nameCtrl,
+              autofocus: true,
+              decoration: const InputDecoration(
+                labelText: 'Klasör Adı',
+                prefixIcon: Icon(Icons.folder),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: descCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Not (isteğe bağlı)',
+                prefixIcon: Icon(Icons.notes),
+              ),
+              maxLines: 2,
+            ),
+          ],
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: () => Navigator.pop(context, false),
             child: const Text('İptal'),
           ),
           ElevatedButton(
-            onPressed: () => Navigator.pop(context, controller.text),
+            onPressed: () => Navigator.pop(context, true),
             child: const Text('Oluştur'),
           ),
         ],
       ),
     );
-    if (name == null || name.isEmpty) return;
+    if (result != true || nameCtrl.text.trim().isEmpty) return;
 
     setState(() {
-      final folder = ProjectFolder(name: name);
+      final folder = ProjectFolder(
+        name: nameCtrl.text.trim(),
+        description: descCtrl.text.trim().isEmpty ? null : descCtrl.text.trim(),
+      );
       final currentFolder = _getCurrentFolder();
       if (currentFolder != null) {
         currentFolder.items.add(folder);
@@ -209,30 +230,50 @@ class _ProjectHomeScreenState extends ConsumerState<ProjectHomeScreen> {
     final picker = ImagePicker();
     final image = await picker.pickImage(source: ImageSource.gallery);
     if (image == null) return;
+    if (!mounted) return;
 
-    final controller = TextEditingController();
-    final name = await showDialog<String>(
+    final nameCtrl = TextEditingController();
+    final noteCtrl = TextEditingController();
+    final result = await showDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
-        title: const Text('Proje Adı'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: const InputDecoration(labelText: 'Ad'),
+        title: const Text('Yeni Resim Projesi'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: nameCtrl,
+              autofocus: true,
+              decoration: const InputDecoration(
+                labelText: 'Proje Adı',
+                prefixIcon: Icon(Icons.image),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: noteCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Not (isteğe bağlı)',
+                prefixIcon: Icon(Icons.notes),
+              ),
+              maxLines: 2,
+            ),
+          ],
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: () => Navigator.pop(context, false),
             child: const Text('İptal'),
           ),
           ElevatedButton(
-            onPressed: () => Navigator.pop(context, controller.text),
+            onPressed: () => Navigator.pop(context, true),
             child: const Text('Oluştur'),
           ),
         ],
       ),
     );
-    if (name == null || name.isEmpty) return;
+    if (result != true || nameCtrl.text.trim().isEmpty) return;
+    final name = nameCtrl.text.trim();
 
     final item = ProjectItem(
       id: const Uuid().v4(),
@@ -240,6 +281,7 @@ class _ProjectHomeScreenState extends ConsumerState<ProjectHomeScreen> {
       type: ProjectType.image,
       imagePath: image.path,
       createdAt: DateTime.now(),
+      description: noteCtrl.text.trim().isEmpty ? null : noteCtrl.text.trim(),
     );
 
     setState(() {
@@ -253,35 +295,55 @@ class _ProjectHomeScreenState extends ConsumerState<ProjectHomeScreen> {
   }
 
   void _createCanvasProject() async {
-    final controller = TextEditingController();
-    final name = await showDialog<String>(
+    final nameCtrl = TextEditingController();
+    final noteCtrl = TextEditingController();
+    final result = await showDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
-        title: const Text('Proje Adı'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: const InputDecoration(labelText: 'Ad'),
+        title: const Text('Yeni Canvas Projesi'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: nameCtrl,
+              autofocus: true,
+              decoration: const InputDecoration(
+                labelText: 'Proje Adı',
+                prefixIcon: Icon(Icons.grid_on),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: noteCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Not (isteğe bağlı)',
+                prefixIcon: Icon(Icons.notes),
+              ),
+              maxLines: 2,
+            ),
+          ],
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: () => Navigator.pop(context, false),
             child: const Text('İptal'),
           ),
           ElevatedButton(
-            onPressed: () => Navigator.pop(context, controller.text),
+            onPressed: () => Navigator.pop(context, true),
             child: const Text('Oluştur'),
           ),
         ],
       ),
     );
-    if (name == null || name.isEmpty) return;
+    if (result != true || nameCtrl.text.trim().isEmpty) return;
+    final name = nameCtrl.text.trim();
 
     final item = ProjectItem(
       id: const Uuid().v4(),
       name: name,
       type: ProjectType.canvas,
       createdAt: DateTime.now(),
+      description: noteCtrl.text.trim().isEmpty ? null : noteCtrl.text.trim(),
     );
 
     setState(() {
@@ -304,8 +366,14 @@ class _ProjectHomeScreenState extends ConsumerState<ProjectHomeScreen> {
 
 class ProjectFolder {
   final String name;
+  final String? description;
+  final DateTime createdAt;
   final List<dynamic> items = [];
-  ProjectFolder({required this.name});
+  ProjectFolder({
+    required this.name,
+    this.description,
+    DateTime? createdAt,
+  }) : createdAt = createdAt ?? DateTime.now();
 }
 
 class _FolderCard extends StatelessWidget {
@@ -319,21 +387,260 @@ class _FolderCard extends StatelessWidget {
     required this.onDelete,
   });
 
+  String _formatDate(DateTime dt) {
+    final now = DateTime.now();
+    final diff = now.difference(dt);
+    if (diff.inDays == 0) {
+      return 'Bugün ${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+    }
+    if (diff.inDays == 1) return 'Dün';
+    if (diff.inDays < 7) return '${diff.inDays} gün önce';
+    return '${dt.day}.${dt.month}.${dt.year}';
+  }
+
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    const accent = Color(0xFFF59E0B);
+
     return Card(
-      child: ListTile(
-        leading: const Icon(Icons.folder, color: Colors.amber, size: 32),
-        title: Text(
-          folder.name,
-          style: const TextStyle(fontWeight: FontWeight.w600),
-        ),
-        subtitle: Text('${folder.items.length} öğe'),
-        trailing: IconButton(
-          icon: const Icon(Icons.delete_outline),
-          onPressed: onDelete,
-        ),
+      elevation: 2,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
         onTap: onTap,
+        onLongPress: () => _showDetailSheet(context),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            children: [
+              // Folder icon box
+              Container(
+                width: 56,
+                height: 56,
+                decoration: BoxDecoration(
+                  color: accent.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Icon(Icons.folder_rounded, color: accent, size: 30),
+              ),
+              const SizedBox(width: 14),
+              // Info
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      folder.name,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 4),
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: accent.withValues(alpha: 0.15),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Text(
+                            '📁 ${folder.items.length} öğe',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: accent,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Icon(
+                          Icons.schedule,
+                          size: 12,
+                          color: Colors.grey.shade500,
+                        ),
+                        const SizedBox(width: 3),
+                        Text(
+                          _formatDate(folder.createdAt),
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: Colors.grey.shade500,
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (folder.description != null &&
+                        folder.description!.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.notes,
+                            size: 12,
+                            color: Colors.grey.shade400,
+                          ),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: Text(
+                              folder.description!,
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: Colors.grey.shade500,
+                                fontStyle: FontStyle.italic,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              // Actions
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.chevron_right, color: Colors.grey.shade400),
+                  const SizedBox(height: 4),
+                  GestureDetector(
+                    onTap: onDelete,
+                    child: Icon(
+                      Icons.delete_outline,
+                      color: Colors.red.shade300,
+                      size: 20,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showDetailSheet(BuildContext context) {
+    const accent = Color(0xFFF59E0B);
+    showModalBottomSheet(
+      context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      isScrollControlled: true,
+      builder: (_) => Padding(
+        padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Handle bar
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Colors.grey.shade300,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            const SizedBox(height: 20),
+            // Folder icon + name
+            Row(
+              children: [
+                Container(
+                  width: 56,
+                  height: 56,
+                  decoration: BoxDecoration(
+                    color: accent.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: const Icon(Icons.folder_rounded, color: accent, size: 30),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Text(
+                    folder.name,
+                    style: const TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            _detailRow(
+              Icons.folder_open,
+              'İçerik',
+              '${folder.items.length} öğe',
+              accent,
+            ),
+            _detailRow(
+              Icons.calendar_today,
+              'Oluşturulma',
+              '${folder.createdAt.day}.${folder.createdAt.month}.${folder.createdAt.year}  '
+              '${folder.createdAt.hour.toString().padLeft(2, '0')}:'
+              '${folder.createdAt.minute.toString().padLeft(2, '0')}',
+              Colors.blue,
+            ),
+            if (folder.description != null && folder.description!.isNotEmpty)
+              _detailRow(
+                Icons.notes,
+                'Not',
+                folder.description!,
+                Colors.teal,
+              ),
+            const SizedBox(height: 20),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                icon: const Icon(Icons.folder_open),
+                label: const Text('Klasörü Aç'),
+                style: ElevatedButton.styleFrom(backgroundColor: accent),
+                onPressed: () {
+                  Navigator.pop(context);
+                  onTap();
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _detailRow(IconData icon, String label, String value, Color color) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 18, color: color),
+          const SizedBox(width: 10),
+          SizedBox(
+            width: 90,
+            child: Text(
+              label,
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              value,
+              style: TextStyle(color: Colors.grey.shade700),
+              softWrap: true,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -352,40 +659,228 @@ class _ProjectCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isImage = item.type == ProjectType.image;
+    final theme = Theme.of(context);
+    final accent = isImage ? const Color(0xFFF59E0B) : const Color(0xFF6366F1);
+
     return Card(
-      child: ListTile(
-        leading: item.type == ProjectType.image
-            ? item.imagePath != null
-                  ? ClipRRect(
-                      borderRadius: BorderRadius.circular(4),
-                      child: Image.file(
-                        File(item.imagePath!),
-                        width: 48,
-                        height: 48,
-                        fit: BoxFit.cover,
-                        errorBuilder: (context, error, stackTrace) =>
-                            const Icon(
-                              Icons.broken_image,
-                              size: 32,
-                              color: Colors.grey,
-                            ),
-                      ),
-                    )
-                  : const Icon(Icons.image, size: 32)
-            : const Icon(Icons.grid_on, size: 32, color: Colors.blue),
-        title: Text(
-          item.name,
-          style: const TextStyle(fontWeight: FontWeight.w600),
-        ),
-        subtitle: Text(
-          item.type == ProjectType.image ? 'Resim Projesi' : 'Canvas Projesi',
-        ),
-        trailing: IconButton(
-          icon: const Icon(Icons.delete_outline),
-          onPressed: onDelete,
-        ),
+      elevation: 2,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
         onTap: onTap,
+        onLongPress: () => _showDetailSheet(context),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            children: [
+              // Thumbnail / Icon
+              ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: isImage && item.imagePath != null
+                    ? Image.file(
+                        File(item.imagePath!),
+                        width: 64,
+                        height: 64,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => _iconBox(accent, Icons.broken_image),
+                      )
+                    : _iconBox(accent, isImage ? Icons.image : Icons.grid_on),
+              ),
+              const SizedBox(width: 14),
+              // Info
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      item.name,
+                      style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 4),
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: accent.withValues(alpha: 0.15),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Text(
+                            isImage ? '📷 Resim' : '🎨 Canvas',
+                            style: TextStyle(fontSize: 11, color: accent, fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Icon(Icons.schedule, size: 12, color: Colors.grey.shade500),
+                        const SizedBox(width: 3),
+                        Text(
+                          _formatDate(item.createdAt),
+                          style: TextStyle(fontSize: 11, color: Colors.grey.shade500),
+                        ),
+                      ],
+                    ),
+                    if (isImage && item.imagePath != null) ...[
+                      const SizedBox(height: 3),
+                      Text(
+                        _shortenPath(item.imagePath!),
+                        style: TextStyle(fontSize: 10, color: Colors.grey.shade400),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                    if (item.description != null && item.description!.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Row(
+                        children: [
+                          Icon(Icons.notes, size: 12, color: Colors.grey.shade400),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: Text(
+                              item.description!,
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: Colors.grey.shade500,
+                                fontStyle: FontStyle.italic,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              // Actions
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.chevron_right, color: Colors.grey.shade400),
+                  const SizedBox(height: 4),
+                  GestureDetector(
+                    onTap: onDelete,
+                    child: Icon(Icons.delete_outline, color: Colors.red.shade300, size: 20),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _iconBox(Color color, IconData icon) {
+    return Container(
+      width: 64,
+      height: 64,
+      color: color.withValues(alpha: 0.12),
+      child: Icon(icon, color: color, size: 30),
+    );
+  }
+
+  String _formatDate(DateTime dt) {
+    final now = DateTime.now();
+    final diff = now.difference(dt);
+    if (diff.inDays == 0) return 'Bugün ${dt.hour.toString().padLeft(2,'0')}:${dt.minute.toString().padLeft(2,'0')}';
+    if (diff.inDays == 1) return 'Dün';
+    if (diff.inDays < 7) return '${diff.inDays} gün önce';
+    return '${dt.day}.${dt.month}.${dt.year}';
+  }
+
+  String _shortenPath(String path) {
+    final parts = path.split('/');
+    if (parts.length <= 3) return path;
+    return '…/${parts.sublist(parts.length - 2).join('/')}';
+  }
+
+  void _showDetailSheet(BuildContext context) {
+    final isImage = item.type == ProjectType.image;
+    final accent = isImage ? const Color(0xFFF59E0B) : const Color(0xFF6366F1);
+
+    showModalBottomSheet(
+      context: context,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      isScrollControlled: true,
+      builder: (_) => Padding(
+        padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Handle bar
+            Center(
+              child: Container(
+                width: 40, height: 4,
+                decoration: BoxDecoration(color: Colors.grey.shade300, borderRadius: BorderRadius.circular(2)),
+              ),
+            ),
+            const SizedBox(height: 20),
+            // Thumbnail
+            if (isImage && item.imagePath != null)
+              ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: Image.file(
+                  File(item.imagePath!),
+                  height: 180,
+                  width: double.infinity,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => Container(height: 80, color: Colors.grey.shade100, child: const Icon(Icons.broken_image)),
+                ),
+              ),
+            const SizedBox(height: 16),
+            Text(item.name, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 12),
+            _detailRow(Icons.category, 'Tür', isImage ? 'Resim Projesi' : 'Canvas Projesi', accent),
+            _detailRow(Icons.fingerprint, 'ID', item.id, Colors.grey),
+            _detailRow(Icons.calendar_today, 'Oluşturulma', '${item.createdAt.day}.${item.createdAt.month}.${item.createdAt.year}  ${item.createdAt.hour.toString().padLeft(2,'0')}:${item.createdAt.minute.toString().padLeft(2,'0')}', Colors.blue),
+            if (item.imagePath != null)
+              _detailRow(Icons.image_outlined, 'Resim Yolu', item.imagePath!, Colors.green),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    icon: const Icon(Icons.delete_outline, color: Colors.red),
+                    label: const Text('Sil', style: TextStyle(color: Colors.red)),
+                    onPressed: () { Navigator.pop(context); },
+                    style: OutlinedButton.styleFrom(side: const BorderSide(color: Colors.red)),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: ElevatedButton.icon(
+                    icon: const Icon(Icons.open_in_new),
+                    label: const Text('Aç'),
+                    style: ElevatedButton.styleFrom(backgroundColor: accent),
+                    onPressed: () { Navigator.pop(context); onTap(); },
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _detailRow(IconData icon, String label, String value, Color color) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 18, color: color),
+          const SizedBox(width: 10),
+          SizedBox(width: 90, child: Text(label, style: const TextStyle(fontWeight: FontWeight.w600))),
+          Expanded(child: Text(value, style: TextStyle(color: Colors.grey.shade700), softWrap: true)),
+        ],
       ),
     );
   }
 }
+

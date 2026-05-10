@@ -40,6 +40,7 @@ class AnnotateState {
   final List<List<Annotation>> _redoStack;
   final bool calibrating;
   final bool showGrid;
+  final bool snapToGrid;
   final double? unitsPerPixel;
   final UnitType unit;
   final Offset pan;
@@ -69,6 +70,7 @@ class AnnotateState {
     List<List<Annotation>> redoStack = const [],
     this.calibrating = false,
     this.showGrid = false,
+    this.snapToGrid = false,
     this.unitsPerPixel,
     this.unit = UnitType.cm,
     this.pan = Offset.zero,
@@ -94,6 +96,7 @@ class AnnotateState {
     double? strokeWidth,
     bool? calibrating,
     bool? showGrid,
+    bool? snapToGrid,
     double? unitsPerPixel,
     UnitType? unit,
     Offset? pan,
@@ -124,6 +127,7 @@ class AnnotateState {
       redoStack: redoStack ?? _redoStack,
       calibrating: calibrating ?? this.calibrating,
       showGrid: showGrid ?? this.showGrid,
+      snapToGrid: snapToGrid ?? this.snapToGrid,
       unitsPerPixel: unitsPerPixel ?? this.unitsPerPixel,
       unit: unit ?? this.unit,
       pan: pan ?? this.pan,
@@ -189,6 +193,10 @@ class AnnotateController extends Notifier<AnnotateState> {
 
   void setProject(ProjectItem project) {
     _currentProject = project;
+    // Kanvas projelerinde 3x zoom ile başla, resimli projelerde 1x
+    final initialZoom = project.type == ProjectType.canvas ? 3.0 : 1.0;
+    // Reset pan and zoom when switching projects so the canvas/image is always visible
+    state = state.copyWith(pan: Offset.zero, zoom: initialZoom);
     _loadProject();
   }
 
@@ -256,6 +264,14 @@ class AnnotateController extends Notifier<AnnotateState> {
   
   void expandToolbar() {
     state = state.copyWith(toolbarExpanded: true);
+  }
+  
+  void toggleGrid() {
+    state = state.copyWith(showGrid: !state.showGrid);
+  }
+
+  void toggleSnapToGrid() {
+    state = state.copyWith(snapToGrid: !state.snapToGrid);
   }
   
   void selectLastTool() {
@@ -422,12 +438,12 @@ class AnnotateController extends Notifier<AnnotateState> {
         );
         break;
       case DrawTool.angle:
-        // Angle tool needs 3 points
+        // Angle tool: start with vertex + two overlapping rays
         state = state.copyWith(
           inProgress: Annotation(
             id: id,
             type: AnnotationType.angle,
-            points: [pos],
+            points: [pos, pos, pos],  // [ray1End, vertex, ray2End]
             colorValue: state.colorValue,
             strokeWidth: state.strokeWidth,
           ),
@@ -539,16 +555,29 @@ class AnnotateController extends Notifier<AnnotateState> {
         break;
         
       case AnnotationType.triangle:
-      case AnnotationType.angle:
-        final updatedPoints = [...ip.points];
-        if (updatedPoints.length < 3) {
-          updatedPoints.add(pos);
+        final triPts = [...ip.points];
+        if (triPts.length < 3) {
+          triPts.add(pos);
         } else {
-          // For triangle, update the last two points to form dynamic triangle
-          updatedPoints[1] = Offset(pos.dx, ip.points[0].dy);
-          updatedPoints[2] = pos;
+          triPts[1] = Offset(pos.dx, ip.points[0].dy);
+          triPts[2] = pos;
         }
-        state = state.copyWith(inProgress: ip.copyWith(points: updatedPoints));
+        state = state.copyWith(inProgress: ip.copyWith(points: triPts));
+        break;
+
+      case AnnotationType.angle:
+        // points layout: [ray1End, vertex(fixed), ray2End]
+        // While drawing, vertex is the start point, ray2 follows finger
+        final anglePts = [...ip.points];
+        if (anglePts.length >= 3) {
+          // ray1End: stays at initial start to show first arm
+          // vertex: ip.points[0] (the original tap = elbow)
+          // ray2End: follows finger
+          anglePts[0] = ip.points[0];  // keep ray1 pinned at start (will be moved by handle later)
+          anglePts[1] = ip.points[0];  // vertex = original tap
+          anglePts[2] = pos;           // ray2 follows drag
+        }
+        state = state.copyWith(inProgress: ip.copyWith(points: anglePts));
         break;
         
       case AnnotationType.point:
@@ -999,6 +1028,41 @@ class AnnotateController extends Notifier<AnnotateState> {
     _pushUndoSnapshot();
     final updated = state.annotations.where((a) => a.id != id).toList();
     state = state.copyWith(annotations: updated);
+    _autoSave();
+  }
+
+  /// Rotate annotation by [deltaAngle] radians around its geometric center.
+  void rotateAnnotation(String id, double deltaAngle) {
+    final index = state.annotations.indexWhere((a) => a.id == id);
+    if (index == -1) return;
+    final annotation = state.annotations[index];
+    if (annotation.points.isEmpty) return;
+
+    // Compute geometric center
+    double sumX = 0, sumY = 0;
+    for (final p in annotation.points) {
+      sumX += p.dx;
+      sumY += p.dy;
+    }
+    final cx = sumX / annotation.points.length;
+    final cy = sumY / annotation.points.length;
+    final center = Offset(cx, cy);
+
+    final cosA = math.cos(deltaAngle);
+    final sinA = math.sin(deltaAngle);
+
+    final newPoints = annotation.points.map((p) {
+      final dx = p.dx - center.dx;
+      final dy = p.dy - center.dy;
+      return Offset(
+        center.dx + dx * cosA - dy * sinA,
+        center.dy + dx * sinA + dy * cosA,
+      );
+    }).toList();
+
+    final newAnnotations = [...state.annotations];
+    newAnnotations[index] = annotation.copyWith(points: newPoints);
+    state = state.copyWith(annotations: newAnnotations);
     _autoSave();
   }
 }

@@ -248,10 +248,10 @@ class _AnnotationSettingsDialogState extends ConsumerState<AnnotationSettingsDia
                       ),
                       child: TextField(
                         controller: _nameController,
-                        autofocus: false,
+                        autofocus: widget.annotation.type == AnnotationType.text,
                         enableInteractiveSelection: true,
                         decoration: InputDecoration(
-                          labelText: 'Etiket',
+                          labelText: widget.annotation.type == AnnotationType.text ? 'Metin İçeriği' : 'Etiket',
                           hintText: 'Örn: Duvar uzunluğu',
                           border: InputBorder.none,
                           labelStyle: TextStyle(color: accentColor, fontWeight: FontWeight.w600),

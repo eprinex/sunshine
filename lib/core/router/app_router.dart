@@ -1,11 +1,12 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:sunshine_life_hub/core/config/app_bootstrap.dart';
 import 'package:sunshine_life_hub/features/annotate/folder_detail_screen.dart';
+import 'package:sunshine_life_hub/features/annotate/screens/incoming_shares_screen.dart';
 import 'package:sunshine_life_hub/features/navigation_hub/navigation_hub_screen.dart';
-import 'package:sunshine_life_hub/features/radio/radio_screen.dart';
 import 'package:sunshine_life_hub/features/settings/settings_screen.dart';
 import 'package:sunshine_life_hub/features/settings/error_report_screen.dart';
+import 'package:sunshine_life_hub/features/team_collaboration/screens/team_dashboard_screen.dart';
+import 'package:sunshine_life_hub/features/team_collaboration/screens/notifications_screen.dart';
 
 import 'package:sunshine_life_hub/features/work/work_screen.dart';
 import 'package:sunshine_life_hub/features/games/games_screen.dart';
@@ -18,7 +19,7 @@ import 'package:sunshine_life_hub/features/sync/screens/simple_backup_screen.dar
 
 final routerProvider = Provider<GoRouter>((ref) {
   return GoRouter(
-    initialLocation: AppBootstrap.firebaseReady ? '/cloud-auth' : '/',
+    initialLocation: '/splash',
     routes: [
       GoRoute(
         path: '/cloud-auth',
@@ -36,6 +37,14 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/annotate',
         builder: (context, state) => const FolderDetailScreen(),
       ),
+      GoRoute(
+        path: '/team-collaboration',
+        builder: (context, state) => const TeamDashboardScreen(),
+      ),
+      GoRoute(
+        path: '/notifications',
+        builder: (context, state) => const NotificationsScreen(),
+      ),
       GoRoute(path: '/auth', builder: (context, state) => const AuthScreen()),
       GoRoute(
         path: '/google-login',
@@ -46,7 +55,6 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const ProfileScreen(),
       ),
       GoRoute(path: '/work', builder: (context, state) => const WorkScreen()),
-      GoRoute(path: '/radio', builder: (context, state) => const RadioScreen()),
       GoRoute(path: '/games', builder: (context, state) => const GamesScreen()),
       GoRoute(
         path: '/settings',
@@ -59,6 +67,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/backup',
         builder: (context, state) => const SimpleBackupScreen(),
+      ),
+      GoRoute(
+        path: '/incoming-shares',
+        builder: (context, state) => const IncomingSharesScreen(),
       ),
     ],
   );

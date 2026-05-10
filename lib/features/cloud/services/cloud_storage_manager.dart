@@ -298,11 +298,25 @@ class CloudStorageManager implements ICloudProvider {
   /// Test connection to Google Drive
   Future<bool> testConnection() async {
     try {
+      // Check if authenticated first
+      if (!await _authGuard.isAuthenticated()) {
+        return false;
+      }
+      
       final driveApi = await _getDriveApi();
-      // Try to list files in root to test connection
-      await driveApi.files.list(q: "'root' in parents", pageSize: 1);
-      return true;
+      
+      // Try a simple about.get() call instead of listing files
+      // This is less likely to fail due to API not being enabled
+      try {
+        await driveApi.about.get($fields: 'user');
+        return true;
+      } catch (e) {
+        // If about.get fails, the API might not be enabled
+        // Return false but don't throw
+        return false;
+      }
     } catch (e) {
+      // Authentication or other errors
       return false;
     }
   }

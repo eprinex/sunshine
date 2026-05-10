@@ -1,18 +1,23 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:sunshine_life_hub/core/theme/app_theme.dart';
 import 'package:sunshine_life_hub/core/widgets/app_drawer.dart';
+import 'package:sunshine_life_hub/features/annotate/services/project_share_service.dart';
+import 'package:sunshine_life_hub/features/auth/providers/auth_provider.dart';
 import 'package:sunshine_life_hub/features/cloud/widgets/sync_status_widget.dart';
+import 'package:sunshine_life_hub/features/team_collaboration/controllers/fcm_notification_controller.dart';
+import 'package:sunshine_life_hub/features/team_collaboration/widgets/notification_widgets.dart';
 
-class NavigationHubScreen extends StatefulWidget {
+class NavigationHubScreen extends ConsumerStatefulWidget {
   const NavigationHubScreen({super.key});
 
   @override
-  State<NavigationHubScreen> createState() => _NavigationHubScreenState();
+  ConsumerState<NavigationHubScreen> createState() => _NavigationHubScreenState();
 }
 
-class _NavigationHubScreenState extends State<NavigationHubScreen>
+class _NavigationHubScreenState extends ConsumerState<NavigationHubScreen>
     with SingleTickerProviderStateMixin {
   late AnimationController _animController;
   late List<Animation<double>> _cardAnimations;
@@ -26,18 +31,18 @@ class _NavigationHubScreenState extends State<NavigationHubScreen>
       color: Color(0xFF6366F1),
     ),
     _HubMenuItem(
+      title: 'Takım İşbirliği',
+      subtitle: 'Gerçek zamanlı çizim ve tasarım',
+      icon: Icons.groups_rounded,
+      route: '/team-collaboration',
+      color: Color(0xFF06B6D4),
+    ),
+    _HubMenuItem(
       title: 'Görevler',
       subtitle: 'Yapılacaklar listesi',
       icon: Icons.task_alt_rounded,
       route: '/work',
       color: Color(0xFF10B981),
-    ),
-    _HubMenuItem(
-      title: 'Radyo',
-      subtitle: 'Müzik ve podcast',
-      icon: Icons.radio_rounded,
-      route: '/radio',
-      color: Color(0xFFEC4899),
     ),
     _HubMenuItem(
       title: 'Akıl Oyunları',
@@ -92,6 +97,7 @@ class _NavigationHubScreenState extends State<NavigationHubScreen>
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final size = MediaQuery.of(context).size;
+    final authState = ref.watch(authProvider);
 
     return PopScope(
       canPop: false,
@@ -125,35 +131,50 @@ class _NavigationHubScreenState extends State<NavigationHubScreen>
         }
       },
       child: Scaffold(
-        backgroundColor: isDark
-            ? const Color(0xFF121212)
-            : const Color(0xFFF5F5F5),
         appBar: AppBar(
           elevation: 0,
-          backgroundColor: isDark
-              ? const Color(0xFF121212)
-              : const Color(0xFFF5F5F5),
+          backgroundColor: Colors.transparent,
           title: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: AppTheme.sunPrimary,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: const Icon(
-                  Icons.wb_sunny_rounded,
-                  color: Colors.white,
-                  size: 22,
-                ),
+              // Profil resmi veya güneş logosu
+              GestureDetector(
+                onTap: () => context.push('/profile'),
+                child: authState.user?.photoUrl != null
+                    ? CircleAvatar(
+                        radius: 18,
+                        backgroundImage: NetworkImage(authState.user!.photoUrl!),
+                        backgroundColor: AppTheme.sunPrimary,
+                      )
+                    : Container(
+                        width: 36,
+                        height: 36,
+                        decoration: BoxDecoration(
+                          color: AppTheme.sunPrimary,
+                          shape: BoxShape.circle,
+                        ),
+                        child: Center(
+                          child: Text(
+                            authState.user?.displayName.isNotEmpty == true
+                                ? authState.user!.displayName[0].toUpperCase()
+                                : 'S',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 16,
+                            ),
+                          ),
+                        ),
+                      ),
               ),
               const SizedBox(width: 12),
               Text(
-                'Sunshine Hub',
+                authState.user?.displayName.isNotEmpty == true
+                    ? 'Merhaba, ${authState.user!.displayName.split(' ').first}'
+                    : 'Sunshine Hub',
                 style: TextStyle(
                   fontWeight: FontWeight.w700,
-                  fontSize: 20,
+                  fontSize: 18,
                   color: isDark ? Colors.white : Colors.grey[900],
                 ),
               ),
@@ -164,6 +185,54 @@ class _NavigationHubScreenState extends State<NavigationHubScreen>
             color: isDark ? Colors.white : Colors.grey[800],
           ),
           actions: [
+            // Notification badge
+            NotificationBadge(
+              child: IconButton(
+                icon: const Icon(Icons.notifications_rounded),
+                tooltip: 'Bildirimler',
+                onPressed: () => context.push('/notifications'),
+              ),
+            ),
+            
+            // Gelen paylaşım bildirimi
+            StreamBuilder<int>(
+              stream: ProjectShareService.getPendingShareCount(),
+              builder: (context, snapshot) {
+                final count = snapshot.data ?? 0;
+                return Stack(
+                  children: [
+                    IconButton(
+                      icon: const Icon(Icons.inbox_rounded),
+                      tooltip: 'Gelen Paylaşımlar',
+                      onPressed: () => context.push('/incoming-shares'),
+                    ),
+                    if (count > 0)
+                      Positioned(
+                        right: 6,
+                        top: 6,
+                        child: Container(
+                          width: 18,
+                          height: 18,
+                          decoration: const BoxDecoration(
+                            color: Colors.red,
+                            shape: BoxShape.circle,
+                          ),
+                          child: Center(
+                            child: Text(
+                              count > 9 ? '9+' : '$count',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                );
+              },
+            ),
             const Padding(
               padding: EdgeInsets.only(right: 16),
               child: SyncStatusWidget(compact: true),
@@ -171,10 +240,54 @@ class _NavigationHubScreenState extends State<NavigationHubScreen>
           ],
         ),
         drawer: const AppDrawer(),
-        body: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: GridView.builder(
+        body: Stack(
+          children: [
+            // ─── GÜNEŞ ARKA PLAN ───────────────────────────────────────
+            Positioned(
+              left: -100,
+              top: size.height * 0.15,
+              child: Container(
+                width: 350,
+                height: 350,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: RadialGradient(
+                    colors: [
+                      const Color(0xFFFDB813).withOpacity(0.4),
+                      const Color(0xFFFDB813).withOpacity(0.2),
+                      const Color(0xFFFDB813).withOpacity(0.05),
+                      Colors.transparent,
+                    ],
+                    stops: const [0.0, 0.4, 0.7, 1.0],
+                  ),
+                ),
+              ),
+            ),
+            // Güneş ışınları efekti
+            Positioned(
+              left: -80,
+              top: size.height * 0.15 + 20,
+              child: Container(
+                width: 310,
+                height: 310,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: RadialGradient(
+                    colors: [
+                      const Color(0xFFFDB813).withOpacity(0.3),
+                      const Color(0xFFFDB813).withOpacity(0.1),
+                      Colors.transparent,
+                    ],
+                    stops: const [0.0, 0.5, 1.0],
+                  ),
+                ),
+              ),
+            ),
+            // ─── İÇERİK ────────────────────────────────────────────────
+            SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: GridView.builder(
               physics: const BouncingScrollPhysics(),
               gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                 crossAxisCount: size.width > 600 ? 3 : 2,
@@ -205,6 +318,8 @@ class _NavigationHubScreenState extends State<NavigationHubScreen>
               },
             ),
           ),
+        ),
+          ],
         ),
       ),
     );

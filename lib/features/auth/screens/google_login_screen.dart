@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:sunshine_life_hub/features/auth/providers/auth_provider.dart';
 
-/// Google Login Screen
+/// Google Login Screen - Sadece Google ile giriş için
 class GoogleLoginScreen extends ConsumerWidget {
   const GoogleLoginScreen({super.key});
 
@@ -11,89 +11,71 @@ class GoogleLoginScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final authState = ref.watch(authProvider);
     
-    // Navigate to profile after successful login
+    // Başarılı girişte ana sayfaya git
     ref.listen<AuthState>(authProvider, (previous, next) {
       if (next.isAuthenticated && next.user != null) {
-        context.go('/profile');
+        context.go('/');
       }
     });
 
     return Scaffold(
+      appBar: AppBar(
+        title: const Text('Google ile Giriş'),
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          onPressed: () => context.go('/auth'),
+        ),
+      ),
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(24.0),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              // App Logo/Icon
-              const Icon(
-                Icons.wb_sunny,
-                size: 100,
-                color: Color(0xFFF59E0B),
-              ),
+              const Icon(Icons.wb_sunny, size: 80, color: Color(0xFFF59E0B)),
               const SizedBox(height: 24),
-              
-              // App Name
               const Text(
-                'Sunshine Life Hub',
-                style: TextStyle(
-                  fontSize: 28,
-                  fontWeight: FontWeight.bold,
-                ),
+                'Google ile Giriş Yap',
+                style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 12),
-              
-              // Description
               const Text(
-                'Verilerinizi Google Drive ile yedekleyin ve senkronize edin',
+                'Google Drive ile yedekleme ve senkronizasyon için Google hesabınızla giriş yapın',
                 textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 16,
-                  color: Colors.grey,
-                ),
+                style: TextStyle(fontSize: 14, color: Colors.grey),
               ),
               const SizedBox(height: 48),
-              
-              // Google Sign-In Button
               if (authState.isLoading)
                 const CircularProgressIndicator()
               else
-                ElevatedButton.icon(
-                  onPressed: () => ref.read(authProvider.notifier).signIn(),
-                  icon: const Icon(Icons.login),
-                  label: const Text('Google ile Giriş Yap'),
-                  style: ElevatedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 32,
-                      vertical: 16,
-                    ),
-                    backgroundColor: const Color(0xFFF59E0B),
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
+                SizedBox(
+                  width: double.infinity,
+                  height: 52,
+                  child: ElevatedButton.icon(
+                    onPressed: () => ref.read(authProvider.notifier).signIn(),
+                    icon: const Icon(Icons.login),
+                    label: const Text('Google ile Devam Et'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFFF59E0B),
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
                     ),
                   ),
                 ),
-              
-              // Error Message
               if (authState.error != null) ...[
-                const SizedBox(height: 24),
+                const SizedBox(height: 16),
                 Text(
                   authState.error!,
                   style: const TextStyle(color: Colors.red),
                   textAlign: TextAlign.center,
                 ),
               ],
-              
-              const SizedBox(height: 48),
-              
-              // Skip Button (Optional)
+              const SizedBox(height: 24),
               TextButton(
-                onPressed: () {
-                  // Navigate back to settings
-                  Navigator.of(context).pop();
-                },
-                child: const Text('İptal'),
+                onPressed: () => context.go('/auth'),
+                child: const Text('E-posta ile giriş yap'),
               ),
             ],
           ),

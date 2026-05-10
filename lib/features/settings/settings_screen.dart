@@ -8,7 +8,9 @@ import 'package:sunshine_life_hub/features/cloud/screens/sync_details_screen.dar
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sunshine_life_hub/services/backup/backup_service.dart';
 import 'package:sunshine_life_hub/services/backup/restore_service.dart';
-import 'package:sunshine_life_hub/models/backup/backup_enums.dart';
+import 'package:sunshine_life_hub/services/diagnostics/app_error_reporter.dart';
+import 'package:sunshine_life_hub/features/team_collaboration/controllers/fcm_notification_controller.dart';
+
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -19,135 +21,68 @@ class SettingsScreen extends ConsumerStatefulWidget {
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen>
     with SingleTickerProviderStateMixin {
-  late TabController _tabController;
-
-  // Profile form
-  final _nameController = TextEditingController();
-  final _emailController = TextEditingController();
-  final _bioController = TextEditingController();
-  final _companyController = TextEditingController();
-  final _phoneController = TextEditingController();
-
-  // App preferences
-  String _measurementUnit = 'cm';
-  int _decimalPrecision = 2;
-  bool _autoSave = true;
-  bool _showGrid = true;
-  bool _hapticFeedback = true;
-  bool _keepScreenOn = true;
-  bool _analytics = false;
   bool _notificationsEnabled = true;
-  String _appLanguage = 'tr';
-  String _dateFormat = 'dd/MM/yyyy';
+  bool _hapticFeedback = true;
 
-  bool _profileLoading = false;
-  bool _profileSaved = false;
+  late AnimationController _animController;
+  late List<Animation<double>> _sectionAnimations;
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 4, vsync: this);
     _loadPrefs();
+
+    _animController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 600),
+    );
+
+    // 5 bölüm için stagger animasyonu
+    _sectionAnimations = List.generate(5, (i) {
+      final start = i * 0.1;
+      final end = (start + 0.5).clamp(0.0, 1.0);
+      return Tween<double>(begin: 0.0, end: 1.0).animate(
+        CurvedAnimation(
+          parent: _animController,
+          curve: Interval(start, end, curve: Curves.easeOut),
+        ),
+      );
+    });
+
+    _animController.forward();
+  }
+
+  @override
+  void dispose() {
+    _animController.dispose();
+    super.dispose();
   }
 
   Future<void> _loadPrefs() async {
     final prefs = await SharedPreferences.getInstance();
     setState(() {
-      _measurementUnit = prefs.getString('pref_unit') ?? 'cm';
-      _decimalPrecision = prefs.getInt('pref_decimal') ?? 2;
-      _autoSave = prefs.getBool('pref_autosave') ?? true;
-      _showGrid = prefs.getBool('pref_showgrid') ?? true;
-      _hapticFeedback = prefs.getBool('pref_haptic') ?? true;
-      _keepScreenOn = prefs.getBool('pref_screenon') ?? true;
-      _analytics = prefs.getBool('pref_analytics') ?? false;
       _notificationsEnabled = prefs.getBool('pref_notifications') ?? true;
-      _appLanguage = prefs.getString('pref_language') ?? 'tr';
-      _dateFormat = prefs.getString('pref_dateformat') ?? 'dd/MM/yyyy';
-      _nameController.text = prefs.getString('profile_name') ?? '';
-      _emailController.text = prefs.getString('profile_email') ?? '';
-      _bioController.text = prefs.getString('profile_bio') ?? '';
-      _companyController.text = prefs.getString('profile_company') ?? '';
-      _phoneController.text = prefs.getString('profile_phone') ?? '';
+      _hapticFeedback = prefs.getBool('pref_haptic') ?? true;
     });
   }
 
   Future<void> _savePrefs() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('pref_unit', _measurementUnit);
-    await prefs.setInt('pref_decimal', _decimalPrecision);
-    await prefs.setBool('pref_autosave', _autoSave);
-    await prefs.setBool('pref_showgrid', _showGrid);
-    await prefs.setBool('pref_haptic', _hapticFeedback);
-    await prefs.setBool('pref_screenon', _keepScreenOn);
-    await prefs.setBool('pref_analytics', _analytics);
     await prefs.setBool('pref_notifications', _notificationsEnabled);
-    await prefs.setString('pref_language', _appLanguage);
-    await prefs.setString('pref_dateformat', _dateFormat);
-    
-    // Kullanıcıya geri bildirim göster
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Row(
-            children: [
-              const Icon(Icons.check_circle, color: Colors.white),
-              const SizedBox(width: 12),
-              const Text('Ayarlar kaydedildi'),
-            ],
-          ),
-          backgroundColor: Colors.green,
-          duration: const Duration(seconds: 2),
-          behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-        ),
-      );
-    }
-    
-    // Trigger automatic backup after preferences change
-    _scheduleBackup();
-  }
-  
-  void _scheduleBackup() {
-    // Schedule backup asynchronously without blocking the save operation
-    BackupService.getInstance().then((backupService) {
-      backupService.scheduleBackup(type: BackupType.delta);
-    }).catchError((error) {
-      // Silently fail - backup is not critical for preferences operations
-      if (error is! UnimplementedError) {
-        // Log error in production
-      }
-    });
+    await prefs.setBool('pref_haptic', _hapticFeedback);
   }
 
-  Future<void> _saveProfile() async {
-    setState(() => _profileLoading = true);
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('profile_name', _nameController.text);
-    await prefs.setString('profile_email', _emailController.text);
-    await prefs.setString('profile_bio', _bioController.text);
-    await prefs.setString('profile_company', _companyController.text);
-    await prefs.setString('profile_phone', _phoneController.text);
-    await Future.delayed(const Duration(milliseconds: 600));
-    if (mounted) {
-      setState(() {
-        _profileLoading = false;
-        _profileSaved = true;
-      });
-      Future.delayed(const Duration(seconds: 2), () {
-        if (mounted) setState(() => _profileSaved = false);
-      });
-    }
-  }
-
-  @override
-  void dispose() {
-    _tabController.dispose();
-    _nameController.dispose();
-    _emailController.dispose();
-    _bioController.dispose();
-    _companyController.dispose();
-    _phoneController.dispose();
-    super.dispose();
+  Widget _animated(int index, Widget child) {
+    return AnimatedBuilder(
+      animation: _sectionAnimations[index],
+      builder: (context, _) {
+        final v = _sectionAnimations[index].value;
+        return Transform.translate(
+          offset: Offset(0, 20 * (1 - v)),
+          child: Opacity(opacity: v, child: child),
+        );
+      },
+    );
   }
 
   @override
@@ -156,73 +91,665 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     final accentColor = ref.watch(accentControllerProvider);
     final themeMode = ref.watch(themeControllerProvider);
     final authState = ref.watch(authProvider);
+    final size = MediaQuery.of(context).size;
 
     return Scaffold(
-      body: NestedScrollView(
-        headerSliverBuilder: (context, innerBoxIsScrolled) => [
-          SliverAppBar(
-            expandedHeight: 200,
-            floating: false,
-            pinned: true,
-            flexibleSpace: FlexibleSpaceBar(
-              background: _buildProfileHeader(
-                accentColor: accentColor,
-                isDark: isDark,
-                authState: authState,
-              ),
-            ),
-            bottom: PreferredSize(
-              preferredSize: const Size.fromHeight(48),
-              child: Container(
-                color: isDark ? const Color(0xFF1C1C2E) : Colors.white,
-                child: TabBar(
-                  controller: _tabController,
-                  indicatorColor: accentColor,
-                  labelColor: accentColor,
-                  unselectedLabelColor: Colors.grey,
-                  labelStyle: const TextStyle(
-                    fontWeight: FontWeight.w600,
-                    fontSize: 12,
-                  ),
-                  indicatorWeight: 3,
-                  tabs: const [
-                    Tab(icon: Icon(Icons.tune, size: 20), text: 'Uygulama'),
-                    Tab(icon: Icon(Icons.palette, size: 20), text: 'Görünüm'),
-                    Tab(icon: Icon(Icons.person, size: 20), text: 'Profil'),
-                    Tab(icon: Icon(Icons.security, size: 20), text: 'Hesap'),
+      appBar: AppBar(
+        elevation: 0,
+        backgroundColor: Colors.transparent,
+        title: const Text(
+          'Ayarlar',
+          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 20),
+        ),
+        centerTitle: true,
+      ),
+      body: Stack(
+        children: [
+          // ─── GÜNEŞ ARKA PLAN (navigation hub ile aynı stil) ──────────
+          Positioned(
+            right: -80,
+            top: size.height * 0.1,
+            child: Container(
+              width: 280,
+              height: 280,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: RadialGradient(
+                  colors: [
+                    accentColor.withValues(alpha: 0.25),
+                    accentColor.withValues(alpha: 0.1),
+                    accentColor.withValues(alpha: 0.03),
+                    Colors.transparent,
                   ],
+                  stops: const [0.0, 0.4, 0.7, 1.0],
                 ),
               ),
             ),
           ),
-        ],
-        body: Container(
-          margin: const EdgeInsets.only(top: 8), // TabBar ile içerik arası boşluk
-          child: TabBarView(
-            controller: _tabController,
-            children: [
-              _buildAppSettingsTab(accentColor, isDark),
-              _buildAppearanceTab(accentColor, isDark, themeMode),
-              _buildProfileTab(accentColor, isDark),
-              _buildAccountTab(accentColor, isDark, authState),
-            ],
+          Positioned(
+            right: -60,
+            top: size.height * 0.1 + 20,
+            child: Container(
+              width: 240,
+              height: 240,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: RadialGradient(
+                  colors: [
+                    accentColor.withValues(alpha: 0.15),
+                    accentColor.withValues(alpha: 0.05),
+                    Colors.transparent,
+                  ],
+                  stops: const [0.0, 0.5, 1.0],
+                ),
+              ),
+            ),
           ),
+
+          // ─── İÇERİK ──────────────────────────────────────────────────
+          SingleChildScrollView(
+            physics: const BouncingScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // 0 — Profil kartı
+                _animated(0, _buildProfileCard(authState, accentColor, isDark)),
+
+                const SizedBox(height: 24),
+
+                // 1 — Görünüm
+                _animated(
+                  1,
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _buildSectionTitle('Görünüm', Icons.palette, accentColor),
+                      const SizedBox(height: 12),
+                      _buildSettingsCard(isDark, [
+                        _buildThemeSelector(themeMode, accentColor, isDark),
+                        const Divider(height: 1),
+                        _buildAccentColorSelector(accentColor, isDark),
+                      ]),
+                    ],
+                  ),
+                ),
+
+                const SizedBox(height: 20),
+
+                // 2 — Bildirimler ve Takım İşbirliği
+                _animated(
+                  2,
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _buildSectionTitle('Tercihler', Icons.tune_rounded, accentColor),
+                      const SizedBox(height: 12),
+                      _buildSettingsCard(isDark, [
+                        _buildSwitchTile(
+                          title: 'Bildirimler',
+                          subtitle: 'Uygulama bildirimleri al',
+                          icon: Icons.notifications_outlined,
+                          value: _notificationsEnabled,
+                          accentColor: accentColor,
+                          onChanged: (v) {
+                            setState(() => _notificationsEnabled = v);
+                            _savePrefs();
+                          },
+                        ),
+                        const Divider(height: 1),
+                        _buildSwitchTile(
+                          title: 'Dokunuş Geri Bildirimi',
+                          subtitle: 'Titreşimle dokunuş onayı',
+                          icon: Icons.vibration,
+                          value: _hapticFeedback,
+                          accentColor: accentColor,
+                          onChanged: (v) {
+                            setState(() => _hapticFeedback = v);
+                            _savePrefs();
+                          },
+                        ),
+                        const Divider(height: 1),
+                        // Team Collaboration Settings
+                        _buildTeamCollaborationSettings(accentColor, isDark),
+                      ]),
+                    ],
+                  ),
+                ),
+
+                const SizedBox(height: 20),
+
+                // 3 — Yedekleme
+                _animated(
+                  3,
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _buildSectionTitle('Yedekleme & Senkronizasyon', Icons.backup_rounded, accentColor),
+                      const SizedBox(height: 12),
+                      _buildGradientActionCard(
+                        icon: Icons.sync_rounded,
+                        title: 'Senkronizasyon',
+                        subtitle: 'Bulut senkronizasyon durumu',
+                        color: const Color(0xFF3B82F6),
+                        secondaryColor: const Color(0xFF1D4ED8),
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (context) => const SyncDetailsScreen(),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _buildSmallActionCard(
+                              icon: Icons.cloud_upload_rounded,
+                              label: 'Yedekle',
+                              color: const Color(0xFF10B981),
+                              onTap: () => _backupData(),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: _buildSmallActionCard(
+                              icon: Icons.cloud_download_rounded,
+                              label: 'Geri Yükle',
+                              color: const Color(0xFF06B6D4),
+                              onTap: () => _restoreData(),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      // Hata ve sistem doğrulama durumu
+                      _buildErrorStatusCard(accentColor, isDark),
+                    ],
+                  ),
+                ),
+
+                const SizedBox(height: 20),
+
+                // 4 — Hakkında + Çıkış
+                _animated(
+                  4,
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _buildSectionTitle('Hakkında', Icons.info_outline, accentColor),
+                      const SizedBox(height: 12),
+                      _buildSettingsCard(isDark, [
+                        ListTile(
+                          leading: Container(
+                            padding: const EdgeInsets.all(6),
+                            decoration: BoxDecoration(
+                              color: accentColor.withValues(alpha: 0.1),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Icon(Icons.info_rounded, color: accentColor, size: 20),
+                          ),
+                          title: const Text(
+                            'Sürüm',
+                            style: TextStyle(fontWeight: FontWeight.w500),
+                          ),
+                          subtitle: const Text('1.0.0+1'),
+                          trailing: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.green.withValues(alpha: 0.1),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              'Güncel',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: Colors.green.shade600,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ]),
+
+                      if (authState.isAuthenticated) ...[
+                        const SizedBox(height: 20),
+                        SizedBox(
+                          width: double.infinity,
+                          height: 52,
+                          child: OutlinedButton.icon(
+                            icon: const Icon(Icons.logout_rounded, color: Colors.red),
+                            label: const Text(
+                              'Çıkış Yap',
+                              style: TextStyle(
+                                color: Colors.red,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 15,
+                              ),
+                            ),
+                            onPressed: () => _confirmSignOut(),
+                            style: OutlinedButton.styleFrom(
+                              side: BorderSide(
+                                color: Colors.red.withValues(alpha: 0.6),
+                                width: 1.5,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(16),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ─── GRADİENT AKSİYON KARTI (games screen stili) ────────────────────────
+
+  Widget _buildGradientActionCard({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required Color color,
+    required Color secondaryColor,
+    required VoidCallback onTap,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        height: 80,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(20),
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [color, secondaryColor],
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: color.withValues(alpha: 0.35),
+              blurRadius: 16,
+              offset: const Offset(0, 8),
+            ),
+          ],
+        ),
+        child: Stack(
+          children: [
+            // Dekoratif daire
+            Positioned(
+              right: -30,
+              top: -30,
+              child: Container(
+                width: 110,
+                height: 110,
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.1),
+                  shape: BoxShape.circle,
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: Row(
+                children: [
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.2),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.3),
+                        width: 1.5,
+                      ),
+                    ),
+                    child: Icon(icon, color: Colors.white, size: 22),
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(
+                          title,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            color: Colors.white,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          subtitle,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: Colors.white.withValues(alpha: 0.85),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Container(
+                    width: 32,
+                    height: 32,
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.2),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      Icons.arrow_forward_ios_rounded,
+                      color: Colors.white,
+                      size: 14,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
 
-  Widget _buildProfileHeader({
-    required Color accentColor,
-    required bool isDark,
-    required AuthState authState,
+  Widget _buildSmallActionCard({
+    required IconData icon,
+    required String label,
+    required Color color,
+    required VoidCallback onTap,
   }) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        height: 80,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(20),
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              color,
+              color.withValues(alpha: 0.7),
+            ],
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: color.withValues(alpha: 0.3),
+              blurRadius: 12,
+              offset: const Offset(0, 6),
+            ),
+          ],
+        ),
+        child: Stack(
+          children: [
+            Positioned(
+              right: -20,
+              bottom: -20,
+              child: Container(
+                width: 80,
+                height: 80,
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.1),
+                  shape: BoxShape.circle,
+                ),
+              ),
+            ),
+            Center(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(icon, color: Colors.white, size: 28),
+                  const SizedBox(height: 6),
+                  Text(
+                    label,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ─── HATA DURUM KARTI ────────────────────────────────────────────────────
+
+  Widget _buildErrorStatusCard(Color accentColor, bool isDark) {
+    return ValueListenableBuilder<List<AppErrorEntry>>(
+      valueListenable: AppErrorReporter.entries,
+      builder: (context, entries, _) {
+        final fatalErrors = entries.where((e) => e.fatal).toList();
+        final warnings = entries.where((e) => !e.fatal).toList();
+        final hasErrors = entries.isNotEmpty;
+
+        return Container(
+          decoration: BoxDecoration(
+            color: isDark ? const Color(0xFF1E293B) : Colors.white,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: hasErrors
+                  ? (fatalErrors.isNotEmpty ? Colors.red.withValues(alpha: 0.4) : Colors.orange.withValues(alpha: 0.4))
+                  : Colors.green.withValues(alpha: 0.4),
+              width: 1.5,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: isDark ? 0.3 : 0.06),
+                blurRadius: 12,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Başlık
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: hasErrors
+                            ? (fatalErrors.isNotEmpty ? Colors.red.withValues(alpha: 0.1) : Colors.orange.withValues(alpha: 0.1))
+                            : Colors.green.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Icon(
+                        hasErrors
+                            ? (fatalErrors.isNotEmpty ? Icons.error_rounded : Icons.warning_rounded)
+                            : Icons.check_circle_rounded,
+                        color: hasErrors
+                            ? (fatalErrors.isNotEmpty ? Colors.red : Colors.orange)
+                            : Colors.green,
+                        size: 20,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Sistem Durumu',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 15,
+                              color: isDark ? Colors.white : Colors.grey[900],
+                            ),
+                          ),
+                          Text(
+                            hasErrors
+                                ? '${fatalErrors.length} hata, ${warnings.length} uyarı'
+                                : 'Tüm sistemler normal',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: hasErrors
+                                  ? (fatalErrors.isNotEmpty ? Colors.red : Colors.orange)
+                                  : Colors.green,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (hasErrors)
+                      TextButton(
+                        onPressed: () => AppErrorReporter.clear(),
+                        child: Text(
+                          'Temizle',
+                          style: TextStyle(
+                            color: isDark ? Colors.grey[400] : Colors.grey[600],
+                            fontSize: 12,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+
+              if (hasErrors) ...[
+                Divider(height: 1, color: isDark ? Colors.white12 : Colors.black12),
+                // Son 5 hata
+                ...entries.reversed.take(5).map((e) => _buildErrorItem(e, isDark)),
+                if (entries.length > 5)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                    child: Text(
+                      '+ ${entries.length - 5} daha fazla kayıt',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: isDark ? Colors.grey[500] : Colors.grey[500],
+                      ),
+                    ),
+                  )
+                else
+                  const SizedBox(height: 8),
+              ] else
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                  child: Text(
+                    'Herhangi bir hata veya başarısız doğrulama tespit edilmedi.',
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: isDark ? Colors.grey[400] : Colors.grey[600],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildErrorItem(AppErrorEntry e, bool isDark) {
+    return InkWell(
+      onTap: () => _showErrorDetail(e),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(
+              e.fatal ? Icons.error_outline : Icons.info_outline,
+              size: 16,
+              color: e.fatal ? Colors.red : Colors.orange,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    e.message,
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: isDark ? Colors.white70 : Colors.grey[800],
+                    ),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '${e.source} • ${_formatErrorTime(e.timestamp)}',
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: isDark ? Colors.grey[500] : Colors.grey[500],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  String _formatErrorTime(DateTime dt) {
+    final now = DateTime.now();
+    final diff = now.difference(dt);
+    if (diff.inMinutes < 1) return 'Az önce';
+    if (diff.inMinutes < 60) return '${diff.inMinutes} dk önce';
+    if (diff.inHours < 24) return '${diff.inHours} sa önce';
+    return '${dt.day}.${dt.month} ${dt.hour}:${dt.minute.toString().padLeft(2, '0')}';
+  }
+
+  void _showErrorDetail(AppErrorEntry e) {
+    showDialog<void>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: Row(
+          children: [
+            Icon(e.fatal ? Icons.error : Icons.warning, color: e.fatal ? Colors.red : Colors.orange),
+            const SizedBox(width: 8),
+            const Text('Hata Detayı'),
+          ],
+        ),
+        content: SingleChildScrollView(
+          child: SelectableText(
+            [
+              'Tarih: ${e.timestamp.toLocal()}',
+              'Kaynak: ${e.source}',
+              'Mesaj: ${e.message}',
+              if (e.error != null) 'Hata: ${e.error}',
+              if (e.stackTrace != null) 'Stack:\n${e.stackTrace}',
+            ].join('\n\n'),
+            style: const TextStyle(fontSize: 12),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Kapat'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ─── PROFİL KARTI ─────────────────────────────────────────────────────────
+
+  Widget _buildProfileCard(AuthState authState, Color accentColor, bool isDark) {
     final googleUser = authState.user;
-    final displayName = googleUser?.displayName.isNotEmpty == true
-        ? googleUser!.displayName
-        : (_nameController.text.isNotEmpty
-              ? _nameController.text
-              : 'Kullanıcı');
+    final displayName = googleUser?.displayName ?? 'Kullanıcı';
+    final email = googleUser?.email ?? '';
     final initials = displayName
         .split(' ')
         .take(2)
@@ -231,198 +758,155 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
         .toUpperCase();
 
     return Container(
+      padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: [
-            accentColor.withOpacity(0.9),
-            accentColor.withOpacity(0.6),
-            isDark ? const Color(0xFF1C1C2E) : const Color(0xFFF8F9FF),
+            accentColor.withValues(alpha: 0.8),
+            accentColor.withValues(alpha: 0.5),
           ],
-          stops: const [0.0, 0.5, 1.0],
         ),
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [
+          BoxShadow(
+            color: accentColor.withValues(alpha: 0.3),
+            blurRadius: 20,
+            offset: const Offset(0, 8),
+          ),
+        ],
       ),
-      child: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 20, 20, 16), // Üst padding artırıldı
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.center, // Dikey hizalama
-            children: [
-              // Avatar
-              Container(
-                width: 76,
-                height: 76,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  border: Border.all(color: Colors.white, width: 3),
-                  boxShadow: [
-                    BoxShadow(
-                      color: accentColor.withOpacity(0.4),
-                      blurRadius: 16,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
+      child: Row(
+        children: [
+          // Avatar
+          Container(
+            width: 70,
+            height: 70,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(color: Colors.white, width: 3),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.2),
+                  blurRadius: 10,
+                  offset: const Offset(0, 4),
                 ),
-                child: ClipOval(
-                  child: googleUser?.photoUrl != null
-                      ? Image.network(
-                          googleUser!.photoUrl!,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, __, ___) =>
-                              _buildInitialsAvatar(initials, accentColor),
-                        )
-                      : _buildInitialsAvatar(initials, accentColor),
+              ],
+            ),
+            child: ClipOval(
+              child: googleUser?.photoUrl != null
+                  ? Image.network(
+                      googleUser!.photoUrl!,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) =>
+                          _buildInitialsAvatar(initials, accentColor),
+                    )
+                  : _buildInitialsAvatar(initials, accentColor),
+            ),
+          ),
+          const SizedBox(width: 16),
+          // Bilgiler
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  displayName,
+                  style: const TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.white,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
-              ),
-              const SizedBox(width: 16),
-              // Info
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  mainAxisSize: MainAxisSize.min, // Minimum boyut
-                  children: [
-                    Text(
-                      displayName,
-                      style: const TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.white,
-                        shadows: [
-                          Shadow(
-                            offset: Offset(0, 1),
-                            blurRadius: 4,
-                            color: Colors.black38,
-                          ),
-                        ],
+                if (email.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.email,
+                        size: 14,
+                        color: Colors.white70,
                       ),
-                      maxLines: 1, // Tek satır
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    if (googleUser != null) ...[
-                      const SizedBox(height: 4),
-                      Row(
-                        children: [
-                          const Icon(
-                            Icons.verified,
-                            size: 14,
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: Text(
+                          email,
+                          style: const TextStyle(
+                            fontSize: 13,
                             color: Colors.white70,
                           ),
-                          const SizedBox(width: 4),
-                          Expanded(
-                            child: Text(
-                              googleUser.email,
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: Colors.white70,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ] else if (_emailController.text.isNotEmpty) ...[
-                      const SizedBox(height: 4),
-                      Text(
-                        _emailController.text,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: Colors.white70,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
                       ),
                     ],
-                    if (_companyController.text.isNotEmpty) ...[
-                      const SizedBox(height: 2),
-                      Row(
-                        children: [
-                          const Icon(
-                            Icons.business,
-                            size: 12,
-                            color: Colors.white60,
-                          ),
-                          const SizedBox(width: 4),
-                          Expanded(
-                            child: Text(
-                              _companyController.text,
-                              style: const TextStyle(
-                                fontSize: 11,
-                                color: Colors.white60,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              // Online status badge
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 6,
-                ),
-                decoration: BoxDecoration(
-                  color: authState.isAuthenticated
-                      ? Colors.green.withOpacity(0.2)
-                      : Colors.grey.withOpacity(0.2),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
+                  ),
+                ],
+                const SizedBox(height: 8),
+                // Durum badge
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
                     color: authState.isAuthenticated
-                        ? Colors.green
-                        : Colors.grey,
-                    width: 1,
+                        ? Colors.green.withValues(alpha: 0.3)
+                        : Colors.grey.withValues(alpha: 0.3),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: authState.isAuthenticated
+                          ? Colors.green
+                          : Colors.grey,
+                      width: 1,
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 6,
+                        height: 6,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: authState.isAuthenticated
+                              ? Colors.green
+                              : Colors.grey,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        authState.isAuthenticated ? 'Çevrimiçi' : 'Çevrimdışı',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: authState.isAuthenticated
+                              ? Colors.green
+                              : Colors.grey,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 8,
-                      height: 8,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: authState.isAuthenticated
-                            ? Colors.green
-                            : Colors.grey,
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      authState.isAuthenticated ? 'Çevrimiçi' : 'Çevrimdışı',
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w600,
-                        color: authState.isAuthenticated
-                            ? Colors.green
-                            : Colors.grey,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
+        ],
       ),
     );
   }
 
   Widget _buildInitialsAvatar(String initials, Color color) {
     return Container(
-      color: color.withOpacity(0.3),
+      color: color.withValues(alpha: 0.3),
       alignment: Alignment.center,
       child: Text(
         initials.isEmpty ? '?' : initials,
         style: const TextStyle(
-          fontSize: 28,
+          fontSize: 26,
           fontWeight: FontWeight.bold,
           color: Colors.white,
         ),
@@ -430,648 +914,96 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     );
   }
 
-  // ─── PROFIL TAB ─────────────────────────────────────────────────────────────
+  // ─── TEMA SEÇİCİ ──────────────────────────────────────────────────────────
 
-  Widget _buildProfileTab(Color accentColor, bool isDark) {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(20),
+  Widget _buildThemeSelector(ThemeMode themeMode, Color accentColor, bool isDark) {
+    return Padding(
+      padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _sectionHeader(Icons.person_outline, 'Kişisel Bilgiler', accentColor),
-          const SizedBox(height: 16),
-          _proTextField(
-            controller: _nameController,
-            label: 'Ad Soyad',
-            icon: Icons.person,
-            accentColor: accentColor,
-            isDark: isDark,
-          ),
-          const SizedBox(height: 12),
-          _proTextField(
-            controller: _emailController,
-            label: 'E-posta',
-            icon: Icons.email,
-            accentColor: accentColor,
-            isDark: isDark,
-            keyboardType: TextInputType.emailAddress,
-          ),
-          const SizedBox(height: 12),
-          _proTextField(
-            controller: _phoneController,
-            label: 'Telefon',
-            icon: Icons.phone,
-            accentColor: accentColor,
-            isDark: isDark,
-            keyboardType: TextInputType.phone,
-          ),
-          const SizedBox(height: 12),
-          _proTextField(
-            controller: _companyController,
-            label: 'Şirket / Kuruluş',
-            icon: Icons.business,
-            accentColor: accentColor,
-            isDark: isDark,
-          ),
-          const SizedBox(height: 12),
-          _proTextField(
-            controller: _bioController,
-            label: 'Hakkımda',
-            icon: Icons.info_outline,
-            accentColor: accentColor,
-            isDark: isDark,
-            maxLines: 3,
-          ),
-          const SizedBox(height: 24),
-          _sectionHeader(Icons.star_outline, 'İstatistikler', accentColor),
-          const SizedBox(height: 12),
           Row(
             children: [
-              Expanded(
-                child: _statCard(
-                  'Proje',
-                  '12',
-                  Icons.folder,
-                  accentColor,
-                  isDark,
-                ),
-              ),
+              Icon(Icons.dark_mode, color: accentColor, size: 22),
               const SizedBox(width: 12),
-              Expanded(
-                child: _statCard(
-                  'Ölçüm',
-                  '247',
-                  Icons.straighten,
-                  Colors.green,
-                  isDark,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _statCard(
-                  'Kanvas',
-                  '8',
-                  Icons.grid_view,
-                  Colors.purple,
-                  isDark,
+              const Text(
+                'Tema',
+                style: TextStyle(
+                  fontWeight: FontWeight.w600,
+                  fontSize: 15,
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 30),
-          // Save button
-          SizedBox(
-            width: double.infinity,
-            height: 52,
-            child: ElevatedButton(
-              onPressed: _profileLoading ? null : _saveProfile,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: accentColor,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                elevation: 4,
-                shadowColor: accentColor.withOpacity(0.4),
-              ),
-              child: _profileLoading
-                  ? const SizedBox(
-                      width: 24,
-                      height: 24,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2.5,
-                        color: Colors.white,
-                      ),
-                    )
-                  : Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          _profileSaved ? Icons.check_circle : Icons.save,
-                          size: 20,
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          _profileSaved ? 'Kaydedildi!' : 'Profili Kaydet',
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 16,
-                          ),
-                        ),
-                      ],
-                    ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _statCard(
-    String label,
-    String value,
-    IconData icon,
-    Color color,
-    bool isDark,
-  ) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: color.withOpacity(0.1),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: color.withOpacity(0.3)),
-      ),
-      child: Column(
-        children: [
-          Icon(icon, color: color, size: 24),
-          const SizedBox(height: 6),
-          Text(
-            value,
-            style: TextStyle(
-              fontSize: 22,
-              fontWeight: FontWeight.bold,
-              color: color,
-            ),
-          ),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 12,
-              color: isDark ? Colors.grey[400] : Colors.grey[600],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ─── UYGULAMA AYARLARI TAB ──────────────────────────────────────────────────
-
-  Widget _buildAppSettingsTab(Color accentColor, bool isDark) {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _sectionHeader(Icons.straighten, 'Ölçüm Ayarları', accentColor),
-          const SizedBox(height: 12),
-          _settingsCard(isDark, [
-            _dropdownTile(
-              title: 'Varsayılan Birim',
-              subtitle: 'Ölçümler için kullanılacak birim',
-              icon: Icons.straighten,
-              accentColor: accentColor,
-              value: _measurementUnit,
-              items: {
-                'mm': 'Milimetre (mm)',
-                'cm': 'Santimetre (cm)',
-                'm': 'Metre (m)',
-                'in': 'İnç (in)',
-                'ft': 'Feet (ft)',
-              },
-              onChanged: (v) {
-                setState(() => _measurementUnit = v!);
-                _savePrefs();
-              },
-            ),
-            const Divider(height: 1),
-            _sliderTile(
-              title: 'Ondalık Hassasiyet',
-              subtitle: 'Ölçüm değerlerindeki ondalık basamak sayısı',
-              icon: Icons.precision_manufacturing,
-              accentColor: accentColor,
-              value: _decimalPrecision.toDouble(),
-              min: 0,
-              max: 4,
-              divisions: 4,
-              label: '$_decimalPrecision basamak',
-              onChanged: (v) {
-                setState(() => _decimalPrecision = v.round());
-                _savePrefs();
-              },
-            ),
-          ]),
-          const SizedBox(height: 20),
-          _sectionHeader(Icons.tune, 'Kanvas Ayarları', accentColor),
-          const SizedBox(height: 12),
-          _settingsCard(isDark, [
-            _switchTile(
-              title: 'Otomatik Kaydet',
-              subtitle: 'Değişiklikler anında kaydedilir',
-              icon: Icons.save,
-              accentColor: accentColor,
-              value: _autoSave,
-              onChanged: (v) {
-                setState(() => _autoSave = v);
-                _savePrefs();
-              },
-            ),
-            const Divider(height: 1),
-            _switchTile(
-              title: 'Varsayılan Izgarayı Göster',
-              subtitle: 'Kanvas açılışında ızgara görünsün',
-              icon: Icons.grid_4x4,
-              accentColor: accentColor,
-              value: _showGrid,
-              onChanged: (v) {
-                setState(() => _showGrid = v);
-                _savePrefs();
-              },
-            ),
-          ]),
-          const SizedBox(height: 20),
-          _sectionHeader(Icons.phone_android, 'Cihaz Ayarları', accentColor),
-          const SizedBox(height: 12),
-          _settingsCard(isDark, [
-            _switchTile(
-              title: 'Dokunuş Geri Bildirimi',
-              subtitle: 'Titreşimle dokunuş onayı',
-              icon: Icons.vibration,
-              accentColor: accentColor,
-              value: _hapticFeedback,
-              onChanged: (v) {
-                setState(() => _hapticFeedback = v);
-                _savePrefs();
-              },
-            ),
-            const Divider(height: 1),
-            _switchTile(
-              title: 'Ekranı Uyutma',
-              subtitle: 'Çizim sırasında ekran kapanmasın',
-              icon: Icons.screen_lock_portrait,
-              accentColor: accentColor,
-              value: _keepScreenOn,
-              onChanged: (v) {
-                setState(() => _keepScreenOn = v);
-                _savePrefs();
-              },
-            ),
-            const Divider(height: 1),
-            _switchTile(
-              title: 'Bildirimler',
-              subtitle: 'Uygulama bildirimleri al',
-              icon: Icons.notifications_outlined,
-              accentColor: accentColor,
-              value: _notificationsEnabled,
-              onChanged: (v) {
-                setState(() => _notificationsEnabled = v);
-                _savePrefs();
-              },
-            ),
-          ]),
-          const SizedBox(height: 20),
-          _sectionHeader(Icons.language, 'Dil & Format', accentColor),
-          const SizedBox(height: 12),
-          _settingsCard(isDark, [
-            _dropdownTile(
-              title: 'Uygulama Dili',
-              subtitle: 'Arayüz dili',
-              icon: Icons.language,
-              accentColor: accentColor,
-              value: _appLanguage,
-              items: {'tr': '🇹🇷 Türkçe', 'en': '🇺🇸 English'},
-              onChanged: (v) {
-                setState(() => _appLanguage = v!);
-                _savePrefs();
-              },
-            ),
-            const Divider(height: 1),
-            _dropdownTile(
-              title: 'Tarih Formatı',
-              subtitle: 'Tarihlerin görüntülenme biçimi',
-              icon: Icons.date_range,
-              accentColor: accentColor,
-              value: _dateFormat,
-              items: {
-                'dd/MM/yyyy': 'GG/AA/YYYY',
-                'MM/dd/yyyy': 'AA/GG/YYYY',
-                'yyyy-MM-dd': 'YYYY-AA-GG',
-              },
-              onChanged: (v) {
-                setState(() => _dateFormat = v!);
-                _savePrefs();
-              },
-            ),
-          ]),
-          const SizedBox(height: 20),
-          _sectionHeader(Icons.bar_chart, 'Gizlilik', accentColor),
-          const SizedBox(height: 12),
-          _settingsCard(isDark, [
-            _switchTile(
-              title: 'Kullanım Analitiği',
-              subtitle: 'Anonim kullanım verisi gönder',
-              icon: Icons.analytics_outlined,
-              accentColor: accentColor,
-              value: _analytics,
-              onChanged: (v) {
-                setState(() => _analytics = v);
-                _savePrefs();
-              },
-            ),
-          ]),
-          const SizedBox(height: 32),
-        ],
-      ),
-    );
-  }
-
-  // ─── GÖRÜNÜM TAB ─────────────────────────────────────────────────────────────
-
-  Widget _buildAppearanceTab(
-    Color accentColor,
-    bool isDark,
-    ThemeMode themeMode,
-  ) {
-    final accent = ref.watch(accentControllerProvider);
-
-    final accentColors = [
-      const Color(0xFFF59E0B), // Amber
-      const Color(0xFF3B82F6), // Blue
-      const Color(0xFF10B981), // Emerald
-      const Color(0xFFEF4444), // Red
-      const Color(0xFF8B5CF6), // Violet
-      const Color(0xFFEC4899), // Pink
-      const Color(0xFF06B6D4), // Cyan
-      const Color(0xFF84CC16), // Lime
-      const Color(0xFF6366F1), // Indigo
-      const Color(0xFFFF5722), // Deep Orange
-      const Color(0xFF795548), // Brown
-      const Color(0xFF607D8B), // Blue Grey
-    ];
-
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _sectionHeader(Icons.dark_mode, 'Tema', accentColor),
-          const SizedBox(height: 12),
+          const SizedBox(height: 16),
           Row(
             children: [
-              _themeCard(
+              _buildThemeOption(
                 icon: Icons.wb_sunny,
                 label: 'Açık',
                 selected: themeMode == ThemeMode.light,
                 accentColor: accentColor,
-                isDark: isDark,
                 onTap: () => ref
                     .read(themeControllerProvider.notifier)
                     .set(ThemeMode.light),
               ),
               const SizedBox(width: 12),
-              _themeCard(
+              _buildThemeOption(
                 icon: Icons.dark_mode,
                 label: 'Koyu',
                 selected: themeMode == ThemeMode.dark,
                 accentColor: accentColor,
-                isDark: isDark,
                 onTap: () => ref
                     .read(themeControllerProvider.notifier)
                     .set(ThemeMode.dark),
               ),
               const SizedBox(width: 12),
-              _themeCard(
+              _buildThemeOption(
                 icon: Icons.brightness_auto,
                 label: 'Sistem',
                 selected: themeMode == ThemeMode.system,
                 accentColor: accentColor,
-                isDark: isDark,
                 onTap: () => ref
                     .read(themeControllerProvider.notifier)
                     .set(ThemeMode.system),
               ),
             ],
           ),
-          const SizedBox(height: 24),
-          _sectionHeader(Icons.palette, 'Vurgu Rengi', accentColor),
-          const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: isDark ? const Color(0xFF1C2340) : const Color(0xFFF8F9FF),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: accent.withOpacity(0.2)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Wrap(
-                  spacing: 12,
-                  runSpacing: 12,
-                  children: accentColors.map((color) {
-                    final isSelected = (accent.value == color.value);
-                    return GestureDetector(
-                      onTap: () => ref
-                          .read(accentControllerProvider.notifier)
-                          .set(color),
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 200),
-                        width: isSelected ? 50 : 44,
-                        height: isSelected ? 50 : 44,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: color,
-                          border: Border.all(
-                            color: isSelected
-                                ? Colors.white
-                                : Colors.transparent,
-                            width: 3,
-                          ),
-                          boxShadow: isSelected
-                              ? [
-                                  BoxShadow(
-                                    color: color.withOpacity(0.6),
-                                    blurRadius: 12,
-                                    spreadRadius: 2,
-                                  ),
-                                ]
-                              : [],
-                        ),
-                        child: isSelected
-                            ? const Icon(
-                                Icons.check,
-                                color: Colors.white,
-                                size: 22,
-                              )
-                            : null,
-                      ),
-                    );
-                  }).toList(),
-                ),
-                const SizedBox(height: 16),
-                // Color preview bar
-                Container(
-                  height: 8,
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: [
-                        accent,
-                        accent.withOpacity(0.5),
-                        accent.withOpacity(0.2),
-                      ],
-                    ),
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Seçili renk: #${accent.value.toRadixString(16).substring(2).toUpperCase()}',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: isDark ? Colors.grey[400] : Colors.grey[600],
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 24),
-          _sectionHeader(Icons.format_size, 'Uygulama Önizleme', accentColor),
-          const SizedBox(height: 12),
-          // Mini UI preview with selected accent
-          Container(
-            height: 160,
-            decoration: BoxDecoration(
-              color: isDark ? const Color(0xFF0D1117) : const Color(0xFFF1F5F9),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: accent.withOpacity(0.3)),
-            ),
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      width: 32,
-                      height: 32,
-                      decoration: BoxDecoration(
-                        color: accent,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: const Icon(
-                        Icons.wb_sunny,
-                        color: Colors.white,
-                        size: 18,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Text(
-                      'Sunshine Life Hub',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        color: isDark ? Colors.white : Colors.black87,
-                        fontSize: 16,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                Row(
-                  children: [
-                    _miniPreviewItem(accent, isDark, Icons.folder, 'Projeler'),
-                    const SizedBox(width: 8),
-                    _miniPreviewItem(
-                      accent.withOpacity(0.7),
-                      isDark,
-                      Icons.straighten,
-                      'Ölçüm',
-                    ),
-                    const SizedBox(width: 8),
-                    _miniPreviewItem(
-                      accent.withOpacity(0.4),
-                      isDark,
-                      Icons.radio,
-                      'Radyo',
-                    ),
-                  ],
-                ),
-                const Spacer(),
-                Container(
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: accent.withOpacity(0.3),
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: FractionallySizedBox(
-                      widthFactor: 0.66,
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: accent,
-                          borderRadius: BorderRadius.circular(2),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 32),
         ],
       ),
     );
   }
 
-  Widget _miniPreviewItem(
-    Color color,
-    bool isDark,
-    IconData icon,
-    String label,
-  ) {
-    return Expanded(
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        decoration: BoxDecoration(
-          color: color.withOpacity(0.1),
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Column(
-          children: [
-            Icon(icon, color: color, size: 18),
-            const SizedBox(height: 4),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 9,
-                color: color,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _themeCard({
+  Widget _buildThemeOption({
     required IconData icon,
     required String label,
     required bool selected,
     required Color accentColor,
-    required bool isDark,
     required VoidCallback onTap,
   }) {
     return Expanded(
       child: GestureDetector(
         onTap: onTap,
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 250),
-          padding: const EdgeInsets.symmetric(vertical: 16),
+          duration: const Duration(milliseconds: 200),
+          padding: const EdgeInsets.symmetric(vertical: 12),
           decoration: BoxDecoration(
             color: selected
-                ? accentColor.withOpacity(0.15)
-                : (isDark ? const Color(0xFF1C2340) : const Color(0xFFF8F9FF)),
-            borderRadius: BorderRadius.circular(14),
+                ? accentColor.withValues(alpha: 0.15)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(12),
             border: Border.all(
-              color: selected ? accentColor : Colors.grey.withOpacity(0.2),
+              color: selected ? accentColor : Colors.grey.withValues(alpha: 0.3),
               width: selected ? 2 : 1,
             ),
           ),
           child: Column(
             children: [
-              Icon(icon, color: selected ? accentColor : Colors.grey, size: 26),
+              Icon(
+                icon,
+                color: selected ? accentColor : Colors.grey,
+                size: 24,
+              ),
               const SizedBox(height: 6),
               Text(
                 label,
@@ -1088,291 +1020,96 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     );
   }
 
-  // ─── HESAP TAB ────────────────────────────────────────────────────────────────
+  // ─── VURGU RENGİ SEÇİCİ ──────────────────────────────────────────────────
 
-  Widget _buildAccountTab(Color accentColor, bool isDark, AuthState authState) {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(20),
+  Widget _buildAccentColorSelector(Color accentColor, bool isDark) {
+    final accentColors = [
+      const Color(0xFFF59E0B), // Amber
+      const Color(0xFF3B82F6), // Blue
+      const Color(0xFF10B981), // Emerald
+      const Color(0xFFEF4444), // Red
+      const Color(0xFF8B5CF6), // Violet
+      const Color(0xFFEC4899), // Pink
+      const Color(0xFF06B6D4), // Cyan
+      const Color(0xFF84CC16), // Lime
+      const Color(0xFF6366F1), // Indigo
+      const Color(0xFFFF5722), // Deep Orange
+    ];
+
+    return Padding(
+      padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (!authState.isAuthenticated) ...[
-            _sectionHeader(Icons.login, 'Google ile Giriş', accentColor),
-            const SizedBox(height: 12),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(24),
-              decoration: BoxDecoration(
-                color: isDark
-                    ? const Color(0xFF1C2340)
-                    : const Color(0xFFF8F9FF),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: accentColor.withOpacity(0.2)),
-              ),
-              child: Column(
-                children: [
-                  Icon(Icons.cloud_off, size: 56, color: Colors.grey[400]),
-                  const SizedBox(height: 12),
-                  Text(
-                    'Hesabınıza giriş yaparak verilerinizi yedekleyin ve farklı cihazlarda erişin.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 14, color: Colors.grey[500]),
-                  ),
-                  const SizedBox(height: 20),
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton.icon(
-                      icon: Image.network(
-                        'https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg',
-                        width: 20,
-                        height: 20,
-                        errorBuilder: (_, __, ___) =>
-                            const Icon(Icons.g_mobiledata, size: 22),
-                      ),
-                      label: const Text(
-                        'Google ile Bağlan',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 15,
-                        ),
-                      ),
-                      onPressed: authState.isLoading
-                          ? null
-                          : () => ref.read(authProvider.notifier).signIn(),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.white,
-                        foregroundColor: Colors.black87,
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        elevation: 2,
-                      ),
-                    ),
-                  ),
-                  if (authState.isLoading) ...[
-                    const SizedBox(height: 12),
-                    LinearProgressIndicator(
-                      backgroundColor: accentColor.withOpacity(0.2),
-                      valueColor: AlwaysStoppedAnimation<Color>(accentColor),
-                    ),
-                  ],
-                  if (authState.error != null) ...[
-                    const SizedBox(height: 12),
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: Colors.red.withOpacity(0.1),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Row(
-                        children: [
-                          const Icon(
-                            Icons.error_outline,
-                            color: Colors.red,
-                            size: 18,
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              authState.error!,
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: Colors.red,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ] else ...[
-            _sectionHeader(
-              Icons.account_circle,
-              'Hesap Detayları',
-              accentColor,
-            ),
-            const SizedBox(height: 12),
-            _settingsCard(isDark, [
-              ListTile(
-                leading: CircleAvatar(
-                  backgroundImage: authState.user?.photoUrl != null
-                      ? NetworkImage(authState.user!.photoUrl!)
-                      : null,
-                  backgroundColor: accentColor.withOpacity(0.2),
-                  child: authState.user?.photoUrl == null
-                      ? Icon(Icons.person, color: accentColor)
-                      : null,
-                ),
-                title: Text(
-                  authState.user?.displayName ?? 'Google Kullanıcısı',
-                  style: const TextStyle(fontWeight: FontWeight.w600),
-                ),
-                subtitle: Text(authState.user?.email ?? ''),
-                trailing: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.green.withOpacity(0.15),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: const Text(
-                    'Bağlı',
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: Colors.green,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ),
-            ]),
-          ],
-          const SizedBox(height: 20),
-          _sectionHeader(Icons.backup, 'Yedekleme', accentColor),
-          const SizedBox(height: 12),
-          _settingsCard(isDark, [
-            _actionTile(
-              icon: Icons.sync,
-              title: 'Senkronizasyon Detayları',
-              subtitle: 'Bulut senkronizasyon durumu ve ayarları',
-              accentColor: Colors.blue,
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (context) => const SyncDetailsScreen(),
-                ),
-              ),
-            ),
-            const Divider(height: 1),
-            _actionTile(
-              icon: Icons.cloud_upload,
-              title: 'Verileri Yedekle',
-              subtitle: 'Tüm proje ve ölçümleri buluta yükle',
-              accentColor: Colors.blue,
-              onTap: () => _backupData(),
-            ),
-            const Divider(height: 1),
-            _actionTile(
-              icon: Icons.cloud_download,
-              title: 'Verileri Geri Yükle',
-              subtitle: 'Buluttan yerel cihaza indir',
-              accentColor: Colors.teal,
-              onTap: () => _restoreData(),
-            ),
-            const Divider(height: 1),
-            _actionTile(
-              icon: Icons.share,
-              title: 'Verileri Dışa Aktar',
-              subtitle: 'JSON veya PDF olarak kaydet',
-              accentColor: Colors.orange,
-              onTap: () => _exportData(),
-            ),
-          ]),
-          const SizedBox(height: 20),
-          _sectionHeader(Icons.info_outline, 'Uygulama Hakkında', accentColor),
-          const SizedBox(height: 12),
-          _settingsCard(isDark, [
-            _actionTile(
-              icon: Icons.bug_report_outlined,
-              title: 'Hata Raporu',
-              subtitle: 'Son hataları görüntüle ve paylaş',
-              accentColor: Colors.deepOrange,
-              onTap: () => context.push('/error-report'),
-            ),
-            _actionTile(
-              icon: Icons.star_outline,
-              title: 'Uygulamayı Değerlendir',
-              subtitle: 'App Store / Play Store\'da puan ver',
-              accentColor: accentColor,
-              onTap: () => _rateApp(),
-            ),
-            const Divider(height: 1),
-            ListTile(
-              leading: Icon(Icons.info, color: accentColor),
-              title: const Text(
-                'Sürüm',
-                style: TextStyle(fontWeight: FontWeight.w500),
-              ),
-              subtitle: const Text('1.0.0+1'),
-              trailing: Text(
-                'Güncel',
+          Row(
+            children: [
+              Icon(Icons.palette, color: accentColor, size: 22),
+              const SizedBox(width: 12),
+              const Text(
+                'Vurgu Rengi',
                 style: TextStyle(
-                  fontSize: 12,
-                  color: accentColor,
                   fontWeight: FontWeight.w600,
+                  fontSize: 15,
                 ),
               ),
-            ),
-          ]),
-          const SizedBox(height: 20),
-          if (authState.isAuthenticated) ...[
-            SizedBox(
-              width: double.infinity,
-              height: 52,
-              child: OutlinedButton.icon(
-                icon: const Icon(Icons.logout, color: Colors.red),
-                label: const Text(
-                  'Çıkış Yap',
-                  style: TextStyle(
-                    color: Colors.red,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 16,
-                  ),
-                ),
-                onPressed: () => _confirmSignOut(),
-                style: OutlinedButton.styleFrom(
-                  side: const BorderSide(color: Colors.red, width: 1.5),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-          ],
-          SizedBox(
-            width: double.infinity,
-            height: 52,
-            child: OutlinedButton.icon(
-              icon: const Icon(Icons.delete_forever, color: Colors.red),
-              label: const Text(
-                'Hesabı Sil',
-                style: TextStyle(
-                  color: Colors.red,
-                  fontWeight: FontWeight.w700,
-                  fontSize: 16,
-                ),
-              ),
-              onPressed: () => _confirmDeleteAccount(),
-              style: OutlinedButton.styleFrom(
-                side: const BorderSide(color: Colors.red, width: 1.5),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-              ),
-            ),
+            ],
           ),
-          const SizedBox(height: 32),
+          const SizedBox(height: 16),
+          Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            children: accentColors.map((color) {
+              final isSelected = (accentColor.toARGB32() == color.toARGB32());
+              return GestureDetector(
+                onTap: () => ref
+                    .read(accentControllerProvider.notifier)
+                    .set(color),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  width: isSelected ? 48 : 42,
+                  height: isSelected ? 48 : 42,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: color,
+                    border: Border.all(
+                      color: isSelected ? Colors.white : Colors.transparent,
+                      width: 3,
+                    ),
+                    boxShadow: isSelected
+                        ? [
+                            BoxShadow(
+                              color: color.withValues(alpha: 0.5),
+                              blurRadius: 12,
+                              spreadRadius: 2,
+                            ),
+                          ]
+                        : [],
+                  ),
+                  child: isSelected
+                      ? const Icon(
+                          Icons.check,
+                          color: Colors.white,
+                          size: 20,
+                        )
+                      : null,
+                ),
+              );
+            }).toList(),
+          ),
         ],
       ),
     );
   }
 
-  // ─── HELPERS ─────────────────────────────────────────────────────────────────
+  // ─── YARDIMCI WİDGET'LAR ──────────────────────────────────────────────────
 
-  Widget _sectionHeader(IconData icon, String title, Color accentColor) {
+  Widget _buildSectionTitle(String title, IconData icon, Color accentColor) {
     return Row(
       children: [
         Container(
           padding: const EdgeInsets.all(6),
           decoration: BoxDecoration(
-            color: accentColor.withOpacity(0.15),
+            color: accentColor.withValues(alpha: 0.15),
             borderRadius: BorderRadius.circular(8),
           ),
           child: Icon(icon, color: accentColor, size: 18),
@@ -1384,22 +1121,20 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
             fontSize: 16,
             fontWeight: FontWeight.w700,
             color: accentColor,
-            letterSpacing: 0.3,
           ),
         ),
       ],
     );
   }
 
-  Widget _settingsCard(bool isDark, List<Widget> children) {
+  Widget _buildSettingsCard(bool isDark, List<Widget> children) {
     return Container(
-      margin: const EdgeInsets.symmetric(vertical: 4), // Kartlar arası boşluk
       decoration: BoxDecoration(
         color: isDark ? const Color(0xFF1C2340) : Colors.white,
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(isDark ? 0.2 : 0.06),
+            color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.06),
             blurRadius: 12,
             offset: const Offset(0, 4),
           ),
@@ -1412,7 +1147,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     );
   }
 
-  Widget _switchTile({
+  Widget _buildSwitchTile({
     required String title,
     required String subtitle,
     required IconData icon,
@@ -1431,199 +1166,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       ),
       secondary: Icon(icon, color: accentColor, size: 22),
       value: value,
-      activeColor: accentColor,
+      activeThumbColor: accentColor,
       onChanged: onChanged,
     );
   }
 
-  Widget _dropdownTile({
-    required String title,
-    required String subtitle,
-    required IconData icon,
-    required Color accentColor,
-    required String value,
-    required Map<String, String> items,
-    required ValueChanged<String?> onChanged,
-  }) {
-    return ListTile(
-      leading: Icon(icon, color: accentColor, size: 22),
-      title: Text(
-        title,
-        style: const TextStyle(fontWeight: FontWeight.w500, fontSize: 14),
-      ),
-      subtitle: Text(
-        subtitle,
-        style: TextStyle(fontSize: 12, color: Colors.grey[500]),
-      ),
-      trailing: DropdownButton<String>(
-        value: value,
-        underline: const SizedBox(),
-        items: items.entries
-            .map(
-              (e) => DropdownMenuItem(
-                value: e.key,
-                child: Text(e.value, style: const TextStyle(fontSize: 13)),
-              ),
-            )
-            .toList(),
-        onChanged: onChanged,
-      ),
-    );
-  }
-
-  Widget _sliderTile({
-    required String title,
-    required String subtitle,
-    required IconData icon,
-    required Color accentColor,
-    required double value,
-    required double min,
-    required double max,
-    required int divisions,
-    required String label,
-    required ValueChanged<double> onChanged,
-  }) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(icon, color: accentColor, size: 22),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: const TextStyle(fontWeight: FontWeight.w500, fontSize: 14),
-                    ),
-                    Text(
-                      subtitle,
-                      style: TextStyle(fontSize: 12, color: Colors.grey[500]),
-                    ),
-                  ],
-                ),
-              ),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: accentColor,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          SliderTheme(
-            data: SliderTheme.of(context).copyWith(
-              activeTrackColor: accentColor,
-              inactiveTrackColor: accentColor.withOpacity(0.3),
-              thumbColor: accentColor,
-              overlayColor: accentColor.withOpacity(0.2),
-              trackHeight: 4,
-            ),
-            child: Slider(
-              value: value,
-              min: min,
-              max: max,
-              divisions: divisions,
-              label: label,
-              onChanged: onChanged,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _actionTile({
-    required IconData icon,
-    required String title,
-    required String subtitle,
-    required Color accentColor,
-    required VoidCallback onTap,
-  }) {
-    return ListTile(
-      leading: Container(
-        padding: const EdgeInsets.all(6),
-        decoration: BoxDecoration(
-          color: accentColor.withOpacity(0.1),
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Icon(icon, color: accentColor, size: 20),
-      ),
-      title: Text(
-        title,
-        style: const TextStyle(fontWeight: FontWeight.w500, fontSize: 14),
-      ),
-      subtitle: Text(
-        subtitle,
-        style: TextStyle(fontSize: 12, color: Colors.grey[500]),
-      ),
-      trailing: const Icon(Icons.chevron_right, size: 20, color: Colors.grey),
-      onTap: onTap,
-    );
-  }
-
-  Widget _proTextField({
-    required TextEditingController controller,
-    required String label,
-    required IconData icon,
-    required Color accentColor,
-    required bool isDark,
-    int maxLines = 1,
-    TextInputType? keyboardType,
-  }) {
-    return Container(
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1C2340) : Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: accentColor.withOpacity(0.25), width: 1.5),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.04),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: TextField(
-        controller: controller,
-        maxLines: maxLines,
-        keyboardType: keyboardType,
-        decoration: InputDecoration(
-          labelText: label,
-          labelStyle: TextStyle(
-            color: accentColor,
-            fontSize: 13,
-            fontWeight: FontWeight.w500,
-          ),
-          prefixIcon: Icon(icon, color: accentColor, size: 20),
-          border: InputBorder.none,
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 16,
-            vertical: 14,
-          ),
-        ),
-      ),
-    );
-  }
-
-  void _showComingSoon() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Bu özellik yakında eklenecek! 🚀'),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
-  }
+  // ─── İŞLEMLER ─────────────────────────────────────────────────────────────
 
   Future<void> _backupData() async {
-    // Loading dialog göster
     showDialog(
       context: context,
       barrierDismissible: false,
@@ -1659,7 +1209,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                 Expanded(
                   child: Text(
                     result.success
-                        ? '${result.metadata?.projectCount ?? 0} proje yedeklendi! ✅'
+                        ? '${result.metadata?.projectCount ?? 0} proje yedeklendi!'
                         : 'Yedekleme hatası: ${result.errorMessage}',
                   ),
                 ),
@@ -1667,7 +1217,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
             ),
             backgroundColor: result.success ? Colors.green : Colors.red,
             behavior: SnackBarBehavior.floating,
-            duration: const Duration(seconds: 4),
           ),
         );
       }
@@ -1705,10 +1254,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
         ],
       ),
     );
-    
+
     if (confirm != true || !mounted) return;
 
-    // Loading dialog göster
     showDialog(
       context: context,
       barrierDismissible: false,
@@ -1745,7 +1293,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                 Expanded(
                   child: Text(
                     result.success
-                        ? '${result.projectsRestored} proje geri yüklendi! 🔄'
+                        ? '${result.projectsRestored} proje geri yüklendi!'
                         : 'Geri yükleme hatası: ${result.errorMessage}',
                   ),
                 ),
@@ -1753,18 +1301,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
             ),
             backgroundColor: result.success ? Colors.blue : Colors.red,
             behavior: SnackBarBehavior.floating,
-            duration: const Duration(seconds: 4),
           ),
         );
-        
-        // Restore başarılıysa uygulamayı yeniden başlat
-        if (result.success && result.projectsRestored > 0) {
-          await Future.delayed(const Duration(seconds: 1));
-          if (mounted) {
-            // Ana sayfaya dön ve yenile
-            Navigator.of(context).popUntil((route) => route.isFirst);
-          }
-        }
       }
     } catch (e) {
       if (mounted) Navigator.of(context, rootNavigator: true).pop();
@@ -1780,147 +1318,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     }
   }
 
-  Future<void> _exportData() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final allData = <String, dynamic>{};
-      
-      // Tüm verileri topla
-      final keys = prefs.getKeys();
-      for (final key in keys) {
-        final value = prefs.get(key);
-        allData[key] = value;
-      }
-      
-      // Export bilgilerini ekle
-      allData['export_timestamp'] = DateTime.now().toIso8601String();
-      allData['app_version'] = '1.0.0+1';
-      allData['device_info'] = 'Android Device';
-      
-      // JSON formatında string oluştur
-      final jsonString = '''
-{
-  "sunshine_life_hub_export": {
-    "timestamp": "${DateTime.now().toIso8601String()}",
-    "version": "1.0.0+1",
-    "total_settings": ${keys.length},
-    "data": ${allData.toString()}
-  }
-}''';
-      
-      if (mounted) {
-        showDialog(
-          context: context,
-          builder: (ctx) => AlertDialog(
-            title: const Text('📄 Dışa Aktarma Tamamlandı'),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('${keys.length} ayar dışa aktarıldı'),
-                const SizedBox(height: 8),
-                const Text('Veriler JSON formatında hazırlandı.'),
-                const SizedBox(height: 12),
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: Colors.grey[100],
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    jsonString.length > 200 
-                        ? '${jsonString.substring(0, 200)}...'
-                        : jsonString,
-                    style: const TextStyle(
-                      fontSize: 10,
-                      fontFamily: 'monospace',
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('Tamam'),
-              ),
-            ],
-          ),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Dışa aktarma hatası: $e'),
-            backgroundColor: Colors.red,
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
-      }
-    }
-  }
-
-  Future<void> _rateApp() async {
-    try {
-      // Android için Play Store URL'si
-      const playStoreUrl = 'https://play.google.com/store/apps/details?id=com.superapp';
-      
-      showDialog(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('⭐ Uygulamayı Değerlendir'),
-          content: const Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text('Uygulamayı beğendiniz mi?'),
-              SizedBox(height: 8),
-              Text(
-                'Play Store\'da 5 yıldız vererek bizi destekleyebilirsiniz!',
-                style: TextStyle(fontSize: 12, color: Colors.grey),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Belki Sonra'),
-            ),
-            ElevatedButton(
-              onPressed: () {
-                Navigator.pop(ctx);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Play Store açılıyor... 🚀'),
-                    behavior: SnackBarBehavior.floating,
-                  ),
-                );
-              },
-              child: const Text('⭐ Değerlendir'),
-            ),
-          ],
-        ),
-      );
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Hata: $e'),
-            backgroundColor: Colors.red,
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
-      }
-    }
-  }
-
   Future<void> _confirmSignOut() async {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Çıkış Yap'),
         content: const Text(
-          'Google hesabınızdan çıkış yapmak istediğinizden emin misiniz?',
+          'Hesabınızdan çıkış yapmak istediğinizden emin misiniz?',
         ),
         actions: [
           TextButton(
@@ -1940,35 +1344,148 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     );
     if (confirm == true && mounted) {
       await ref.read(authProvider.notifier).signOut();
+      if (mounted) {
+        // Google login sayfasına yönlendir
+        context.go('/auth');
+      }
     }
   }
 
-  Future<void> _confirmDeleteAccount() async {
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('⚠️ Hesabı Sil'),
-        content: const Text(
-          'Bu işlem geri alınamaz! Tüm verileriniz silinecek. Devam etmek istiyor musunuz?',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Vazgeç'),
+  // ─── TEAM COLLABORATION SETTINGS ──────────────────────────────────────────
+
+  Widget _buildTeamCollaborationSettings(Color accentColor, bool isDark) {
+    return Consumer(
+      builder: (context, ref, child) {
+        final notificationState = ref.watch(fcmNotificationControllerProvider);
+        final controller = ref.read(fcmNotificationControllerProvider.notifier);
+        final settings = notificationState.settings;
+
+        if (settings == null) {
+          return ListTile(
+            leading: Container(
+              padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(
+                color: accentColor.withOpacity(0.1),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Icon(Icons.groups_rounded, color: accentColor, size: 20),
+            ),
+            title: const Text(
+              'Takım İşbirliği',
+              style: TextStyle(fontWeight: FontWeight.w500),
+            ),
+            subtitle: const Text('Ayarlar yükleniyor...'),
+            trailing: const SizedBox(
+              width: 20,
+              height: 20,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+          );
+        }
+
+        return ExpansionTile(
+          leading: Container(
+            padding: const EdgeInsets.all(6),
+            decoration: BoxDecoration(
+              color: accentColor.withOpacity(0.1),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Icon(Icons.groups_rounded, color: accentColor, size: 20),
           ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
-            child: const Text(
-              'Evet, Sil',
-              style: TextStyle(color: Colors.white),
+          title: const Text(
+            'Takım İşbirliği',
+            style: TextStyle(fontWeight: FontWeight.w500),
+          ),
+          subtitle: Text(
+            settings.enablePushNotifications 
+                ? 'Bildirimler açık' 
+                : 'Bildirimler kapalı',
+            style: TextStyle(
+              fontSize: 12,
+              color: settings.enablePushNotifications 
+                  ? Colors.green 
+                  : Colors.orange,
             ),
           ),
-        ],
-      ),
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              child: Column(
+                children: [
+                  // Push Notifications
+                  SwitchListTile(
+                    title: const Text('Push Bildirimleri'),
+                    subtitle: const Text('Takım etkinlikleri için bildirim al'),
+                    value: settings.enablePushNotifications,
+                    onChanged: (value) {
+                      final updatedSettings = settings.copyWith(
+                        enablePushNotifications: value,
+                        updatedAt: DateTime.now(),
+                      );
+                      controller.updateSettings(updatedSettings);
+                    },
+                  ),
+                  
+                  // In-App Notifications
+                  SwitchListTile(
+                    title: const Text('Uygulama İçi Bildirimler'),
+                    subtitle: const Text('Uygulama açıkken bildirim göster'),
+                    value: settings.enableInAppNotifications,
+                    onChanged: (value) {
+                      final updatedSettings = settings.copyWith(
+                        enableInAppNotifications: value,
+                        updatedAt: DateTime.now(),
+                      );
+                      controller.updateSettings(updatedSettings);
+                    },
+                  ),
+                  
+                  // Sound Notifications
+                  SwitchListTile(
+                    title: const Text('Ses Bildirimleri'),
+                    subtitle: const Text('Bildirim sesi çal'),
+                    value: settings.enableSoundNotifications,
+                    onChanged: (value) {
+                      final updatedSettings = settings.copyWith(
+                        enableSoundNotifications: value,
+                        updatedAt: DateTime.now(),
+                      );
+                      controller.updateSettings(updatedSettings);
+                    },
+                  ),
+                  
+                  // Vibration
+                  SwitchListTile(
+                    title: const Text('Titreşim'),
+                    subtitle: const Text('Bildirimde titreşim'),
+                    value: settings.enableVibrationNotifications,
+                    onChanged: (value) {
+                      final updatedSettings = settings.copyWith(
+                        enableVibrationNotifications: value,
+                        updatedAt: DateTime.now(),
+                      );
+                      controller.updateSettings(updatedSettings);
+                    },
+                  ),
+                  
+                  const Divider(),
+                  
+                  // Advanced Settings Button
+                  ListTile(
+                    leading: Icon(Icons.settings_rounded, color: accentColor),
+                    title: const Text('Gelişmiş Bildirim Ayarları'),
+                    subtitle: const Text('Detaylı bildirim kontrolü'),
+                    trailing: const Icon(Icons.arrow_forward_ios, size: 16),
+                    onTap: () {
+                      context.push('/notifications');
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ],
+        );
+      },
     );
-    if (confirm == true && mounted) {
-      _showComingSoon();
-    }
   }
 }

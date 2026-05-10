@@ -1,0 +1,72 @@
+{
+  "rules": {
+    "drawings": {
+      "$drawingId": {
+        "activeUsers": {
+          "$userId": {
+            ".read": "auth != null",
+            ".write": "auth != null && auth.uid == $userId"
+          }
+        },
+        "liveChanges": {
+          "$changeId": {
+            ".read": "auth != null",
+            ".write": "auth != null"
+          }
+        }
+      }
+    },
+    "projects": {
+      "$projectId": {
+        "activeUsers": {
+          "$userId": {
+            ".read": "auth != null",
+            ".write": "auth != null && auth.uid == $userId"
+          }
+        },
+        "presence": {
+          "$userId": {
+            ".read": "auth != null",
+            ".write": "auth != null && auth.uid == $userId"
+          }
+        }
+      }
+    },
+    "webrtc": {
+      "signaling": {
+        "$roomId": {
+          "$messageId": {
+            ".read": "auth != null",
+            ".write": "auth != null"
+          }
+        }
+      },
+      "rooms": {
+        "$roomId": {
+          "participants": {
+            "$userId": {
+              ".read": "auth != null",
+              ".write": "auth != null && auth.uid == $userId"
+            }
+          }
+        }
+      }
+    },
+    "presence": {
+      "$userId": {
+        ".read": "auth != null",
+        ".write": "auth != null && auth.uid == $userId"
+      }
+    },
+    "teams": {
+      "$teamId": {
+        "activeMembers": {
+          "$userId": {
+            ".read": "auth != null",
+            ".write": "auth != null && auth.uid == $userId"
+          }
+        }
+      }
+    }
+  }
+}

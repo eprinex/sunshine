@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 class MazeGame extends StatefulWidget {
   const MazeGame({super.key});
@@ -9,186 +10,292 @@ class MazeGame extends StatefulWidget {
   State<MazeGame> createState() => _MazeGameState();
 }
 
-class _MazeGameState extends State<MazeGame> with SingleTickerProviderStateMixin {
-  static const int minSize = 1;
-  static const int maxSize = 15;
-  
-  int gridSize = 5;
-  late List<List<bool>> horizontalWalls;
-  late List<List<bool>> verticalWalls;
+class _MazeGameState extends State<MazeGame>
+    with SingleTickerProviderStateMixin {
+  int gridSize = 10;
+  late List<List<int>> maze; // 0: yol, 1: duvar, 2: çıkış, 3: bonus
   late Offset playerPos;
   late Offset exitPos;
   int moves = 0;
-  int bestMoves = 999;
+  int level = 1;
+  int score = 0;
+  int bonusCollected = 0;
   Timer? _timer;
   int seconds = 0;
-  late AnimationController _winController;
-  late Animation<double> _winAnimation;
+  bool _isPlaying = false;
+
+  late AnimationController _moveController;
+  Offset? _animatingFrom;
+  Offset? _animatingTo;
 
   @override
   void initState() {
     super.initState();
-    _winController = AnimationController(
-      duration: const Duration(milliseconds: 800),
+    _moveController = AnimationController(
       vsync: this,
+      duration: const Duration(milliseconds: 200),
     );
-    _winAnimation = CurvedAnimation(
-      parent: _winController,
-      curve: Curves.elasticOut,
-    );
-    _generateDailyMaze();
+    _generateMaze();
   }
 
-  void _generateDailyMaze() {
-    // Günlük seed: bugünün tarihi
-    final now = DateTime.now();
-    final seed = now.year * 10000 + now.month * 100 + now.day;
-    final random = math.Random(seed);
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _moveController.dispose();
+    super.dispose();
+  }
 
-    horizontalWalls = List.generate(
-      gridSize + 1,
-      (_) => List.filled(gridSize, true),
-    );
-    verticalWalls = List.generate(
-      gridSize,
-      (_) => List.filled(gridSize + 1, true),
-    );
+  void _generateMaze() {
+    // Labirent oluştur (DFS algoritması)
+    maze = List.generate(gridSize, (_) => List.filled(gridSize, 1));
 
-    // Prim's algoritması ile labirent oluştur
-    final visited = List.generate(gridSize, (_) => List.filled(gridSize, false));
-    final walls = <_Wall>[];
+    final random = math.Random();
+    final stack = <Offset>[];
 
-    // Başlangıç hücresi
-    final startX = random.nextInt(gridSize);
-    final startY = random.nextInt(gridSize);
-    visited[startY][startX] = true;
+    // Başlangıç noktası
+    playerPos = const Offset(1, 1);
+    maze[1][1] = 0;
+    stack.add(playerPos);
 
-    // Komşu duvarları ekle
-    _addWalls(startX, startY, walls, visited);
+    while (stack.isNotEmpty) {
+      final current = stack.last;
+      final x = current.dx.toInt();
+      final y = current.dy.toInt();
 
-    while (walls.isNotEmpty) {
-      final wallIdx = random.nextInt(walls.length);
-      final wall = walls.removeAt(wallIdx);
+      // Komşuları bul
+      final neighbors = <Offset>[];
+      final directions = [
+        const Offset(0, -2), // Yukarı
+        const Offset(2, 0), // Sağ
+        const Offset(0, 2), // Aşağı
+        const Offset(-2, 0), // Sol
+      ];
 
-      final nx = wall.x + (wall.isVertical ? 1 : 0);
-      final ny = wall.y + (wall.isVertical ? 0 : 1);
+      for (final dir in directions) {
+        final nx = x + dir.dx.toInt();
+        final ny = y + dir.dy.toInt();
 
-      if (nx >= 0 && nx < gridSize && ny >= 0 && ny < gridSize) {
-        if (visited[wall.y][wall.x] != visited[ny][nx]) {
-          // Duvarı kaldır
-          if (wall.isVertical) {
-            verticalWalls[wall.y][wall.x + 1] = false;
-          } else {
-            horizontalWalls[wall.y + 1][wall.x] = false;
-          }
-
-          // Ziyaret edilmemiş hücreyi işaretle
-          if (!visited[ny][nx]) {
-            visited[ny][nx] = true;
-            _addWalls(nx, ny, walls, visited);
-          } else if (!visited[wall.y][wall.x]) {
-            visited[wall.y][wall.x] = true;
-            _addWalls(wall.x, wall.y, walls, visited);
-          }
+        if (nx > 0 &&
+            nx < gridSize - 1 &&
+            ny > 0 &&
+            ny < gridSize - 1 &&
+            maze[ny][nx] == 1) {
+          neighbors.add(Offset(nx.toDouble(), ny.toDouble()));
         }
+      }
+
+      if (neighbors.isNotEmpty) {
+        final next = neighbors[random.nextInt(neighbors.length)];
+        final nx = next.dx.toInt();
+        final ny = next.dy.toInt();
+
+        // Duvarı kaldır
+        maze[ny][nx] = 0;
+        maze[(y + ny) ~/ 2][(x + nx) ~/ 2] = 0;
+
+        stack.add(next);
+      } else {
+        stack.removeLast();
       }
     }
 
-    // Oyuncu ve çıkış pozisyonları
-    playerPos = const Offset(0, 0);
-    exitPos = Offset((gridSize - 1).toDouble(), (gridSize - 1).toDouble());
+    // Çıkış noktası
+    exitPos = Offset(
+      (gridSize - 2).toDouble(),
+      (gridSize - 2).toDouble(),
+    );
+    maze[exitPos.dy.toInt()][exitPos.dx.toInt()] = 2;
 
-    // Dış duvarları aç (giriş ve çıkış)
-    verticalWalls[0][0] = false; // Sol üst giriş
-    verticalWalls[gridSize - 1][gridSize] = false; // Sağ alt çıkış
+    // Bonus yerleştir (seviye başına 3-5 bonus)
+    final bonusCount = 3 + (level ~/ 2).clamp(0, 2);
+    int placed = 0;
+    while (placed < bonusCount) {
+      final x = 1 + random.nextInt(gridSize - 2);
+      final y = 1 + random.nextInt(gridSize - 2);
 
+      if (maze[y][x] == 0 &&
+          Offset(x.toDouble(), y.toDouble()) != playerPos &&
+          Offset(x.toDouble(), y.toDouble()) != exitPos) {
+        maze[y][x] = 3;
+        placed++;
+      }
+    }
+
+    playerPos = const Offset(1, 1);
     moves = 0;
-    seconds = 0;
-    _timer?.cancel();
-    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) setState(() => seconds++);
-    });
+    bonusCollected = 0;
+    _isPlaying = false;
   }
 
-  void _addWalls(int x, int y, List<_Wall> walls, List<List<bool>> visited) {
-    // Üst
-    if (y > 0 && !visited[y - 1][x]) {
-      walls.add(_Wall(x, y, false));
+  void _startTimer() {
+    if (!_isPlaying) {
+      _isPlaying = true;
+      _timer?.cancel();
+      seconds = 0;
+      _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (mounted) setState(() => seconds++);
+      });
     }
-    // Alt
-    if (y < gridSize - 1 && !visited[y + 1][x]) {
-      walls.add(_Wall(x, y, false));
-    }
-    // Sol
-    if (x > 0 && !visited[y][x - 1]) {
-      walls.add(_Wall(x, y, true));
-    }
-    // Sağ
-    if (x < gridSize - 1 && !visited[y][x + 1]) {
-      walls.add(_Wall(x, y, true));
-    }
+  }
+
+  void _stopTimer() {
+    _timer?.cancel();
+    _isPlaying = false;
   }
 
   void _move(int dx, int dy) {
-    final newX = playerPos.dx + dx;
-    final newY = playerPos.dy + dy;
+    final newX = playerPos.dx.toInt() + dx;
+    final newY = playerPos.dy.toInt() + dy;
 
-    if (newX < 0 || newX >= gridSize || newY < 0 || newY >= gridSize) return;
+    if (newX < 0 ||
+        newX >= gridSize ||
+        newY < 0 ||
+        newY >= gridSize ||
+        maze[newY][newX] == 1) {
+      HapticFeedback.lightImpact();
+      return;
+    }
 
-    // Duvar kontrolü
-    if (dx == 1 && verticalWalls[playerPos.dy.toInt()][playerPos.dx.toInt() + 1]) return;
-    if (dx == -1 && verticalWalls[playerPos.dy.toInt()][playerPos.dx.toInt()]) return;
-    if (dy == 1 && horizontalWalls[playerPos.dy.toInt() + 1][playerPos.dx.toInt()]) return;
-    if (dy == -1 && horizontalWalls[playerPos.dy.toInt()][playerPos.dx.toInt()]) return;
+    _startTimer();
+    HapticFeedback.selectionClick();
+
+    _animatingFrom = playerPos;
+    _animatingTo = Offset(newX.toDouble(), newY.toDouble());
+    _moveController.forward(from: 0);
 
     setState(() {
-      playerPos = Offset(newX, newY);
+      // Bonus topla
+      if (maze[newY][newX] == 3) {
+        maze[newY][newX] = 0;
+        bonusCollected++;
+        score += 10;
+        HapticFeedback.mediumImpact();
+      }
+
+      playerPos = Offset(newX.toDouble(), newY.toDouble());
       moves++;
 
-      if (playerPos == exitPos) {
-        _timer?.cancel();
-        if (moves < bestMoves) bestMoves = moves;
-        _winController.forward(from: 0);
-        _showWinDialog();
+      // Çıkışa ulaştı mı?
+      if (maze[newY][newX] == 2) {
+        _stopTimer();
+        _calculateScore();
+        HapticFeedback.heavyImpact();
+        Future.delayed(const Duration(milliseconds: 300), () {
+          if (mounted) _showWinDialog();
+        });
       }
     });
+  }
+
+  void _calculateScore() {
+    // Skor hesaplama: Seviye * 100 + Bonus * 10 - Hamle - Süre
+    final baseScore = level * 100;
+    final bonusScore = bonusCollected * 10;
+    final penalty = moves + seconds;
+    score += baseScore + bonusScore - penalty;
+    if (score < 0) score = 0;
   }
 
   void _showWinDialog() {
     showDialog(
       context: context,
       barrierDismissible: false,
-      builder: (_) => ScaleTransition(
-        scale: _winAnimation,
-        child: AlertDialog(
-          title: const Text('🎉 Tebrikler!'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text('Labirenti ${gridSize}x$gridSize boyutunda çözdün!'),
-              const SizedBox(height: 8),
-              Text('Süre: ${_formatTime(seconds)}'),
-              Text('Hamle: $moves'),
-              if (bestMoves < 999) Text('En İyi: $bestMoves hamle'),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () {
-                Navigator.pop(context);
-                setState(() => _generateDailyMaze());
-              },
-              child: const Text('Yeni Oyun'),
+      builder: (context) => AlertDialog(
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(24),
+        ),
+        title: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.amber.shade100,
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                Icons.emoji_events,
+                color: Colors.amber.shade700,
+                size: 32,
+              ),
             ),
-            TextButton(
-              onPressed: () {
-                Navigator.pop(context);
-                Navigator.pop(context);
-              },
-              child: const Text('Çıkış'),
+            const SizedBox(width: 12),
+            const Expanded(
+              child: Text(
+                'Seviye Tamamlandı!',
+                style: TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
             ),
           ],
         ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _StatRow(
+              icon: Icons.stars,
+              label: 'Seviye',
+              value: level.toString(),
+              color: Colors.purple,
+            ),
+            const SizedBox(height: 8),
+            _StatRow(
+              icon: Icons.score,
+              label: 'Toplam Skor',
+              value: score.toString(),
+              color: Colors.blue,
+            ),
+            const SizedBox(height: 8),
+            _StatRow(
+              icon: Icons.diamond,
+              label: 'Bonus',
+              value: '$bonusCollected toplandı',
+              color: Colors.amber,
+            ),
+            const SizedBox(height: 8),
+            _StatRow(
+              icon: Icons.touch_app,
+              label: 'Hamle',
+              value: moves.toString(),
+              color: Colors.green,
+            ),
+            const SizedBox(height: 8),
+            _StatRow(
+              icon: Icons.timer,
+              label: 'Süre',
+              value: _formatTime(seconds),
+              color: Colors.orange,
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.pop(context);
+              Navigator.pop(context);
+            },
+            child: const Text('Çıkış'),
+          ),
+          ElevatedButton.icon(
+            onPressed: () {
+              Navigator.pop(context);
+              setState(() {
+                level++;
+                gridSize = (10 + level).clamp(10, 20);
+                _generateMaze();
+              });
+            },
+            icon: const Icon(Icons.arrow_forward),
+            label: Text('Seviye ${level + 1}'),
+            style: ElevatedButton.styleFrom(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 20,
+                vertical: 12,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -200,101 +307,172 @@ class _MazeGameState extends State<MazeGame> with SingleTickerProviderStateMixin
   }
 
   @override
-  void dispose() {
-    _timer?.cancel();
-    _winController.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Labirent'),
+        elevation: 0,
         actions: [
-          PopupMenuButton<int>(
-            onSelected: (size) {
+          IconButton(
+            icon: const Icon(Icons.refresh),
+            onPressed: () {
               setState(() {
-                gridSize = size;
-                _generateDailyMaze();
+                level = 1;
+                score = 0;
+                gridSize = 10;
+                _generateMaze();
               });
             },
-            itemBuilder: (_) => List.generate(
-              maxSize - minSize + 1,
-              (i) => PopupMenuItem(
-                value: minSize + i,
-                child: Text('${minSize + i}x${minSize + i}'),
-              ),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Text('${gridSize}x$gridSize'),
-            ),
           ),
         ],
       ),
       body: Column(
         children: [
-          Padding(
-            padding: const EdgeInsets.all(8),
+          // İstatistikler
+          Container(
+            padding: const EdgeInsets.all(16),
             child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
               children: [
-                Text('⏱️ ${_formatTime(seconds)}'),
-                Text('👣 $moves hamle'),
-                if (bestMoves < 999) Text('🏆 $bestMoves'),
+                Expanded(
+                  child: _InfoCard(
+                    icon: Icons.stars,
+                    label: 'Seviye',
+                    value: level.toString(),
+                    color: Colors.purple,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _InfoCard(
+                    icon: Icons.score,
+                    label: 'Skor',
+                    value: score.toString(),
+                    color: Colors.blue,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _InfoCard(
+                    icon: Icons.timer,
+                    label: 'Süre',
+                    value: _formatTime(seconds),
+                    color: Colors.orange,
+                  ),
+                ),
               ],
             ),
           ),
+
+          // Labirent
           Expanded(
-            child: Center(
-              child: AspectRatio(
-                aspectRatio: 1,
-                child: Container(
-                  margin: const EdgeInsets.all(16),
-                  child: CustomPaint(
-                    painter: _MazePainter(
-                      gridSize: gridSize,
-                      horizontalWalls: horizontalWalls,
-                      verticalWalls: verticalWalls,
-                      playerPos: playerPos,
-                      exitPos: exitPos,
+            child: GestureDetector(
+              onVerticalDragEnd: (details) {
+                if (details.primaryVelocity! < -500) {
+                  _move(0, -1); // Yukarı
+                } else if (details.primaryVelocity! > 500) {
+                  _move(0, 1); // Aşağı
+                }
+              },
+              onHorizontalDragEnd: (details) {
+                if (details.primaryVelocity! < -500) {
+                  _move(-1, 0); // Sol
+                } else if (details.primaryVelocity! > 500) {
+                  _move(1, 0); // Sağ
+                }
+              },
+              child: Center(
+                child: AspectRatio(
+                  aspectRatio: 1,
+                  child: Container(
+                    margin: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).brightness == Brightness.dark
+                          ? Colors.grey.shade900
+                          : Colors.grey.shade100,
+                      borderRadius: BorderRadius.circular(20),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.1),
+                          blurRadius: 20,
+                          offset: const Offset(0, 10),
+                        ),
+                      ],
                     ),
-                    child: const SizedBox.expand(),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(20),
+                      child: AnimatedBuilder(
+                        animation: _moveController,
+                        builder: (context, child) {
+                          return CustomPaint(
+                            painter: _MazePainter(
+                              gridSize: gridSize,
+                              maze: maze,
+                              playerPos: playerPos,
+                              exitPos: exitPos,
+                              animatingFrom: _animatingFrom,
+                              animatingTo: _animatingTo,
+                              animationValue: _moveController.value,
+                              isDark:
+                                  Theme.of(context).brightness == Brightness.dark,
+                            ),
+                            child: const SizedBox.expand(),
+                          );
+                        },
+                      ),
+                    ),
                   ),
                 ),
               ),
             ),
           ),
+
+          // Kontroller
           Padding(
-            padding: const EdgeInsets.only(bottom: 24),
+            padding: const EdgeInsets.all(20),
             child: Column(
               children: [
-                IconButton(
-                  iconSize: 48,
-                  icon: const Icon(Icons.keyboard_arrow_up),
-                  onPressed: () => _move(0, -1),
+                Text(
+                  'Kaydırarak hareket et',
+                  style: TextStyle(
+                    fontSize: 14,
+                    color: Colors.grey.shade600,
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
+                const SizedBox(height: 16),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    IconButton(
-                      iconSize: 48,
-                      icon: const Icon(Icons.keyboard_arrow_left),
+                    _ControlButton(
+                      icon: Icons.keyboard_arrow_up,
+                      onPressed: () => _move(0, -1),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    _ControlButton(
+                      icon: Icons.keyboard_arrow_left,
                       onPressed: () => _move(-1, 0),
                     ),
-                    const SizedBox(width: 48),
-                    IconButton(
-                      iconSize: 48,
-                      icon: const Icon(Icons.keyboard_arrow_right),
+                    const SizedBox(width: 80),
+                    _ControlButton(
+                      icon: Icons.keyboard_arrow_right,
                       onPressed: () => _move(1, 0),
                     ),
                   ],
                 ),
-                IconButton(
-                  iconSize: 48,
-                  icon: const Icon(Icons.keyboard_arrow_down),
-                  onPressed: () => _move(0, 1),
+                const SizedBox(height: 8),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    _ControlButton(
+                      icon: Icons.keyboard_arrow_down,
+                      onPressed: () => _move(0, 1),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -305,103 +483,287 @@ class _MazeGameState extends State<MazeGame> with SingleTickerProviderStateMixin
   }
 }
 
-class _Wall {
-  final int x, y;
-  final bool isVertical;
-  _Wall(this.x, this.y, this.isVertical);
+class _InfoCard extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final String value;
+  final Color color;
+
+  const _InfoCard({
+    required this.icon,
+    required this.label,
+    required this.value,
+    required this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: color.withValues(alpha: 0.3),
+          width: 1,
+        ),
+      ),
+      child: Column(
+        children: [
+          Icon(icon, color: color, size: 20),
+          const SizedBox(height: 4),
+          Text(
+            value,
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w800,
+              color: color,
+            ),
+          ),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 10,
+              color: color.withValues(alpha: 0.8),
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ControlButton extends StatelessWidget {
+  final IconData icon;
+  final VoidCallback onPressed;
+
+  const _ControlButton({
+    required this.icon,
+    required this.onPressed,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: Theme.of(context).primaryColor.withValues(alpha: 0.1),
+        shape: BoxShape.circle,
+        border: Border.all(
+          color: Theme.of(context).primaryColor.withValues(alpha: 0.3),
+          width: 2,
+        ),
+      ),
+      child: IconButton(
+        iconSize: 32,
+        icon: Icon(icon),
+        color: Theme.of(context).primaryColor,
+        onPressed: onPressed,
+      ),
+    );
+  }
+}
+
+class _StatRow extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final String value;
+  final Color color;
+
+  const _StatRow({
+    required this.icon,
+    required this.label,
+    required this.value,
+    required this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: 0.2),
+              shape: BoxShape.circle,
+            ),
+            child: Icon(icon, color: color, size: 20),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 14,
+                color: Colors.grey.shade700,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          Text(
+            value,
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+              color: color,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _MazePainter extends CustomPainter {
   final int gridSize;
-  final List<List<bool>> horizontalWalls;
-  final List<List<bool>> verticalWalls;
+  final List<List<int>> maze;
   final Offset playerPos;
   final Offset exitPos;
+  final Offset? animatingFrom;
+  final Offset? animatingTo;
+  final double animationValue;
+  final bool isDark;
 
   _MazePainter({
     required this.gridSize,
-    required this.horizontalWalls,
-    required this.verticalWalls,
+    required this.maze,
     required this.playerPos,
     required this.exitPos,
+    this.animatingFrom,
+    this.animatingTo,
+    required this.animationValue,
+    required this.isDark,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
     final cellSize = size.width / gridSize;
-    final wallPaint = Paint()
-      ..color = Colors.black
-      ..strokeWidth = 3
-      ..strokeCap = StrokeCap.round;
 
-    // Zemin
-    canvas.drawRect(
-      Rect.fromLTWH(0, 0, size.width, size.height),
-      Paint()..color = Colors.grey.shade200,
-    );
+    // Zemin ve duvarlar
+    for (int y = 0; y < gridSize; y++) {
+      for (int x = 0; x < gridSize; x++) {
+        final rect = Rect.fromLTWH(
+          x * cellSize,
+          y * cellSize,
+          cellSize,
+          cellSize,
+        );
 
-    // Yatay duvarlar
-    for (int r = 0; r <= gridSize; r++) {
-      for (int c = 0; c < gridSize; c++) {
-        if (horizontalWalls[r][c]) {
-          canvas.drawLine(
-            Offset(c * cellSize, r * cellSize),
-            Offset((c + 1) * cellSize, r * cellSize),
-            wallPaint,
+        if (maze[y][x] == 1) {
+          // Duvar
+          canvas.drawRect(
+            rect,
+            Paint()
+              ..color = isDark
+                  ? const Color(0xFF1E293B)
+                  : const Color(0xFF475569),
           );
+        } else {
+          // Yol
+          canvas.drawRect(
+            rect,
+            Paint()
+              ..color = isDark
+                  ? const Color(0xFF0F172A)
+                  : const Color(0xFFF1F5F9),
+          );
+
+          // Bonus
+          if (maze[y][x] == 3) {
+            final center = Offset(
+              x * cellSize + cellSize / 2,
+              y * cellSize + cellSize / 2,
+            );
+            canvas.drawCircle(
+              center,
+              cellSize * 0.2,
+              Paint()
+                ..color = Colors.amber.shade400
+                ..style = PaintingStyle.fill,
+            );
+            canvas.drawCircle(
+              center,
+              cellSize * 0.2,
+              Paint()
+                ..color = Colors.amber.shade600
+                ..style = PaintingStyle.stroke
+                ..strokeWidth = 2,
+            );
+          }
+
+          // Çıkış
+          if (maze[y][x] == 2) {
+            final exitRect = Rect.fromLTWH(
+              x * cellSize + cellSize * 0.15,
+              y * cellSize + cellSize * 0.15,
+              cellSize * 0.7,
+              cellSize * 0.7,
+            );
+            canvas.drawRRect(
+              RRect.fromRectAndRadius(exitRect, Radius.circular(cellSize * 0.1)),
+              Paint()
+                ..color = Colors.green.shade400
+                ..style = PaintingStyle.fill,
+            );
+            canvas.drawRRect(
+              RRect.fromRectAndRadius(exitRect, Radius.circular(cellSize * 0.1)),
+              Paint()
+                ..color = Colors.green.shade700
+                ..style = PaintingStyle.stroke
+                ..strokeWidth = 2,
+            );
+          }
         }
       }
     }
 
-    // Dikey duvarlar
-    for (int r = 0; r < gridSize; r++) {
-      for (int c = 0; c <= gridSize; c++) {
-        if (verticalWalls[r][c]) {
-          canvas.drawLine(
-            Offset(c * cellSize, r * cellSize),
-            Offset(c * cellSize, (r + 1) * cellSize),
-            wallPaint,
-          );
-        }
-      }
+    // Oyuncu (animasyonlu)
+    Offset currentPos = playerPos;
+    if (animatingFrom != null && animatingTo != null && animationValue < 1.0) {
+      currentPos = Offset.lerp(animatingFrom!, animatingTo!, animationValue)!;
     }
 
-    // Çıkış
-    final exitRect = Rect.fromLTWH(
-      exitPos.dx * cellSize + cellSize * 0.2,
-      exitPos.dy * cellSize + cellSize * 0.2,
-      cellSize * 0.6,
-      cellSize * 0.6,
+    final playerCenter = Offset(
+      currentPos.dx * cellSize + cellSize / 2,
+      currentPos.dy * cellSize + cellSize / 2,
     );
-    canvas.drawRect(
-      exitRect,
-      Paint()..color = Colors.green.shade400,
-    );
-    final textPainter = TextPainter(
-      text: const TextSpan(text: '🏁', style: TextStyle(fontSize: 24)),
-      textDirection: TextDirection.ltr,
-    )..layout();
-    textPainter.paint(
-      canvas,
-      Offset(
-        exitPos.dx * cellSize + (cellSize - textPainter.width) / 2,
-        exitPos.dy * cellSize + (cellSize - textPainter.height) / 2,
-      ),
+
+    // Oyuncu gölgesi
+    canvas.drawCircle(
+      playerCenter + const Offset(2, 2),
+      cellSize * 0.3,
+      Paint()
+        ..color = Colors.black.withValues(alpha: 0.3)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
     );
 
     // Oyuncu
     canvas.drawCircle(
-      Offset(
-        playerPos.dx * cellSize + cellSize / 2,
-        playerPos.dy * cellSize + cellSize / 2,
-      ),
+      playerCenter,
       cellSize * 0.3,
-      Paint()..color = Colors.blue.shade600,
+      Paint()
+        ..color = Colors.blue.shade600
+        ..style = PaintingStyle.fill,
+    );
+    canvas.drawCircle(
+      playerCenter,
+      cellSize * 0.3,
+      Paint()
+        ..color = Colors.blue.shade800
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2,
     );
   }
 
   @override
   bool shouldRepaint(covariant _MazePainter oldDelegate) =>
       oldDelegate.playerPos != playerPos ||
-      oldDelegate.gridSize != gridSize;
+      oldDelegate.animationValue != animationValue ||
+      oldDelegate.maze != maze;
 }

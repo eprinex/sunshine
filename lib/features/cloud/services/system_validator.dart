@@ -153,15 +153,25 @@ class SystemValidator {
       
       final issues = <String>[];
       
+      // Check if authenticated first
+      if (!await _authGuard.isAuthenticated()) {
+        issues.add('User not authenticated - cloud storage unavailable');
+        return ValidationTest(
+          name: 'Cloud Storage',
+          passed: false,
+          issues: issues,
+          duration: const Duration(milliseconds: 100),
+        );
+      }
+      
       // Test connection
       final connectionTest = await _cloudStorage.testConnection();
       if (!connectionTest) {
-        issues.add('Cloud storage connection failed');
+        issues.add('Cloud storage connection failed - Google Drive API may not be enabled for this project');
       }
       
-      // Test basic operations (if authenticated)
-      if (await _authGuard.isAuthenticated()) {
-        // Test file upload
+      // Only test operations if connection succeeded
+      if (connectionTest) {
         try {
           final testData = 'test-validation-${DateTime.now().millisecondsSinceEpoch}';
           final testPath = 'SunshineLifeHub/validation/test.txt';

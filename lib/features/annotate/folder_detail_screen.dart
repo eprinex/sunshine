@@ -2,10 +2,13 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:sunshine_life_hub/features/annotate/annotation_model.dart';
 import 'package:sunshine_life_hub/features/annotate/folder_model.dart';
 import 'package:sunshine_life_hub/features/annotate/folder_storage_service.dart';
 import 'package:sunshine_life_hub/features/annotate/annotation_storage_service.dart';
 import 'package:sunshine_life_hub/features/annotate/annotate_screen.dart';
+import 'package:sunshine_life_hub/features/annotate/screens/share_project_screen.dart';
+import 'package:sunshine_life_hub/features/annotate/services/project_share_service.dart';
 import 'package:sunshine_life_hub/core/theme/accent_controller.dart';
 
 class FolderDetailScreen extends ConsumerStatefulWidget {
@@ -742,6 +745,28 @@ class _ProjectCardState extends ConsumerState<_ProjectCard> {
                 _showRenameDialog(context);
               },
             ),
+            // Share (only for projects, not folders)
+            if (!isFolder)
+              ListTile(
+                leading: const Icon(Icons.share_rounded, color: Color(0xFF6366F1)),
+                title: const Text('Paylaş', style: TextStyle(color: Color(0xFF6366F1))),
+                subtitle: const Text('Başka kullanıcıya gönder'),
+                onTap: () {
+                  Navigator.pop(context);
+                  _shareProject(context);
+                },
+              ),
+            // Klasör paylaşımı
+            if (isFolder)
+              ListTile(
+                leading: const Icon(Icons.folder_shared_rounded, color: Color(0xFF6366F1)),
+                title: const Text('Klasörü Paylaş', style: TextStyle(color: Color(0xFF6366F1))),
+                subtitle: const Text('İçindeki tüm projelerle gönder'),
+                onTap: () {
+                  Navigator.pop(context);
+                  _shareFolder(context);
+                },
+              ),
             // Move to trash
             ListTile(
               leading: const Icon(Icons.delete_outline, color: Colors.orange),
@@ -851,6 +876,157 @@ class _ProjectCardState extends ConsumerState<_ProjectCard> {
         ),
       );
       widget.onRefresh(); // Aynı ekranda kal, sadece listeyi yenile
+    }
+  }
+
+  void _shareProject(BuildContext context) async {
+    final item = widget.item;
+    if (item.type == FolderItemType.folder) return;
+
+    // Annotation'lar projectId ile kaydediliyor, item.id değil
+    final projectId = item.projectId ?? item.id;
+
+    // ProjectItem oluştur
+    final projectItem = ProjectItem(
+      id: projectId,
+      name: item.name,
+      type: item.type == FolderItemType.image ? ProjectType.image : ProjectType.canvas,
+      imagePath: item.imagePath,
+      createdAt: item.createdAt,
+    );
+
+    // Annotation'ları yükle (projectId ile)
+    final storage = AnnotationStorageService();
+    final data = await storage.loadProject(projectId);
+    final annotations = data?.annotations ?? [];
+
+    if (context.mounted) {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => ShareProjectScreen(
+            project: projectItem,
+            annotations: annotations,
+          ),
+        ),
+      );
+    }
+  }
+
+  /// Klasör paylaşımı: kullanıcı seçildikten sonra her projeyi ayrı ayrı gönderir
+  void _shareFolder(BuildContext context) async {
+    final item = widget.item;
+    if (item.type != FolderItemType.folder) return;
+
+    // Önce kullanıcı seçim ekranını aç (boş proje ile - sadece kullanıcı seçimi için)
+    final dummyProject = ProjectItem(
+      id: item.id,
+      name: item.name,
+      type: ProjectType.canvas,
+      createdAt: item.createdAt,
+      description: '${item.childIds.length} öğe içeren klasör',
+    );
+
+    // Kullanıcı seçim ekranına git
+    final selectedUser = await Navigator.push<ShareableUser>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ShareProjectScreen(
+          project: dummyProject,
+          annotations: const [],
+          isFolder: true,
+          folderProjectCount: item.childIds.length,
+          selectionOnly: true, // Sadece kullanıcı seç, gönderme
+        ),
+      ),
+    );
+
+    if (selectedUser == null || !context.mounted) return;
+
+    // Loading dialog
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const Center(
+        child: Card(
+          child: Padding(
+            padding: EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                CircularProgressIndicator(),
+                SizedBox(height: 16),
+                Text('Klasör gönderiliyor...'),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    try {
+      final storage = AnnotationStorageService();
+      final allItems = widget.allItems;
+      int sent = 0;
+      int failed = 0;
+
+      // Her projeyi ayrı ayrı gönder (recursive)
+      Future<void> sendProjects(String folderId) async {
+        final folder = allItems[folderId];
+        if (folder == null) return;
+        for (final childId in folder.childIds) {
+          final child = allItems[childId];
+          if (child == null) continue;
+          if (child.type == FolderItemType.folder) {
+            await sendProjects(childId); // Alt klasörlere de gir
+          } else {
+            final projectId = child.projectId ?? child.id;
+            final data = await storage.loadProject(projectId);
+            if (data != null) {
+              final result = await ProjectShareService.shareProject(
+                project: ProjectItem(
+                  id: projectId,
+                  name: '${item.name} / ${child.name}', // Klasör adı prefix
+                  type: data.project.type,
+                  imagePath: data.project.imagePath,
+                  createdAt: data.project.createdAt,
+                ),
+                annotations: data.annotations,
+                targetUserId: selectedUser.uid,
+                message: 'Klasör: ${item.name}',
+              );
+              if (result.success) {
+                sent++;
+              } else {
+                failed++;
+              }
+            }
+          }
+        }
+      }
+
+      await sendProjects(item.id);
+
+      if (context.mounted) {
+        Navigator.pop(context); // Loading kapat
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              failed == 0
+                  ? '$sent proje başarıyla gönderildi!'
+                  : '$sent proje gönderildi, $failed proje gönderilemedi',
+            ),
+            backgroundColor: failed == 0 ? Colors.green : Colors.orange,
+          ),
+        );
+      }
+    } catch (e) {
+      if (context.mounted) {
+        Navigator.pop(context); // Loading kapat
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Hata: $e')),
+        );
+      }
     }
   }
 
