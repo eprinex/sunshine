@@ -112,25 +112,65 @@ class DesignEngineController extends Notifier<DesignEngineState> {
 
   // ─── DRAWING MANAGEMENT ────────────────────────────────────────────────────
 
-  /// Çizimi yükler ve gerçek zamanlı değişiklikleri dinler
-  Future<void> loadDrawing(String drawingId) async {
+  /// Çizimi yükler — yoksa otomatik oluşturur (create-or-load)
+  Future<void> loadDrawing(String projectId) async {
     try {
       state = state.copyWith(isLoading: true, error: null);
 
-      // Firestore'dan çizim verilerini yükle
-      final drawingDoc = await _dataService.firestore
+      final user = _auth.currentUser;
+      final firestore = _dataService.firestore;
+
+      // 1. Bu projeye ait mevcut çizimi ara
+      final existingQuery = await firestore
           .collection('drawings')
-          .doc(drawingId)
+          .where('projectId', isEqualTo: projectId)
+          .limit(1)
           .get();
 
-      if (!drawingDoc.exists) {
-        throw Exception('Çizim bulunamadı');
+      late String drawingId;
+      late DrawingModel drawing;
+
+      if (existingQuery.docs.isNotEmpty) {
+        // Mevcut çizimi kullan
+        final doc = existingQuery.docs.first;
+        drawingId = doc.id;
+        drawing = DrawingModel.fromFirestore(doc);
+      } else {
+        // Çizim yok — otomatik oluştur
+        final now = DateTime.now();
+        final newId = _uuid.v4();
+        final defaultLayer = Layer(
+          id: _uuid.v4(),
+          name: 'Katman 1',
+          visible: true,
+          locked: false,
+        );
+
+        final newDrawing = DrawingModel(
+          id: newId,
+          projectId: projectId,
+          name: 'Proje Çizimi',
+          createdBy: user?.uid ?? 'unknown',
+          type: DrawingType.twoDimensional,
+          elements: const {},
+          layers: [defaultLayer],
+          createdAt: now,
+          lastModified: now,
+          lastModifiedBy: user?.uid ?? 'unknown',
+          version: 1,
+        );
+
+        await firestore
+            .collection('drawings')
+            .doc(newId)
+            .set(newDrawing.toFirestore());
+
+        drawingId = newId;
+        drawing = newDrawing;
       }
 
-      final drawing = DrawingModel.fromFirestore(drawingDoc);
-      
-      // Çizim elementlerini yükle
-      final elementsQuery = await _dataService.firestore
+      // 2. Elementleri yükle
+      final elementsQuery = await firestore
           .collection('drawings')
           .doc(drawingId)
           .collection('elements')
@@ -145,7 +185,7 @@ class DesignEngineController extends Notifier<DesignEngineState> {
         elements[element.id] = element;
       }
 
-      // Gerçek zamanlı değişiklikleri dinle
+      // 3. Gerçek zamanlı değişiklikleri dinle
       await _startListeningToChanges(drawingId);
 
       state = state.copyWith(
