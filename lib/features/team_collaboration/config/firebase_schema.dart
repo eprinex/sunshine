@@ -48,13 +48,13 @@ class RealtimeDbStructures {
     static Map<String, dynamic> userPresence({
       required String displayName,
       String? photoUrl,
-      required String status, // online, offline, away
-      required int lastSeen,
+      required String status,
+      dynamic lastSeen, // int (client ms) veya ServerValue.timestamp (Map)
     }) => {
       'displayName': displayName,
       'photoUrl': photoUrl,
       'status': status,
-      'lastSeen': lastSeen,
+      'lastSeen': lastSeen ?? ServerValue.timestamp,
     };
     
     /// Project active user structure
@@ -62,7 +62,7 @@ class RealtimeDbStructures {
       required String displayName,
       String? photoUrl,
       required String status,
-      required int lastSeen,
+      dynamic lastSeen, // int (client ms) veya ServerValue.timestamp (Map)
       String? currentFile,
       String? currentLayer,
       Map<String, dynamic>? cursorPosition,
@@ -71,7 +71,7 @@ class RealtimeDbStructures {
       'displayName': displayName,
       'photoUrl': photoUrl,
       'status': status,
-      'lastSeen': lastSeen,
+      'lastSeen': lastSeen ?? ServerValue.timestamp,
       'currentFile': currentFile,
       'currentLayer': currentLayer,
       'cursorPosition': cursorPosition,

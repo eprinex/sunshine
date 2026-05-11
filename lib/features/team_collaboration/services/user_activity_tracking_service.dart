@@ -163,7 +163,7 @@ class UserActivityTrackingService {
         displayName: user.displayName ?? 'Bilinmeyen Kullanıcı',
         photoUrl: user.photoURL,
         status: UserPresenceStatus.online.name,
-        lastSeen: ServerValue.timestamp as int,
+        lastSeen: ServerValue.timestamp,
         currentFile: _currentFile,
         currentLayer: _currentLayer,
         cursorPosition: _lastCursorPosition,
