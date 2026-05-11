@@ -10,6 +10,7 @@ import 'package:sunshine_life_hub/features/team_collaboration/widgets/team_card.
 import 'package:sunshine_life_hub/features/team_collaboration/widgets/active_users_widget.dart';
 import 'package:sunshine_life_hub/features/team_collaboration/widgets/webrtc/video_call_screen.dart';
 import 'package:sunshine_life_hub/features/team_collaboration/widgets/team_collaboration_demo_screen.dart';
+import 'package:sunshine_life_hub/features/team_collaboration/screens/template_store_screen.dart';
 
 class TeamDashboardScreen extends ConsumerStatefulWidget {
   const TeamDashboardScreen({super.key});
@@ -742,8 +743,12 @@ class _TeamDashboardScreenState extends ConsumerState<TeamDashboardScreen>
   }
 
   void _openTemplateStore() {
-    // Şablon mağazası ve tüm ana sistemler Demo ekranına bağlandı
-    _navigateToDesignCenter();
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => const TemplateStoreScreen(),
+      ),
+    );
   }
 
   void _showCreateTeamDialog(BuildContext context) {
