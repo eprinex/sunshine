@@ -40,11 +40,11 @@ class ActiveUser {
       displayName: data['displayName'] ?? 'Bilinmeyen Kullanıcı',
       photoUrl: data['photoUrl'],
       status: UserPresenceStatus.values.firstWhere(
-        (s) => s.name == data['status'],
+        (s) => s.name == data['status']?.toString(),
         orElse: () => UserPresenceStatus.offline,
       ),
       lastSeen: data['lastSeen'] != null 
-          ? DateTime.fromMillisecondsSinceEpoch(data['lastSeen'])
+          ? DateTime.fromMillisecondsSinceEpoch((data['lastSeen'] as num).toInt())
           : DateTime.now(),
       currentFile: data['currentFile'],
       currentLayer: data['currentLayer'],

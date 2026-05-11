@@ -2,15 +2,15 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:uuid/uuid.dart';
 import 'package:sunshine_life_hub/features/team_collaboration/models/drawing_model.dart';
 import 'package:sunshine_life_hub/features/team_collaboration/models/drawing_element.dart';
-import 'package:sunshine_life_hub/features/team_collaboration/models/team_model.dart';
+
 import 'package:sunshine_life_hub/features/team_collaboration/services/firebase_realtime_service.dart';
 import 'package:sunshine_life_hub/features/team_collaboration/services/firebase_data_service.dart';
-import 'package:sunshine_life_hub/features/team_collaboration/config/firebase_schema.dart';
 import 'package:sunshine_life_hub/features/team_collaboration/providers/firebase_data_provider.dart';
-import 'package:sunshine_life_hub/features/team_collaboration/controllers/undo_history_controller.dart';
+
 
 /// Design Engine State
 class DesignEngineState {
@@ -24,8 +24,12 @@ class DesignEngineState {
   final bool isCanvasFrozen;
   final String? frozenBy;
   final bool isLoading;
+  final bool isSaving;
+  final bool hasUnsavedChanges;
   final String? error;
+  final String? successMessage;
   final DateTime? lastUpdated;
+  final DateTime? lastSavedAt;
 
   const DesignEngineState({
     this.currentDrawing,
@@ -38,8 +42,12 @@ class DesignEngineState {
     this.isCanvasFrozen = false,
     this.frozenBy,
     this.isLoading = false,
+    this.isSaving = false,
+    this.hasUnsavedChanges = false,
     this.error,
+    this.successMessage,
     this.lastUpdated,
+    this.lastSavedAt,
   });
 
   DesignEngineState copyWith({
@@ -53,8 +61,12 @@ class DesignEngineState {
     bool? isCanvasFrozen,
     String? frozenBy,
     bool? isLoading,
+    bool? isSaving,
+    bool? hasUnsavedChanges,
     String? error,
+    String? successMessage,
     DateTime? lastUpdated,
+    DateTime? lastSavedAt,
   }) {
     return DesignEngineState(
       currentDrawing: currentDrawing ?? this.currentDrawing,
@@ -67,8 +79,12 @@ class DesignEngineState {
       isCanvasFrozen: isCanvasFrozen ?? this.isCanvasFrozen,
       frozenBy: frozenBy ?? this.frozenBy,
       isLoading: isLoading ?? this.isLoading,
+      isSaving: isSaving ?? this.isSaving,
+      hasUnsavedChanges: hasUnsavedChanges ?? this.hasUnsavedChanges,
       error: error ?? this.error,
+      successMessage: successMessage,
       lastUpdated: lastUpdated ?? this.lastUpdated,
+      lastSavedAt: lastSavedAt ?? this.lastSavedAt,
     );
   }
 
@@ -94,18 +110,15 @@ class DesignEngineController extends Notifier<DesignEngineState> {
   final Uuid _uuid = const Uuid();
 
   // Stream subscriptions
-  StreamSubscription<DrawingChange>? _changesSubscription;
-  Timer? _autoSaveTimer;
+  StreamSubscription? _elementsSubscription;
 
   @override
   DesignEngineState build() {
     _realtimeService = ref.watch(firebaseRealtimeServiceProvider);
     _dataService = ref.watch(firebaseDataServiceProvider);
     _auth = FirebaseAuth.instance;
-    _setupAutoSave();
     ref.onDispose(() {
-      _changesSubscription?.cancel();
-      _autoSaveTimer?.cancel();
+      _elementsSubscription?.cancel();
     });
     return const DesignEngineState();
   }
@@ -135,6 +148,7 @@ class DesignEngineController extends Notifier<DesignEngineState> {
         final doc = existingQuery.docs.first;
         drawingId = doc.id;
         drawing = DrawingModel.fromFirestore(doc);
+        print('📐 Mevcut çizim yüklendi: $drawingId');
       } else {
         // Çizim yok — otomatik oluştur
         final now = DateTime.now();
@@ -167,6 +181,7 @@ class DesignEngineController extends Notifier<DesignEngineState> {
 
         drawingId = newId;
         drawing = newDrawing;
+        print('📐 Yeni çizim oluşturuldu: $drawingId');
       }
 
       // 2. Elementleri yükle
@@ -178,15 +193,21 @@ class DesignEngineController extends Notifier<DesignEngineState> {
 
       final elements = <String, DrawingElement>{};
       for (final doc in elementsQuery.docs) {
-        final element = DrawingElement.fromMap({
-          'id': doc.id,
-          ...doc.data(),
-        });
-        elements[element.id] = element;
+        try {
+          final element = DrawingElement.fromMap({
+            'id': doc.id,
+            ...doc.data(),
+          });
+          elements[element.id] = element;
+        } catch (e) {
+          print('⚠️ Element parse hatası (${doc.id}): $e');
+        }
       }
 
-      // 3. Gerçek zamanlı değişiklikleri dinle
-      await _startListeningToChanges(drawingId);
+      print('📐 ${elements.length} element yüklendi');
+
+      // 3. Firestore snapshot listener kur (diğer kullanıcılardan gelen değişiklikler için)
+      _startListeningToFirestoreElements(drawingId);
 
       state = state.copyWith(
         currentDrawing: drawing,
@@ -196,10 +217,12 @@ class DesignEngineController extends Notifier<DesignEngineState> {
         selectedLayerId: drawing.layers.isNotEmpty ? drawing.layers.first.id : null,
         cameraSettings: drawing.cameraSettings ?? const CameraSettings(),
         isLoading: false,
+        hasUnsavedChanges: false,
         lastUpdated: DateTime.now(),
       );
 
     } catch (e) {
+      print('❌ Çizim yükleme hatası: $e');
       state = state.copyWith(
         isLoading: false,
         error: 'Çizim yükleme hatası: ${e.toString()}',
@@ -208,86 +231,50 @@ class DesignEngineController extends Notifier<DesignEngineState> {
     }
   }
 
-  /// Gerçek zamanlı değişiklikleri dinlemeye başlar
-  Future<void> _startListeningToChanges(String drawingId) async {
-    _changesSubscription?.cancel();
-    
-    _changesSubscription = _realtimeService
-        .watchDrawingChanges(drawingId)
+  /// Firestore'daki elements koleksiyonunu dinler (diğer kullanıcıların değişiklikleri için)
+  void _startListeningToFirestoreElements(String drawingId) {
+    _elementsSubscription?.cancel();
+
+    _elementsSubscription = _dataService.firestore
+        .collection('drawings')
+        .doc(drawingId)
+        .collection('elements')
+        .snapshots()
         .listen(
-          (change) => _handleIncomingChanges(change),
+          (snapshot) {
+            final currentUser = _auth.currentUser;
+            if (currentUser == null) return;
+
+            final newElements = <String, DrawingElement>{};
+            for (final doc in snapshot.docs) {
+              try {
+                final element = DrawingElement.fromMap({
+                  'id': doc.id,
+                  ...doc.data(),
+                });
+                newElements[element.id] = element;
+              } catch (e) {
+                print('⚠️ Element parse hatası: $e');
+              }
+            }
+
+            // Sadece diğer kullanıcılardan gelen değişiklikleri uygula
+            // (Kendi eklediğimiz elementler zaten local state'te var)
+            final hasExternalChanges = newElements.length != state.elements.length ||
+                newElements.keys.any((key) => !state.elements.containsKey(key));
+
+            if (hasExternalChanges) {
+              state = state.copyWith(
+                elements: newElements,
+                lastUpdated: DateTime.now(),
+              );
+              print('🔄 ${newElements.length} element senkronize edildi');
+            }
+          },
           onError: (error) {
-            state = state.copyWith(
-              error: 'Gerçek zamanlı değişiklik hatası: ${error.toString()}',
-              lastUpdated: DateTime.now(),
-            );
+            print('❌ Firestore elements dinleme hatası: $error');
           },
         );
-  }
-
-  /// Gelen değişiklikleri işler
-  void _handleIncomingChanges(DrawingChange change) {
-    final currentUser = _auth.currentUser;
-    if (currentUser == null) return;
-
-    final updatedElements = Map<String, DrawingElement>.from(state.elements);
-    bool hasChanges = false;
-
-    // Kendi değişikliklerini atla
-    if (change.userId == currentUser.uid) return;
-
-
-    switch (change.type) {
-      case ChangeType.add:
-        final element = DrawingElement.fromMap(change.data);
-        updatedElements[element.id] = element;
-        hasChanges = true;
-        break;
-
-      case ChangeType.update:
-        final elementId = change.data['id'] as String?;
-        if (elementId != null && updatedElements.containsKey(elementId)) {
-          final existingElement = updatedElements[elementId]!;
-          final updatedElement = DrawingElement.fromMap({
-            ...existingElement.toMap(),
-            ...change.data,
-          });
-          updatedElements[elementId] = updatedElement;
-          hasChanges = true;
-        }
-        break;
-
-      case ChangeType.delete:
-        final elementId = change.data['id'] as String?;
-        if (elementId != null && updatedElements.containsKey(elementId)) {
-          updatedElements.remove(elementId);
-          hasChanges = true;
-        }
-        break;
-
-      case ChangeType.freeze:
-        state = state.copyWith(
-          isCanvasFrozen: true,
-          frozenBy: change.userId,
-          lastUpdated: DateTime.now(),
-        );
-        break;
-
-      case ChangeType.unfreeze:
-        state = state.copyWith(
-          isCanvasFrozen: false,
-          frozenBy: null,
-          lastUpdated: DateTime.now(),
-        );
-        break;
-    }
-
-    if (hasChanges) {
-      state = state.copyWith(
-        elements: updatedElements,
-        lastUpdated: DateTime.now(),
-      );
-    }
   }
 
   // ─── CANVAS CONTROL ────────────────────────────────────────────────────────
@@ -298,28 +285,14 @@ class DesignEngineController extends Notifier<DesignEngineState> {
       final user = _auth.currentUser;
       if (user == null || state.currentDrawing == null) return;
 
-      // Team_Captain kontrolü yapılacak (team service'den)
-      
-      final change = DrawingChange(
-        id: _uuid.v4(),
-        drawingId: state.currentDrawing!.id,
-        userId: user.uid,
-        type: ChangeType.freeze,
-        data: {'timestamp': DateTime.now().millisecondsSinceEpoch},
-        timestamp: DateTime.now(),
-      );
-
-      await _realtimeService.broadcastDrawingChange(change);
-      ref.read(undoHistoryControllerProvider.notifier).saveChange(change);
-
-      // Firestore'da da güncelle
+      // Firestore'da güncelle
       await _dataService.firestore
           .collection('drawings')
           .doc(state.currentDrawing!.id)
           .update({
         'isFrozen': true,
         'frozenBy': user.uid,
-        'frozenAt': DateTime.now(),
+        'frozenAt': FieldValue.serverTimestamp(),
       });
 
       state = state.copyWith(
@@ -342,19 +315,6 @@ class DesignEngineController extends Notifier<DesignEngineState> {
       final user = _auth.currentUser;
       if (user == null || state.currentDrawing == null) return;
 
-      final change = DrawingChange(
-        id: _uuid.v4(),
-        drawingId: state.currentDrawing!.id,
-        userId: user.uid,
-        type: ChangeType.unfreeze,
-        data: {'timestamp': DateTime.now().millisecondsSinceEpoch},
-        timestamp: DateTime.now(),
-      );
-
-      await _realtimeService.broadcastDrawingChange(change);
-      ref.read(undoHistoryControllerProvider.notifier).saveChange(change);
-
-      // Firestore'da da güncelle
       await _dataService.firestore
           .collection('drawings')
           .doc(state.currentDrawing!.id)
@@ -422,8 +382,10 @@ class DesignEngineController extends Notifier<DesignEngineState> {
     state = state.copyWith(
       currentDrawing: state.currentDrawing!.copyWith(layers: updatedLayers),
       selectedLayerId: newLayer.id,
+      hasUnsavedChanges: true,
       lastUpdated: DateTime.now(),
     );
+    _saveLayersToFirestore(updatedLayers);
   }
 
   /// Katman görünürlüğünü değiştirir
@@ -438,11 +400,27 @@ class DesignEngineController extends Notifier<DesignEngineState> {
       currentDrawing: state.currentDrawing!.copyWith(layers: updatedLayers),
       lastUpdated: DateTime.now(),
     );
+    _saveLayersToFirestore(updatedLayers);
+  }
+
+  Future<void> _saveLayersToFirestore(List<Layer> layers) async {
+    try {
+      if (state.currentDrawing == null) return;
+      await _dataService.firestore
+          .collection('drawings')
+          .doc(state.currentDrawing!.id)
+          .update({
+        'layers': layers.map((l) => l.toMap()).toList(),
+        'lastModified': FieldValue.serverTimestamp(),
+      });
+    } catch (e) {
+      print('⚠️ Katman kaydetme hatası: $e');
+    }
   }
 
   // ─── ELEMENT OPERATIONS ────────────────────────────────────────────────────
 
-  /// Yeni element ekler
+  /// Yeni element ekler (lokal + Firestore'a hemen kaydet)
   Future<void> addElement(DrawingElement element) async {
     if (!state.canEdit) return;
 
@@ -456,26 +434,22 @@ class DesignEngineController extends Notifier<DesignEngineState> {
 
       state = state.copyWith(
         elements: updatedElements,
+        hasUnsavedChanges: true,
         lastUpdated: DateTime.now(),
       );
 
-      // Gerçek zamanlı değişikliği yayınla
-      final change = DrawingChange(
-        id: _uuid.v4(),
-        drawingId: state.currentDrawing!.id,
-        userId: user.uid,
-        type: ChangeType.add,
-        data: element.toMap(),
-        timestamp: DateTime.now(),
-      );
+      // HEMEN Firestore'a kaydet (fire-and-forget değil, await ile)
+      await _dataService.firestore
+          .collection('drawings')
+          .doc(state.currentDrawing!.id)
+          .collection('elements')
+          .doc(element.id)
+          .set(element.toMap());
 
-      await _realtimeService.broadcastDrawingChange(change);
-      ref.read(undoHistoryControllerProvider.notifier).saveChange(change);
-
-      // Firestore'a kaydet (async)
-      _saveElementToFirestore(element);
+      print('✅ Element kaydedildi: ${element.id}');
 
     } catch (e) {
+      print('❌ Element ekleme hatası: $e');
       state = state.copyWith(
         error: 'Element ekleme hatası: ${e.toString()}',
         lastUpdated: DateTime.now(),
@@ -503,24 +477,17 @@ class DesignEngineController extends Notifier<DesignEngineState> {
 
       state = state.copyWith(
         elements: updatedElements,
+        hasUnsavedChanges: true,
         lastUpdated: DateTime.now(),
       );
 
-      // Gerçek zamanlı değişikliği yayınla
-      final change = DrawingChange(
-        id: _uuid.v4(),
-        drawingId: state.currentDrawing!.id,
-        userId: user.uid,
-        type: ChangeType.update,
-        data: {'id': elementId, ...updates},
-        timestamp: DateTime.now(),
-      );
-
-      await _realtimeService.broadcastDrawingChange(change);
-      ref.read(undoHistoryControllerProvider.notifier).saveChange(change);
-
-      // Firestore'a kaydet (async)
-      _saveElementToFirestore(updatedElement);
+      // Firestore'a kaydet
+      await _dataService.firestore
+          .collection('drawings')
+          .doc(state.currentDrawing!.id)
+          .collection('elements')
+          .doc(elementId)
+          .set(updatedElement.toMap());
 
     } catch (e) {
       state = state.copyWith(
@@ -550,28 +517,107 @@ class DesignEngineController extends Notifier<DesignEngineState> {
       state = state.copyWith(
         elements: updatedElements,
         selectedElements: updatedSelection,
+        hasUnsavedChanges: true,
         lastUpdated: DateTime.now(),
       );
 
-      // Gerçek zamanlı değişikliği yayınla
-      final change = DrawingChange(
-        id: _uuid.v4(),
-        drawingId: state.currentDrawing!.id,
-        userId: user.uid,
-        type: ChangeType.delete,
-        data: {'id': elementId},
-        timestamp: DateTime.now(),
-      );
+      // Firestore'dan sil
+      await _dataService.firestore
+          .collection('drawings')
+          .doc(state.currentDrawing!.id)
+          .collection('elements')
+          .doc(elementId)
+          .delete();
 
-      await _realtimeService.broadcastDrawingChange(change);
-      ref.read(undoHistoryControllerProvider.notifier).saveChange(change);
-
-      // Firestore'dan sil (async)
-      _deleteElementFromFirestore(elementId);
+      print('🗑️ Element silindi: $elementId');
 
     } catch (e) {
       state = state.copyWith(
         error: 'Element silme hatası: ${e.toString()}',
+        lastUpdated: DateTime.now(),
+      );
+    }
+  }
+
+  // ─── KAYDET & YAYIMLA ──────────────────────────────────────────────────────
+
+  /// Tüm değişiklikleri Firestore'a kaydeder ve diğer kullanıcılara yayımlar
+  Future<void> saveAndPublish() async {
+    if (state.currentDrawing == null) return;
+
+    state = state.copyWith(isSaving: true, error: null);
+
+    try {
+      final user = _auth.currentUser;
+      if (user == null) throw Exception('Kullanıcı girişi yapılmamış');
+
+      final drawingId = state.currentDrawing!.id;
+      final firestore = _dataService.firestore;
+      final batch = firestore.batch();
+
+      // 1. Tüm elementleri batch olarak kaydet
+      for (final element in state.elements.values) {
+        final docRef = firestore
+            .collection('drawings')
+            .doc(drawingId)
+            .collection('elements')
+            .doc(element.id);
+        batch.set(docRef, element.toMap());
+      }
+
+      // 2. Drawing metadata güncelle
+      final drawingRef = firestore.collection('drawings').doc(drawingId);
+      batch.update(drawingRef, {
+        'lastModified': FieldValue.serverTimestamp(),
+        'lastModifiedBy': user.uid,
+        'layers': state.currentDrawing!.layers.map((l) => l.toMap()).toList(),
+        'cameraSettings': state.cameraSettings.toMap(),
+        'version': FieldValue.increment(1),
+      });
+
+      // 3. Batch commit (timeout ile)
+      await batch.commit().timeout(
+        const Duration(seconds: 5),
+        onTimeout: () => throw TimeoutException('Firestore kaydetme zaman aşımı'),
+      );
+
+      // 4. Realtime Database'e broadcast gönder (opsiyonel, hata tolere edilir)
+      try {
+        final change = DrawingChange(
+          id: _uuid.v4(),
+          drawingId: drawingId,
+          userId: user.uid,
+          type: ChangeType.update,
+          data: {
+            'action': 'publish',
+            'elementCount': state.elements.length,
+            'timestamp': DateTime.now().millisecondsSinceEpoch,
+          },
+          timestamp: DateTime.now(),
+        );
+        // Timeout ekleyerek sonsuz beklemenin önüne geçiyoruz
+        await _realtimeService.broadcastDrawingChange(change).timeout(
+          const Duration(seconds: 2),
+        );
+      } catch (e) {
+        print('⚠️ Realtime broadcast başarısız (önemsiz): $e');
+      }
+
+      state = state.copyWith(
+        isSaving: false,
+        hasUnsavedChanges: false,
+        successMessage: '✅ Çizim kaydedildi ve yayımlandı!',
+        lastSavedAt: DateTime.now(),
+        lastUpdated: DateTime.now(),
+      );
+
+      print('✅ Çizim kaydedildi ve yayımlandı! (${state.elements.length} element)');
+
+    } catch (e) {
+      print('❌ Kaydet ve yayımla hatası: $e');
+      state = state.copyWith(
+        isSaving: false,
+        error: 'Kaydetme hatası: ${e.toString()}',
         lastUpdated: DateTime.now(),
       );
     }
@@ -653,74 +699,16 @@ class DesignEngineController extends Notifier<DesignEngineState> {
     updateCameraSettings(newSettings);
   }
 
-  // ─── PERSISTENCE ───────────────────────────────────────────────────────────
-
-  /// Otomatik kaydetmeyi kurar
-  void _setupAutoSave() {
-    _autoSaveTimer = Timer.periodic(
-      const Duration(seconds: 30),
-      (_) => _autoSave(),
-    );
-  }
-
-  /// Otomatik kaydetme
-  Future<void> _autoSave() async {
-    if (state.currentDrawing == null) return;
-
-    try {
-      // Kamera ayarlarını kaydet
-      await _dataService.firestore
-          .collection('drawings')
-          .doc(state.currentDrawing!.id)
-          .update({
-        'cameraSettings': state.cameraSettings.toMap(),
-        'lastModified': DateTime.now(),
-      });
-
-    } catch (e) {
-      print('Otomatik kaydetme hatası: $e');
-    }
-  }
-
-  /// Element'i Firestore'a kaydeder
-  Future<void> _saveElementToFirestore(DrawingElement element) async {
-    try {
-      if (state.currentDrawing == null) return;
-
-      await _dataService.firestore
-          .collection('drawings')
-          .doc(state.currentDrawing!.id)
-          .collection('elements')
-          .doc(element.id)
-          .set(element.toMap());
-
-    } catch (e) {
-      print('Element Firestore kaydetme hatası: $e');
-    }
-  }
-
-  /// Element'i Firestore'dan siler
-  Future<void> _deleteElementFromFirestore(String elementId) async {
-    try {
-      if (state.currentDrawing == null) return;
-
-      await _dataService.firestore
-          .collection('drawings')
-          .doc(state.currentDrawing!.id)
-          .collection('elements')
-          .doc(elementId)
-          .delete();
-
-    } catch (e) {
-      print('Element Firestore silme hatası: $e');
-    }
-  }
-
   // ─── UTILITY METHODS ────────────────────────────────────────────────────────
 
   /// Hata durumunu temizler
   void clearError() {
     state = state.copyWith(error: null);
+  }
+
+  /// Başarı mesajını temizler
+  void clearSuccessMessage() {
+    state = state.copyWith(successMessage: null);
   }
 
   /// Debug bilgilerini getirir
@@ -734,8 +722,11 @@ class DesignEngineController extends Notifier<DesignEngineState> {
       'frozenBy': state.frozenBy,
       'cameraZoom': state.cameraSettings.zoom,
       'isLoading': state.isLoading,
+      'isSaving': state.isSaving,
+      'hasUnsavedChanges': state.hasUnsavedChanges,
       'error': state.error,
       'lastUpdated': state.lastUpdated?.toIso8601String(),
+      'lastSavedAt': state.lastSavedAt?.toIso8601String(),
     };
   }
 }

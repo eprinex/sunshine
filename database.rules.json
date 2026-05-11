@@ -1,7 +1,11 @@
 {
   "rules": {
+    ".read": false,
+    ".write": false,
     "drawings": {
       "$drawingId": {
+        ".read": "auth != null",
+        ".write": "auth != null",
         "activeUsers": {
           "$userId": {
             ".read": "auth != null",
@@ -9,6 +13,8 @@
           }
         },
         "liveChanges": {
+          ".read": "auth != null",
+          ".write": "auth != null",
           "$changeId": {
             ".read": "auth != null",
             ".write": "auth != null"
@@ -18,6 +24,8 @@
     },
     "projects": {
       "$projectId": {
+        ".read": "auth != null",
+        ".write": "auth != null",
         "activeUsers": {
           "$userId": {
             ".read": "auth != null",
@@ -74,6 +82,7 @@
     },
     "teams": {
       "$teamId": {
+        ".read": "auth != null",
         "activeMembers": {
           "$userId": {
             ".read": "auth != null",

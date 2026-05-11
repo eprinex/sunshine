@@ -175,6 +175,12 @@ class _DrawingCanvasState extends ConsumerState<DrawingCanvas> {
       case DrawingTool.select:
         _handleSelectTap(localPosition);
         break;
+      case DrawingTool.eraser:
+        _handleEraserTap(localPosition);
+        break;
+      case DrawingTool.text:
+        _handleTextTap(localPosition);
+        break;
       case DrawingTool.pen:
       case DrawingTool.line:
       case DrawingTool.rectangle:
@@ -270,6 +276,77 @@ class _DrawingCanvasState extends ConsumerState<DrawingCanvas> {
     }
   }
 
+  void _handleEraserTap(Offset position) {
+    final designController = ref.read(designEngineControllerProvider.notifier);
+    final designState = ref.read(designEngineControllerProvider);
+    
+    DrawingElement? hitElement;
+    double minDistance = double.infinity;
+    
+    for (final element in designState.visibleElements) {
+      final distance = _getDistanceToElement(element, position);
+      if (distance < 20 && distance < minDistance) {
+        minDistance = distance;
+        hitElement = element;
+      }
+    }
+    
+    if (hitElement != null) {
+      designController.deleteElement(hitElement.id);
+    }
+  }
+
+  void _handleTextTap(Offset position) async {
+    final designController = ref.read(designEngineControllerProvider.notifier);
+    final designState = ref.read(designEngineControllerProvider);
+    
+    if (designState.selectedLayerId == null) return;
+    
+    String text = '';
+    await showDialog(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          title: const Text('Metin Ekle'),
+          content: TextField(
+            autofocus: true,
+            onChanged: (value) => text = value,
+            decoration: const InputDecoration(hintText: 'Metin girin'),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('İptal'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Ekle'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (text.trim().isNotEmpty) {
+      final element = DrawingElement(
+        id: _uuid.v4(),
+        type: DrawingElementType.text,
+        layerId: designState.selectedLayerId!,
+        properties: {
+          'text': text,
+          'x': position.dx,
+          'y': position.dy,
+          'fontSize': 24.0,
+        },
+        transform: const Transform2D(),
+        style: designState.currentStyle,
+        createdAt: DateTime.now(),
+        createdBy: 'current_user',
+      );
+      designController.addElement(element);
+    }
+  }
+
   void _startDrawing(Offset position, DrawingTool tool) {
     final designState = ref.read(designEngineControllerProvider);
     
@@ -351,15 +428,15 @@ class _DrawingCanvasState extends ConsumerState<DrawingCanvas> {
         break;
         
       case DrawingTool.rectangle:
-        final startX = updatedProperties['x'] as double;
-        final startY = updatedProperties['y'] as double;
+        final startX = (updatedProperties['x'] as num?)?.toDouble() ?? 0.0;
+        final startY = (updatedProperties['y'] as num?)?.toDouble() ?? 0.0;
         updatedProperties['width'] = position.dx - startX;
         updatedProperties['height'] = position.dy - startY;
         break;
         
       case DrawingTool.circle:
-        final centerX = updatedProperties['centerX'] as double;
-        final centerY = updatedProperties['centerY'] as double;
+        final centerX = (updatedProperties['centerX'] as num?)?.toDouble() ?? 0.0;
+        final centerY = (updatedProperties['centerY'] as num?)?.toDouble() ?? 0.0;
         final radius = math.sqrt(
           math.pow(position.dx - centerX, 2) + math.pow(position.dy - centerY, 2)
         );
@@ -403,10 +480,10 @@ class _DrawingCanvasState extends ConsumerState<DrawingCanvas> {
   double _getDistanceToElement(DrawingElement element, Offset position) {
     switch (element.type) {
       case DrawingElementType.line:
-        final startX = element.properties['startX'] as double? ?? 0;
-        final startY = element.properties['startY'] as double? ?? 0;
-        final endX = element.properties['endX'] as double? ?? 0;
-        final endY = element.properties['endY'] as double? ?? 0;
+        final startX = (element.properties['startX'] as num?)?.toDouble() ?? 0.0;
+        final startY = (element.properties['startY'] as num?)?.toDouble() ?? 0.0;
+        final endX = (element.properties['endX'] as num?)?.toDouble() ?? 0.0;
+        final endY = (element.properties['endY'] as num?)?.toDouble() ?? 0.0;
         return _distanceToLineSegment(
           position,
           Offset(startX, startY),
@@ -414,17 +491,17 @@ class _DrawingCanvasState extends ConsumerState<DrawingCanvas> {
         );
         
       case DrawingElementType.rectangle:
-        final x = element.properties['x'] as double? ?? 0;
-        final y = element.properties['y'] as double? ?? 0;
-        final width = element.properties['width'] as double? ?? 0;
-        final height = element.properties['height'] as double? ?? 0;
+        final x = (element.properties['x'] as num?)?.toDouble() ?? 0.0;
+        final y = (element.properties['y'] as num?)?.toDouble() ?? 0.0;
+        final width = (element.properties['width'] as num?)?.toDouble() ?? 0.0;
+        final height = (element.properties['height'] as num?)?.toDouble() ?? 0.0;
         final rect = Rect.fromLTWH(x, y, width, height);
         return _distanceToRect(position, rect);
         
       case DrawingElementType.circle:
-        final centerX = element.properties['centerX'] as double? ?? 0;
-        final centerY = element.properties['centerY'] as double? ?? 0;
-        final radius = element.properties['radius'] as double? ?? 0;
+        final centerX = (element.properties['centerX'] as num?)?.toDouble() ?? 0.0;
+        final centerY = (element.properties['centerY'] as num?)?.toDouble() ?? 0.0;
+        final radius = (element.properties['radius'] as num?)?.toDouble() ?? 0.0;
         final distance = (position - Offset(centerX, centerY)).distance;
         return (distance - radius).abs();
         
@@ -571,16 +648,19 @@ class DrawingCanvasPainter extends CustomPainter {
       case DrawingElementType.path:
         _drawPath(canvas, element, paint);
         break;
+      case DrawingElementType.text:
+        _drawText(canvas, element, paint);
+        break;
       default:
         break;
     }
   }
 
   void _drawLine(Canvas canvas, DrawingElement element, Paint paint) {
-    final startX = element.properties['startX'] as double? ?? 0;
-    final startY = element.properties['startY'] as double? ?? 0;
-    final endX = element.properties['endX'] as double? ?? 0;
-    final endY = element.properties['endY'] as double? ?? 0;
+    final startX = (element.properties['startX'] as num?)?.toDouble() ?? 0.0;
+    final startY = (element.properties['startY'] as num?)?.toDouble() ?? 0.0;
+    final endX = (element.properties['endX'] as num?)?.toDouble() ?? 0.0;
+    final endY = (element.properties['endY'] as num?)?.toDouble() ?? 0.0;
 
     canvas.drawLine(
       Offset(startX, startY),
@@ -590,10 +670,10 @@ class DrawingCanvasPainter extends CustomPainter {
   }
 
   void _drawRectangle(Canvas canvas, DrawingElement element, Paint strokePaint, Paint fillPaint) {
-    final x = element.properties['x'] as double? ?? 0;
-    final y = element.properties['y'] as double? ?? 0;
-    final width = element.properties['width'] as double? ?? 0;
-    final height = element.properties['height'] as double? ?? 0;
+    final x = (element.properties['x'] as num?)?.toDouble() ?? 0.0;
+    final y = (element.properties['y'] as num?)?.toDouble() ?? 0.0;
+    final width = (element.properties['width'] as num?)?.toDouble() ?? 0.0;
+    final height = (element.properties['height'] as num?)?.toDouble() ?? 0.0;
 
     final rect = Rect.fromLTWH(x, y, width, height);
 
@@ -604,9 +684,9 @@ class DrawingCanvasPainter extends CustomPainter {
   }
 
   void _drawCircle(Canvas canvas, DrawingElement element, Paint strokePaint, Paint fillPaint) {
-    final centerX = element.properties['centerX'] as double? ?? 0;
-    final centerY = element.properties['centerY'] as double? ?? 0;
-    final radius = element.properties['radius'] as double? ?? 0;
+    final centerX = (element.properties['centerX'] as num?)?.toDouble() ?? 0.0;
+    final centerY = (element.properties['centerY'] as num?)?.toDouble() ?? 0.0;
+    final radius = (element.properties['radius'] as num?)?.toDouble() ?? 0.0;
 
     final center = Offset(centerX, centerY);
 
@@ -621,15 +701,38 @@ class DrawingCanvasPainter extends CustomPainter {
     if (points.length < 4) return; // En az 2 nokta gerekli
 
     final path = Path();
-    path.moveTo(points[0] as double, points[1] as double);
+    path.moveTo((points[0] as num).toDouble(), (points[1] as num).toDouble());
 
     for (int i = 2; i < points.length; i += 2) {
       if (i + 1 < points.length) {
-        path.lineTo(points[i] as double, points[i + 1] as double);
+        path.lineTo((points[i] as num).toDouble(), (points[i + 1] as num).toDouble());
       }
     }
 
     canvas.drawPath(path, paint);
+  }
+
+  void _drawText(Canvas canvas, DrawingElement element, Paint paint) {
+    final x = (element.properties['x'] as num?)?.toDouble() ?? 0.0;
+    final y = (element.properties['y'] as num?)?.toDouble() ?? 0.0;
+    final text = element.properties['text'] as String? ?? '';
+    final fontSize = (element.properties['fontSize'] as num?)?.toDouble() ?? 24.0;
+
+    final textSpan = TextSpan(
+      text: text,
+      style: TextStyle(
+        color: paint.color,
+        fontSize: fontSize,
+      ),
+    );
+
+    final textPainter = TextPainter(
+      text: textSpan,
+      textDirection: TextDirection.ltr,
+    );
+
+    textPainter.layout();
+    textPainter.paint(canvas, Offset(x, y));
   }
 
   void _drawSelectionHighlight(Canvas canvas, DrawingElement element) {
@@ -672,8 +775,8 @@ class DrawingCanvasPainter extends CustomPainter {
       final displayName = cursorData['displayName'] as String? ?? 'Kullanıcı';
       
       if (position != null) {
-        final x = position['x'] as double? ?? 0;
-        final y = position['y'] as double? ?? 0;
+        final x = (position['x'] as num?)?.toDouble() ?? 0.0;
+        final y = (position['y'] as num?)?.toDouble() ?? 0.0;
         
         // Cursor çiz
         final cursorPaint = Paint()
@@ -704,23 +807,23 @@ class DrawingCanvasPainter extends CustomPainter {
   Rect? _getElementBounds(DrawingElement element) {
     switch (element.type) {
       case DrawingElementType.line:
-        final startX = element.properties['startX'] as double? ?? 0;
-        final startY = element.properties['startY'] as double? ?? 0;
-        final endX = element.properties['endX'] as double? ?? 0;
-        final endY = element.properties['endY'] as double? ?? 0;
+        final startX = (element.properties['startX'] as num?)?.toDouble() ?? 0.0;
+        final startY = (element.properties['startY'] as num?)?.toDouble() ?? 0.0;
+        final endX = (element.properties['endX'] as num?)?.toDouble() ?? 0.0;
+        final endY = (element.properties['endY'] as num?)?.toDouble() ?? 0.0;
         return Rect.fromPoints(Offset(startX, startY), Offset(endX, endY));
         
       case DrawingElementType.rectangle:
-        final x = element.properties['x'] as double? ?? 0;
-        final y = element.properties['y'] as double? ?? 0;
-        final width = element.properties['width'] as double? ?? 0;
-        final height = element.properties['height'] as double? ?? 0;
+        final x = (element.properties['x'] as num?)?.toDouble() ?? 0.0;
+        final y = (element.properties['y'] as num?)?.toDouble() ?? 0.0;
+        final width = (element.properties['width'] as num?)?.toDouble() ?? 0.0;
+        final height = (element.properties['height'] as num?)?.toDouble() ?? 0.0;
         return Rect.fromLTWH(x, y, width, height);
         
       case DrawingElementType.circle:
-        final centerX = element.properties['centerX'] as double? ?? 0;
-        final centerY = element.properties['centerY'] as double? ?? 0;
-        final radius = element.properties['radius'] as double? ?? 0;
+        final centerX = (element.properties['centerX'] as num?)?.toDouble() ?? 0.0;
+        final centerY = (element.properties['centerY'] as num?)?.toDouble() ?? 0.0;
+        final radius = (element.properties['radius'] as num?)?.toDouble() ?? 0.0;
         return Rect.fromCenter(
           center: Offset(centerX, centerY),
           width: radius * 2,

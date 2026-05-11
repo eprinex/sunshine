@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_database/firebase_database.dart';
 import 'package:sunshine_life_hub/features/team_collaboration/models/drawing_model.dart';
 import 'package:sunshine_life_hub/features/team_collaboration/models/active_user.dart';
 import 'package:sunshine_life_hub/features/team_collaboration/services/firebase_realtime_service.dart';
@@ -67,55 +68,64 @@ class RealtimeSyncController extends Notifier<RealtimeSyncState> {
   late final FirebaseAuth _auth;
   
   // Subscriptions
-  StreamSubscription<bool>? _connectionSubscription;
+  StreamSubscription? _connectionSubscription;
   final Map<String, StreamSubscription<List<ActiveUser>>> _activeUserSubscriptions = {};
   final Map<String, StreamSubscription<DrawingChange>> _drawingChangeSubscriptions = {};
   
   // Timers
   Timer? _presenceUpdateTimer;
-  Timer? _syncHealthCheckTimer;
 
   @override
   RealtimeSyncState build() {
     _realtimeService = FirebaseRealtimeService();
     _auth = FirebaseAuth.instance;
-    _initializeConnection();
+    
+    // Initialize connection monitoring directly via Firebase Database
+    _initializeDirectConnection();
     _startPresenceUpdates();
-    _startSyncHealthCheck();
+    
     ref.onDispose(() {
       _connectionSubscription?.cancel();
       _activeUserSubscriptions.values.forEach((sub) => sub.cancel());
       _drawingChangeSubscriptions.values.forEach((sub) => sub.cancel());
       _presenceUpdateTimer?.cancel();
-      _syncHealthCheckTimer?.cancel();
     });
     return const RealtimeSyncState();
   }
 
   // ─── CONNECTION MANAGEMENT ──────────────────────────────────────────────────
 
-  /// Firebase Realtime Database bağlantısını başlatır
-  void _initializeConnection() {
-    _connectionSubscription = _realtimeService.connectionState.listen(
-      (isConnected) {
-        state = state.copyWith(
-          isConnected: isConnected,
-          error: isConnected ? null : 'Bağlantı kesildi',
-        );
+  /// Firebase Realtime Database bağlantısını doğrudan izler
+  void _initializeDirectConnection() {
+    _connectionSubscription?.cancel();
+    
+    // .info/connected referansını doğrudan dinle
+    _connectionSubscription = FirebaseDatabase.instance
+        .ref('.info/connected')
+        .onValue
+        .listen(
+          (event) {
+            final connected = event.snapshot.value as bool? ?? false;
+            print('🔌 Firebase bağlantı durumu: ${connected ? "BAĞLI" : "BAĞLANTI YOK"}');
+            
+            state = state.copyWith(
+              isConnected: connected,
+              error: connected ? null : state.error,
+              lastSyncTime: DateTime.now(),
+            );
 
-        if (isConnected) {
-          _onConnectionRestored();
-        } else {
-          _onConnectionLost();
-        }
-      },
-      onError: (error) {
-        state = state.copyWith(
-          isConnected: false,
-          error: 'Bağlantı hatası: ${error.toString()}',
+            if (connected) {
+              _onConnectionRestored();
+            }
+          },
+          onError: (error) {
+            print('❌ Bağlantı dinleme hatası: $error');
+            state = state.copyWith(
+              isConnected: false,
+              error: 'Bağlantı hatası: ${error.toString()}',
+            );
+          },
         );
-      },
-    );
   }
 
   /// Bağlantı yeniden kurulduğunda çalışır
@@ -127,15 +137,6 @@ class RealtimeSyncController extends Notifier<RealtimeSyncState> {
     
     // Aktif subscriptionları yeniden başlat
     _restartSubscriptions();
-  }
-
-  /// Bağlantı kesildiğinde çalışır
-  void _onConnectionLost() {
-    // Offline durumuna geç
-    state = state.copyWith(
-      activeUsersByProject: {},
-      error: 'İnternet bağlantısı kesildi. Yeniden bağlanılıyor...',
-    );
   }
 
   /// Subscriptionları yeniden başlatır
@@ -228,9 +229,8 @@ class RealtimeSyncController extends Notifier<RealtimeSyncState> {
       state = state.copyWith(lastSyncTime: DateTime.now());
 
     } catch (e) {
-      state = state.copyWith(
-        error: 'Aktivite güncellenirken hata: ${e.toString()}',
-      );
+      // Sessiz hata — presence güncellemesi kritik değil
+      print('⚠️ Aktivite güncellenirken hata: $e');
     }
   }
 
@@ -253,26 +253,21 @@ class RealtimeSyncController extends Notifier<RealtimeSyncState> {
   /// Çizim değişikliği broadcast eder
   Future<void> broadcastDrawingChange(DrawingChange change) async {
     if (!state.isConnected) {
-      state = state.copyWith(error: 'Bağlantı yok, değişiklik gönderilemedi');
+      // Bağlantı yoksa sessizce geç — Firestore zaten kaydetmiş olacak
+      print('⚠️ Bağlantı yok, broadcast atlanıyor');
       return;
     }
 
     try {
       await _realtimeService.broadcastDrawingChange(change);
       
-      // Local state güncelle
-      final updatedChanges = Map<String, DrawingChange>.from(state.recentChanges);
-      updatedChanges[change.id] = change;
-      
       state = state.copyWith(
-        recentChanges: updatedChanges,
         lastSyncTime: DateTime.now(),
       );
 
     } catch (e) {
-      state = state.copyWith(
-        error: 'Değişiklik gönderilirken hata: ${e.toString()}',
-      );
+      // Broadcast hatası tolere edilir — Firestore ana kaynak
+      print('⚠️ Broadcast hatası (tolere edildi): $e');
     }
   }
 
@@ -297,9 +292,7 @@ class RealtimeSyncController extends Notifier<RealtimeSyncState> {
             );
           },
           onError: (error) {
-            state = state.copyWith(
-              error: 'Aktif kullanıcılar dinlenirken hata: ${error.toString()}',
-            );
+            print('⚠️ Aktif kullanıcılar dinlenirken hata: $error');
           },
         );
   }
@@ -327,9 +320,7 @@ class RealtimeSyncController extends Notifier<RealtimeSyncState> {
             );
           },
           onError: (error) {
-            state = state.copyWith(
-              error: 'Çizim değişiklikleri dinlenirken hata: ${error.toString()}',
-            );
+            print('⚠️ Çizim değişiklikleri dinlenirken hata: $error');
           },
         );
   }
@@ -348,36 +339,6 @@ class RealtimeSyncController extends Notifier<RealtimeSyncState> {
   void _updatePresence() {
     if (state.currentProjectId != null && state.isConnected) {
       _realtimeService.updateUserPresence(state.currentProjectId!);
-    }
-  }
-
-  // ─── HEALTH CHECK ───────────────────────────────────────────────────────────
-
-  /// Senkronizasyon sağlık kontrolünü başlatır
-  void _startSyncHealthCheck() {
-    _syncHealthCheckTimer = Timer.periodic(
-      const Duration(minutes: 1),
-      (_) => _performHealthCheck(),
-    );
-  }
-
-  /// Sağlık kontrolü yapar
-  void _performHealthCheck() {
-    final now = DateTime.now();
-    
-    // Son senkronizasyon zamanını kontrol et
-    if (state.lastSyncTime != null) {
-      final timeSinceLastSync = now.difference(state.lastSyncTime!);
-      
-      if (timeSinceLastSync.inMinutes > 5 && state.isConnected) {
-        // 5 dakikadan fazla senkronizasyon yoksa uyarı ver
-        state = state.copyWith(
-          error: 'Senkronizasyon gecikmesi tespit edildi',
-        );
-        
-        // Yeniden bağlanmayı dene
-        _restartSubscriptions();
-      }
     }
   }
 
@@ -401,20 +362,6 @@ class RealtimeSyncController extends Notifier<RealtimeSyncState> {
         error: 'Yeniden bağlanma hatası: ${e.toString()}',
       );
     }
-  }
-
-  /// Senkronizasyon istatistikleri
-  Map<String, dynamic> getSyncStats() {
-    return {
-      'isConnected': state.isConnected,
-      'currentProjectId': state.currentProjectId,
-      'activeUserCount': state.currentProjectId != null 
-          ? getActiveUserCount(state.currentProjectId!) 
-          : 0,
-      'recentChangeCount': state.recentChanges.length,
-      'lastSyncTime': state.lastSyncTime,
-      'hasError': state.error != null,
-    };
   }
 
   /// Belirli bir projede aktif kullanıcı sayısını döndürür
@@ -441,8 +388,4 @@ final currentProjectActiveUsersProvider = Provider<List<ActiveUser>>((ref) {
   final state = ref.watch(realtimeSyncControllerProvider);
   if (state.currentProjectId == null) return [];
   return state.getActiveUsers(state.currentProjectId!);
-});
-
-final syncStatsProvider = Provider<Map<String, dynamic>>((ref) {
-  return ref.read(realtimeSyncControllerProvider.notifier).getSyncStats();
 });

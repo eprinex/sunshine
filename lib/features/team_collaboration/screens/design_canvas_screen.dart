@@ -32,6 +32,28 @@ class _DesignCanvasScreenState extends ConsumerState<DesignCanvasScreen> {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
 
+    // Başarı ve hata mesajlarını dinle
+    ref.listen<DesignEngineState>(designEngineControllerProvider, (prev, next) {
+      if (next.successMessage != null && next.successMessage != prev?.successMessage) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(next.successMessage!),
+            backgroundColor: Colors.green,
+            duration: const Duration(seconds: 2),
+          ),
+        );
+        designController.clearSuccessMessage();
+      }
+      if (next.error != null && next.error != prev?.error) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(next.error!),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    });
+
     return Scaffold(
       backgroundColor:
           isDark ? const Color(0xFF1A1A2E) : const Color(0xFFF0F2F5),
@@ -68,16 +90,29 @@ class _DesignCanvasScreenState extends ConsumerState<DesignCanvasScreen> {
           ],
         ),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.undo_rounded),
-            tooltip: 'Geri Al',
-            onPressed: null, // UndoHistoryController ile entegre edilecek
-          ),
-          IconButton(
-            icon: const Icon(Icons.redo_rounded),
-            tooltip: 'İleri Al',
-            onPressed: null,
-          ),
+          // Kaydet & Yayımla butonu
+          if (designState.hasUnsavedChanges || designState.isSaving)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 2),
+              child: designState.isSaving
+                  ? const SizedBox(
+                      width: 32, height: 32,
+                      child: Padding(
+                        padding: EdgeInsets.all(6),
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                    )
+                  : FilledButton.icon(
+                      onPressed: () => designController.saveAndPublish(),
+                      icon: const Icon(Icons.cloud_upload_rounded, size: 16),
+                      label: const Text('Yayımla', style: TextStyle(fontSize: 11)),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: Colors.green,
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        minimumSize: const Size(0, 30),
+                      ),
+                    ),
+            ),
           IconButton(
             icon: Icon(
               designState.isCanvasFrozen
