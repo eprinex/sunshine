@@ -86,9 +86,7 @@ class _DrawingCanvasState extends ConsumerState<DrawingCanvas> {
           child: GestureDetector(
             key: _canvasKey,
             onTapDown: _handleTapDown,
-            onPanStart: _handlePanStart,
-            onPanUpdate: _handlePanUpdate,
-            onPanEnd: _handlePanEnd,
+            // onScale, pan'i de kapsar — onPan* ile birlikte kullanılamaz
             onScaleStart: _handleScaleStart,
             onScaleUpdate: _handleScaleUpdate,
             onScaleEnd: _handleScaleEnd,
@@ -188,22 +186,26 @@ class _DrawingCanvasState extends ConsumerState<DrawingCanvas> {
     }
   }
 
-  void _handlePanStart(DragStartDetails details) {
+  void _handleScaleStart(ScaleStartDetails details) {
     final designState = ref.read(designEngineControllerProvider);
-    
-    if (designState.selectedTool == DrawingTool.pan) {
-      _panStart = details.localPosition;
-    } else if (designState.canEdit) {
-      _currentDrawStart = _screenToCanvas(details.localPosition);
+    _currentScale = designState.cameraSettings.zoom;
+    // Tek parmak → pan veya çizim başlangıcı
+    if (details.pointerCount == 1) {
+      if (designState.selectedTool == DrawingTool.pan) {
+        _panStart = details.localFocalPoint;
+      } else if (designState.canEdit) {
+        _currentDrawStart = _screenToCanvas(details.localFocalPoint);
+        _startDrawing(_screenToCanvas(details.localFocalPoint), designState.selectedTool);
+      }
     }
   }
 
-  void _handlePanUpdate(DragUpdateDetails details) {
+  void _handleScaleUpdate(ScaleUpdateDetails details) {
     final designController = ref.read(designEngineControllerProvider.notifier);
     final designState = ref.read(designEngineControllerProvider);
-    
-    final localPosition = _screenToCanvas(details.localPosition);
-    
+
+    final localPosition = _screenToCanvas(details.localFocalPoint);
+
     // Cursor pozisyonunu güncelle
     ref.read(userActivityControllerProvider.notifier).updateCursorPosition({
       'x': localPosition.dx,
@@ -211,43 +213,36 @@ class _DrawingCanvasState extends ConsumerState<DrawingCanvas> {
       'timestamp': DateTime.now().millisecondsSinceEpoch,
     });
 
-    if (designState.selectedTool == DrawingTool.pan && _panStart != null) {
-      final delta = details.localPosition - _panStart!;
-      designController.pan(delta);
-      _panStart = details.localPosition;
-    } else if (designState.canEdit && _currentDrawStart != null) {
-      _updateCurrentDrawing(localPosition);
-    }
-  }
-
-  void _handlePanEnd(DragEndDetails details) {
-    final designController = ref.read(designEngineControllerProvider.notifier);
-    
-    if (_currentDrawingElement != null) {
-      designController.addElement(_currentDrawingElement!);
-      _currentDrawingElement = null;
-    }
-    
-    _panStart = null;
-    _currentDrawStart = null;
-    setState(() {});
-  }
-
-  void _handleScaleStart(ScaleStartDetails details) {
-    _currentScale = ref.read(designEngineControllerProvider).cameraSettings.zoom;
-  }
-
-  void _handleScaleUpdate(ScaleUpdateDetails details) {
-    final designController = ref.read(designEngineControllerProvider.notifier);
-    
-    if (details.scale != 1.0) {
-      final newScale = _currentScale * details.scale;
-      designController.zoom(newScale / ref.read(designEngineControllerProvider).cameraSettings.zoom, details.localFocalPoint);
+    if (details.pointerCount >= 2) {
+      // İki parmak → zoom
+      if (details.scale != 1.0) {
+        final newScale = _currentScale * details.scale;
+        designController.zoom(
+          newScale / designState.cameraSettings.zoom,
+          details.localFocalPoint,
+        );
+      }
+    } else {
+      // Tek parmak → pan veya çizim
+      if (designState.selectedTool == DrawingTool.pan && _panStart != null) {
+        final delta = details.localFocalPoint - _panStart!;
+        designController.pan(delta);
+        _panStart = details.localFocalPoint;
+      } else if (designState.canEdit && _currentDrawStart != null) {
+        _updateCurrentDrawing(localPosition);
+      }
     }
   }
 
   void _handleScaleEnd(ScaleEndDetails details) {
-    // Scale işlemi tamamlandı
+    final designController = ref.read(designEngineControllerProvider.notifier);
+    if (_currentDrawingElement != null) {
+      designController.addElement(_currentDrawingElement!);
+      _currentDrawingElement = null;
+    }
+    _panStart = null;
+    _currentDrawStart = null;
+    setState(() {});
   }
 
   // ─── DRAWING OPERATIONS ────────────────────────────────────────────────────
