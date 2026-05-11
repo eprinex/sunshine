@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:sunshine_life_hub/features/team_collaboration/controllers/workspace_controller.dart';
 import 'package:sunshine_life_hub/features/team_collaboration/models/task_model.dart';
 import 'package:intl/intl.dart';
@@ -28,12 +29,7 @@ class TaskBoardScreen extends ConsumerWidget {
           IconButton(
             icon: const Icon(Icons.brush),
             tooltip: 'Çizim Alanına Geç',
-            onPressed: () {
-              // TODO: Gerçek DesignWorkspace/Canvas sayfasına yönlendirilecek
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Çizim Alanı başlatılıyor...')),
-              );
-            },
+            onPressed: () => context.push('/annotate'),
           ),
           IconButton(
             icon: const Icon(Icons.add_task),

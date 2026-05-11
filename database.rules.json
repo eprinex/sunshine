@@ -35,20 +35,34 @@
     "webrtc": {
       "signaling": {
         "$roomId": {
-          "$messageId": {
-            ".read": "auth != null",
-            ".write": "auth != null"
-          }
+          ".read": "auth != null",
+          ".write": "auth != null"
         }
       },
       "rooms": {
         "$roomId": {
-          "participants": {
-            "$userId": {
-              ".read": "auth != null",
-              ".write": "auth != null && auth.uid == $userId"
-            }
-          }
+          ".read": "auth != null",
+          ".write": "auth != null"
+        }
+      },
+      "calls": {
+        "$callId": {
+          ".read": "auth != null",
+          ".write": "auth != null"
+        }
+      }
+    },
+    "incoming_calls": {
+      "$userId": {
+        ".read": "auth != null && auth.uid == $userId",
+        ".write": "auth != null"
+      }
+    },
+    "typing": {
+      "$channelId": {
+        "$userId": {
+          ".read": "auth != null",
+          ".write": "auth != null && auth.uid == $userId"
         }
       }
     },
