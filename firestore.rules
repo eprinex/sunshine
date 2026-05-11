@@ -1,158 +1,102 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // User backups collection
+
+    // ─── USER BACKUPS ─────────────────────────────────────────────────────────
     match /user_backups/{userId} {
-      // Allow read and write only if authenticated user matches the userId
       allow read, write: if request.auth != null && request.auth.uid == userId;
-      
-      // Projects subcollection
       match /projects/{projectId} {
         allow read, write: if request.auth != null && request.auth.uid == userId;
-        
-        // Annotations subcollection within projects
         match /annotations/{annotationId} {
           allow read, write: if request.auth != null && request.auth.uid == userId;
         }
       }
-      
-      // Tasks subcollection
       match /tasks/{taskId} {
         allow read, write: if request.auth != null && request.auth.uid == userId;
       }
-      
-      // Preferences subcollection
       match /preferences/{preferenceId} {
         allow read, write: if request.auth != null && request.auth.uid == userId;
       }
     }
 
-    // ─── KULLANICI PROFİLLERİ (paylaşım sistemi için arama) ──────────────
+    // ─── KULLANICI PROFİLLERİ ────────────────────────────────────────────────
     match /users/{userId} {
-      // Herkes okuyabilir (kullanıcı arama için)
       allow read: if request.auth != null;
-      // Sadece kendi profilini yazabilir
       allow write: if request.auth != null && request.auth.uid == userId;
+      // Alt koleksiyonlar (profil, ayarlar, ölçümler, vb.)
+      match /{subcollection}/{docId} {
+        allow read, write: if request.auth != null && request.auth.uid == userId;
+      }
     }
 
-    // ─── PAYLAŞILAN PROJELER ──────────────────────────────────────────────
+    // ─── PAYLAŞILAN PROJELER ─────────────────────────────────────────────────
     match /shared_projects/{shareId} {
-      // Gönderen veya alıcı okuyabilir
       allow read: if request.auth != null && (
         resource.data.fromUserId == request.auth.uid ||
         resource.data.toUserId == request.auth.uid
       );
-      // Giriş yapmış herkes oluşturabilir (gönderen olarak)
       allow create: if request.auth != null &&
         request.resource.data.fromUserId == request.auth.uid;
-      // Sadece alıcı durumu güncelleyebilir (kabul/reddet)
       allow update: if request.auth != null && (
         resource.data.toUserId == request.auth.uid ||
         resource.data.fromUserId == request.auth.uid
       );
-      // Gönderen veya alıcı silebilir
       allow delete: if request.auth != null && (
         resource.data.fromUserId == request.auth.uid ||
         resource.data.toUserId == request.auth.uid
       );
     }
 
-    // ─── TEAM COLLABORATION SYSTEM ────────────────────────────────────────
-    
-    // User claims collection (for role management)
-    match /user_claims/{userId} {
-      // Users can read their own claims
-      allow read: if request.auth != null && request.auth.uid == userId;
-      
-      // Only system (Cloud Functions) can write claims
-      allow write: if false; // Handled by Cloud Functions
-    }
-
-    // Teams collection
-    match /teams/{teamId} {
-      allow read, write: if request.auth != null;
-    }
-
-    // Projects collection
-    match /projects/{projectId} {
-      allow read, write: if request.auth != null;
-    }
-
-    // Tasks collection
-    match /tasks/{taskId} {
-      allow read, write: if request.auth != null;
-    }
-
-    // Drawings collection
-    match /drawings/{drawingId} {
-      allow read, write: if request.auth != null;
-    }
-
-    // Messages collection
-    match /messages/{messageId} {
-      allow read, write: if request.auth != null;
-    }
-
-    // Channels collection
-    match /channels/{channelId} {
-      allow read, write: if request.auth != null;
-    }
-
-    // Audit logs collection
-    match /audit_logs/{logId} {
-      allow read, write: if request.auth != null;
-    }
-
-    // Helper functions
-    function isTeamMember(projectId) {
-      let project = get(/databases/$(database)/documents/projects/$(projectId));
-      let team = get(/databases/$(database)/documents/teams/$(project.data.teamId));
-      return request.auth.uid == team.data.teamCaptainId ||
-             request.auth.uid in team.data.adminIds ||
-             request.auth.uid in team.data.memberIds;
-    }
-
-    function isAdminOrCaptain(projectId) {
-      let project = get(/databases/$(database)/documents/projects/$(projectId));
-      let team = get(/databases/$(database)/documents/teams/$(project.data.teamId));
-      return request.auth.uid == team.data.teamCaptainId ||
-             request.auth.uid in team.data.adminIds;
-    }
-
-    function isTeamCaptain(projectId) {
-      let project = get(/databases/$(database)/documents/projects/$(projectId));
-      let team = get(/databases/$(database)/documents/teams/$(project.data.teamId));
-      return request.auth.uid == team.data.teamCaptainId;
-    }
-
-    function isTeamMemberForDrawing(drawingId) {
-      let drawing = get(/databases/$(database)/documents/drawings/$(drawingId));
-      return isTeamMember(drawing.data.projectId);
-    }
-
-    function isAdminOrCaptainForDrawing(drawingId) {
-      let drawing = get(/databases/$(database)/documents/drawings/$(drawingId));
-      return isAdminOrCaptain(drawing.data.projectId);
-    }
-
-    function isTeamCaptainForDrawing(drawingId) {
-      let drawing = get(/databases/$(database)/documents/drawings/$(drawingId));
-      return isTeamCaptain(drawing.data.projectId);
-    }
-
-
-    // ─── FCM TOKENS ──────────────────────────────────────────────
+    // ─── FCM TOKENS ──────────────────────────────────────────────────────────
     match /fcm_tokens/{userId} {
       allow read, write: if request.auth != null && request.auth.uid == userId;
     }
-    match /users/{userId}/{subcollection}/{docId} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
-    }
+
+    // ─── BİLDİRİM / KULLANICI AYARLARI ──────────────────────────────────────
     match /notification_settings/{userId} {
       allow read, write: if request.auth != null && request.auth.uid == userId;
     }
     match /user_settings/{userId} {
       allow read, write: if request.auth != null && request.auth.uid == userId;
+    }
+
+    // ─── TEAM COLLABORATION ──────────────────────────────────────────────────
+
+    match /user_claims/{userId} {
+      allow read: if request.auth != null && request.auth.uid == userId;
+      allow write: if false;
+    }
+
+    match /teams/{teamId} {
+      allow read, write: if request.auth != null;
+    }
+
+    match /projects/{projectId} {
+      allow read, write: if request.auth != null;
+    }
+
+    match /tasks/{taskId} {
+      allow read, write: if request.auth != null;
+    }
+
+    // Çizimler + alt koleksiyonlar (elements, changes, vb.)
+    match /drawings/{drawingId} {
+      allow read, write: if request.auth != null;
+      match /{subcollection}/{docId} {
+        allow read, write: if request.auth != null;
+      }
+    }
+
+    match /messages/{messageId} {
+      allow read, write: if request.auth != null;
+    }
+
+    match /channels/{channelId} {
+      allow read, write: if request.auth != null;
+    }
+
+    match /audit_logs/{logId} {
+      allow read, write: if request.auth != null;
     }
 
   }
