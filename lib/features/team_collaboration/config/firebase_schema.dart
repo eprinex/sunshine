@@ -49,12 +49,12 @@ class RealtimeDbStructures {
       required String displayName,
       String? photoUrl,
       required String status,
-      dynamic lastSeen, // int (client ms) veya ServerValue.timestamp (Map)
+      dynamic lastSeen,
     }) => {
       'displayName': displayName,
       'photoUrl': photoUrl,
       'status': status,
-      'lastSeen': lastSeen ?? ServerValue.timestamp,
+      'lastSeen': lastSeen ?? DateTime.now().millisecondsSinceEpoch,
     };
     
     /// Project active user structure
@@ -62,7 +62,7 @@ class RealtimeDbStructures {
       required String displayName,
       String? photoUrl,
       required String status,
-      dynamic lastSeen, // int (client ms) veya ServerValue.timestamp (Map)
+      dynamic lastSeen,
       String? currentFile,
       String? currentLayer,
       Map<String, dynamic>? cursorPosition,
@@ -71,7 +71,7 @@ class RealtimeDbStructures {
       'displayName': displayName,
       'photoUrl': photoUrl,
       'status': status,
-      'lastSeen': lastSeen ?? ServerValue.timestamp,
+      'lastSeen': lastSeen ?? DateTime.now().millisecondsSinceEpoch,
       'currentFile': currentFile,
       'currentLayer': currentLayer,
       'cursorPosition': cursorPosition,
