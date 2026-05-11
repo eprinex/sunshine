@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_database/firebase_database.dart';
 import 'package:uuid/uuid.dart';
 import 'package:sunshine_life_hub/features/team_collaboration/models/webrtc_model.dart';
@@ -106,7 +107,10 @@ class WebRTCController extends Notifier<WebRTCState> {
 
   @override
   WebRTCState build() {
-    _database = FirebaseDatabase.instance;
+    _database = FirebaseDatabase.instanceFor(
+      app: Firebase.app(),
+      databaseURL: 'https://superapp-9d985-default-rtdb.europe-west1.firebasedatabase.app',
+    );
     _auth = FirebaseAuth.instance;
     Future.microtask(_initializeWebRTC);
     ref.onDispose(() => _cleanup());

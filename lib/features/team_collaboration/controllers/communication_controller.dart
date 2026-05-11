@@ -120,17 +120,17 @@ class CommunicationController extends Notifier<CommunicationState> {
 
       state = state.copyWith(isLoading: true, error: null);
 
-      // Kullanıcının katıldığı kanalları dinle
+      // Kullanıcının katıldığı kanalları dinle (index gerektirmeyen sorgu)
       final channelsQuery = _firestore
           .collection(FirestorePaths.channels)
-          .where('participants', arrayContains: user.uid)
-          .orderBy('updatedAt', descending: true);
+          .where('participants', arrayContains: user.uid);
 
       _subscriptions['channels'] = channelsQuery.snapshots().listen(
         (snapshot) {
           final channels = snapshot.docs.map((doc) {
             return ChannelModel.fromFirestore(doc);
-          }).toList();
+          }).toList()
+            ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt)); // client-side sort
 
           state = state.copyWith(
             channels: channels,

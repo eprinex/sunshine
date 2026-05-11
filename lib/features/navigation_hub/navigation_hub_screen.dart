@@ -167,15 +167,18 @@ class _NavigationHubScreenState extends ConsumerState<NavigationHubScreen>
                         ),
                       ),
               ),
-              const SizedBox(width: 12),
-              Text(
-                authState.user?.displayName.isNotEmpty == true
-                    ? 'Merhaba, ${authState.user!.displayName.split(' ').first}'
-                    : 'Sunshine Hub',
-                style: TextStyle(
-                  fontWeight: FontWeight.w700,
-                  fontSize: 18,
-                  color: isDark ? Colors.white : Colors.grey[900],
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  authState.user?.displayName.isNotEmpty == true
+                      ? 'Merhaba, ${authState.user!.displayName.split(' ').first}'
+                      : 'Sunshine Hub',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 16,
+                    color: isDark ? Colors.white : Colors.grey[900],
+                  ),
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
             ],

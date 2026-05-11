@@ -1,0 +1,696 @@
+/FlutterRenderer(32168): Width is zero. 0,0
+D/FlutterJNI(32168): Sending viewport metrics to the engine.
+W/FlutterWebRTCPlugin(32168): audioFocusChangeListener [Earpiece(name=Earpiece)] Earpiece(name=Earpiece)
+W/FlutterWebRTCPlugin(32168): audioFocusChangeListener [Speakerphone(name=Speakerphone), Earpiece(name=Earpiece)] Speakerphone(name=Speakerphone)
+W/FlutterWebRTCPlugin(32168): audioFocusChangeListener [BluetoothHeadset(name=cachyos-x8664), Speakerphone(name=Speakerphone), Earpiece(name=Earpiece)] BluetoothHeadset(name=cachyos-x8664)
+D/FlutterJNI(32168): Sending viewport metrics to the engine.
+Syncing files to device 23090RA98G...                              115ms
+
+Flutter run key commands.
+r Hot reload. 🔥🔥🔥
+R Hot restart.
+h List all available interactive commands.
+d Detach (terminate "flutter run" but leave application running).
+c Clear the screen
+q Quit (terminate the application on the device).
+
+A Dart VM Service on 23090RA98G is available at: http://127.0.0.1:40843/MwnLdtJ9ePY=/
+The Flutter DevTools debugger and profiler on 23090RA98G is available at:
+http://127.0.0.1:40843/MwnLdtJ9ePY=/devtools/?uri=ws://127.0.0.1:40843/MwnLdtJ9ePY=/ws
+I/Choreographer(32168): Skipped 53 frames!  The application may be doing too much work on its main thread.
+D/UserSceneDetector(32168): invoke error.
+W/Looper  (32168): PerfMonitor doFrame : time=1ms vsyncFrame=778616 latency=881ms procState=-1 historyMsgCount=1
+E/LB      (32168): fail to open file: No such file or directory
+E/LB      (32168): fail to open node: No such file or directory
+E/LB      (32168): fail to open node: No such file or directory
+I/GrallocExtra(32168): gralloc_extra_query:is_SW3D 0
+D/BLASTBufferQueue(32168): [SurfaceView[com.superapp/com.superapp.MainActivity]#1](f:0,a:1) acquireNextBufferLocked size=1220x2712 mFrameNumber=1 applyTransaction=true mTimestamp=31972458251674(auto) mPendingTransactions.size=0 graphicBufferId=138160507977738 transform=0
+D/LibMBrainProxy(32168): Init Paramters
+W/ServiceManagerCppClient(32168): Failed to get isDeclared for vendor.mediatek.hardware.mbrain.IMBrain/default: Status(-1, EX_SECURITY): 'SELinux denied.'
+W/DynamiteModule(32168): Local module descriptor class for com.google.android.gms.providerinstaller.dynamite not found.
+I/DynamiteModule(32168): Considering local module com.google.android.gms.providerinstaller.dynamite:0 and remote module com.google.android.gms.providerinstaller.dynamite:0
+W/ProviderInstaller(32168): Failed to load providerinstaller module: No acceptable module com.google.android.gms.providerinstaller.dynamite found. Local version is 0 and remote version is 0.
+D/ApplicationLoaders(32168): Returning zygote-cached class loader: /system/framework/org.apache.http.legacy.jar
+W/com.superapp(32168): Loading /data/misc/apexdata/com.android.art/dalvik-cache/arm64/system@framework@com.android.location.provider.jar@classes.odex non-executable as it requires an image which we failed to load
+D/nativeloader(32168): Configuring clns-8 for other apk /system/framework/com.android.location.provider.jar. target_sdk_version=37, uses_libraries=ALL, library_path=/data/app/~~74EqD0jnfgtdUz0Ys6HKBg==/com.google.android.gms-c111ATgL9CPsn6PFf3wnHA==/lib/arm64:/data/app/~~74EqD0jnfgtdUz0Ys6HKBg==/com.google.android.gms-c111ATgL9CPsn6PFf3wnHA==/base.apk!/lib/arm64-v8a, permitted_path=/data:/mnt/expand:/data/user/0/com.google.android.gms
+D/nativeloader(32168): Extending system_exposed_libraries: libapuwareapusys.mtk.so:libapuwareapusys_v2.mtk.so:libapuwarexrp.mtk.so:libapuwarexrp_v2.mtk.so:libapuwareutils.mtk.so:libapuwareutils_v2.mtk.so:libapuwarehmp.mtk.so:libneuron_graph_delegate.mtk.so:libneuronusdk_adapter.mtk.so:libtflite_mtk.mtk.so:libarmnn_ndk.mtk.so:libcmdl_ndk.mtk.so:libnir_neon_driver_ndk.mtk.so:libmvpu_runtime.mtk.so:libmvpu_runtime_pub.mtk.so:libmvpu_engine_pub.mtk.so:libmvpu_pattern_pub.mtk.so:libmvpuop_mtk_cv.mtk.so:libmvpuop_mtk_nn.mtk.so:libmvpu_runtime_25.mtk.so:libmvpu_runtime_25_pub.mtk.so:libmvpu_engine_25_pub.mtk.so:libmvpu_pattern_25_pub.mtk.so:libmvpuop25_mtk_cv.mtk.so:libmvpuop25_mtk_nn.mtk.so:libmvpu_config.mtk.so:libteeservice_client.trustonic.so:libmisys_jni.xiaomi.so:libpag.hyperos.so:libffavc.hyperos.so
+D/UserSceneDetector(32168): invoke error.
+D/nativeloader(32168): Configuring clns-9 for other apk /system/framework/com.android.media.remotedisplay.jar. target_sdk_version=37, uses_libraries=ALL, library_path=/data/app/~~74EqD0jnfgtdUz0Ys6HKBg==/com.google.android.gms-c111ATgL9CPsn6PFf3wnHA==/lib/arm64:/data/app/~~74EqD0jnfgtdUz0Ys6HKBg==/com.google.android.gms-c111ATgL9CPsn6PFf3wnHA==/base.apk!/lib/arm64-v8a, permitted_path=/data:/mnt/expand:/data/user/0/com.google.android.gms
+D/nativeloader(32168): Extending system_exposed_libraries: libapuwareapusys.mtk.so:libapuwareapusys_v2.mtk.so:libapuwarexrp.mtk.so:libapuwarexrp_v2.mtk.so:libapuwareutils.mtk.so:libapuwareutils_v2.mtk.so:libapuwarehmp.mtk.so:libneuron_graph_delegate.mtk.so:libneuronusdk_adapter.mtk.so:libtflite_mtk.mtk.so:libarmnn_ndk.mtk.so:libcmdl_ndk.mtk.so:libnir_neon_driver_ndk.mtk.so:libmvpu_runtime.mtk.so:libmvpu_runtime_pub.mtk.so:libmvpu_engine_pub.mtk.so:libmvpu_pattern_pub.mtk.so:libmvpuop_mtk_cv.mtk.so:libmvpuop_mtk_nn.mtk.so:libmvpu_runtime_25.mtk.so:libmvpu_runtime_25_pub.mtk.so:libmvpu_engine_25_pub.mtk.so:libmvpu_pattern_25_pub.mtk.so:libmvpuop25_mtk_cv.mtk.so:libmvpuop25_mtk_nn.mtk.so:libmvpu_config.mtk.so:libteeservice_client.trustonic.so:libmisys_jni.xiaomi.so:libpag.hyperos.so:libffavc.hyperos.so
+D/ApplicationLoaders(32168): Returning zygote-cached class loader: /system_ext/framework/androidx.window.extensions.jar
+D/ApplicationLoaders(32168): Returning zygote-cached class loader: /system_ext/framework/androidx.window.sidecar.jar
+D/VRI[MainActivity](32168): vri.reportNextDraw android.view.ViewRootImpl.performTraversals:4985 android.view.ViewRootImpl.doTraversal:3572 android.view.ViewRootImpl$TraversalRunnable.run:11792 android.view.Choreographer$CallbackRecord.run:1821 android.view.Choreographer$CallbackRecord.run:1830
+D/VRI[MainActivity](32168): Setup new sync=wmsSync-VRI[MainActivity]#1
+D/UserSceneDetector(32168): invoke error.
+W/com.superapp(32168): Loading /data/app/~~74EqD0jnfgtdUz0Ys6HKBg==/com.google.android.gms-c111ATgL9CPsn6PFf3wnHA==/oat/arm64/base.odex non-executable as it requires an image which we failed to load
+D/HWUI    (32168): makeCurrent grContext:0x6e0d6dbc10 reset mTextureAvailable
+D/com.superapp(32168): MiuiProcessManagerServiceStub setSchedFifo
+I/MiuiProcessManagerImpl(32168): setSchedFifo pid:32168, mode:3
+D/BLASTBufferQueue(32168): [VRI[MainActivity]#0](f:0,a:1) acquireNextBufferLocked size=1220x2712 mFrameNumber=1 applyTransaction=true mTimestamp=31972628929597(auto) mPendingTransactions.size=0 graphicBufferId=138160507977746 transform=0
+D/nativeloader(32168): Configuring clns-10 for other apk /data/app/~~74EqD0jnfgtdUz0Ys6HKBg==/com.google.android.gms-c111ATgL9CPsn6PFf3wnHA==/base.apk. target_sdk_version=37, uses_libraries=, library_path=/data/app/~~74EqD0jnfgtdUz0Ys6HKBg==/com.google.android.gms-c111ATgL9CPsn6PFf3wnHA==/lib/arm64:/data/app/~~74EqD0jnfgtdUz0Ys6HKBg==/com.google.android.gms-c111ATgL9CPsn6PFf3wnHA==/base.apk!/lib/arm64-v8a, permitted_path=/data:/mnt/expand:/data/user/0/com.google.android.gms
+D/VRI[MainActivity](32168): vri.reportDrawFinished
+I/NativeTurboSchedManager(32168): Load libmiui_runtime
+E/NativeTurboSchedManagerJni(32168): open /dev/metis failed!
+E/NativeTurboSchedManagerJni(32168): open /dev/metis failed!
+W/Looper  (32168): PerfMonitor doFrame : time=24ms vsyncFrame=778618 latency=322ms procState=-1 historyMsgCount=6
+W/ProviderInstaller(32168): Failed to report request stats: com.google.android.gms.common.security.ProviderInstallerImpl.reportRequestStats [class android.content.Context, long, long]
+D/nativeloader(32168): Load /data/app/~~74EqD0jnfgtdUz0Ys6HKBg==/com.google.android.gms-c111ATgL9CPsn6PFf3wnHA==/base.apk!/lib/arm64-v8a/libconscrypt_gmscore_jni.so using class loader ns clns-10 (caller=/data/app/~~74EqD0jnfgtdUz0Ys6HKBg==/com.google.android.gms-c111ATgL9CPsn6PFf3wnHA==/base.apk): ok
+V/NativeCrypto(32168): Registering com/google/android/gms/org/conscrypt/NativeCrypto's 336 native methods...
+I/com.superapp(32168): hiddenapi: Accessing hidden method Ljava/security/spec/ECParameterSpec;->getCurveName()Ljava/lang/String; (runtime_flags=0, domain=core-platform, api=unsupported) from Lcom/google/android/gms/org/conscrypt/Platform; (domain=app, TargetSdkVersion=36) using reflection: allowed
+I/HandWritingStubImpl(32168): refreshLastKeyboardType: 1
+I/HandWritingStubImpl(32168): getCurrentKeyboardType: 1
+I/HandWritingStubImpl(32168): getCurrentKeyboardType: 1
+I/HandWritingStubImpl(32168): getCurrentKeyboardType: 1
+I/com.superapp(32168): hiddenapi: Accessing hidden method Ldalvik/system/VMStack;->getStackClass2()Ljava/lang/Class; (runtime_flags=0, domain=core-platform, api=unsupported) from Lhfke; (domain=app, TargetSdkVersion=36) using reflection: allowed
+I/ProviderInstaller(32168): Installed default security provider GmsCore_OpenSSL
+E/GoogleApiManager(32168): Failed to get service from broker.
+E/GoogleApiManager(32168): java.lang.SecurityException: Unknown calling package name 'com.google.android.gms'.
+E/GoogleApiManager(32168):      at android.os.Parcel.createExceptionOrNull(Parcel.java:3256)
+E/GoogleApiManager(32168):      at android.os.Parcel.createException(Parcel.java:3240)
+E/GoogleApiManager(32168):      at android.os.Parcel.readException(Parcel.java:3223)
+E/GoogleApiManager(32168):      at android.os.Parcel.readException(Parcel.java:3165)
+E/GoogleApiManager(32168):      at bjcn.a(:com.google.android.gms@261631035@26.16.31 (260400-900800821):36)
+E/GoogleApiManager(32168):      at bjaj.z(:com.google.android.gms@261631035@26.16.31 (260400-900800821):143)
+E/GoogleApiManager(32168):      at bigf.run(:com.google.android.gms@261631035@26.16.31 (260400-900800821):42)
+E/GoogleApiManager(32168):      at android.os.Handler.handleCallback(Handler.java:959)
+E/GoogleApiManager(32168):      at android.os.Handler.dispatchMessage(Handler.java:100)
+E/GoogleApiManager(32168):      at czrc.mD(:com.google.android.gms@261631035@26.16.31 (260400-900800821):1)
+E/GoogleApiManager(32168):      at czrc.dispatchMessage(:com.google.android.gms@261631035@26.16.31 (260400-900800821):5)
+E/GoogleApiManager(32168):      at android.os.Looper.loopOnce(Looper.java:249)
+E/GoogleApiManager(32168):      at android.os.Looper.loop(Looper.java:337)
+E/GoogleApiManager(32168):      at android.os.HandlerThread.run(HandlerThread.java:85)
+W/GoogleApiManager(32168): Not showing notification since connectionResult is not user-facing: ConnectionResult{statusCode=DEVELOPER_ERROR, resolution=null, message=null, clientMethodKey=null}
+W/FlagRegistrar(32168): Failed to register com.google.android.gms.providerinstaller#com.superapp
+W/FlagRegistrar(32168): glbp: 17: 17: API: Phenotype.API is not available on this device. Connection failed with: ConnectionResult{statusCode=DEVELOPER_ERROR, resolution=null, message=null, clientMethodKey=null}
+W/FlagRegistrar(32168):         at glbr.a(:com.google.android.gms@261631035@26.16.31 (260400-900800821):13)
+W/FlagRegistrar(32168):         at hkxz.d(:com.google.android.gms@261631035@26.16.31 (260400-900800821):3)
+W/FlagRegistrar(32168):         at hkyb.run(:com.google.android.gms@261631035@26.16.31 (260400-900800821):139)
+W/FlagRegistrar(32168):         at hlaj.execute(:com.google.android.gms@261631035@26.16.31 (260400-900800821):1)
+W/FlagRegistrar(32168):         at hkyj.f(:com.google.android.gms@261631035@26.16.31 (260400-900800821):1)
+W/FlagRegistrar(32168):         at hkyj.m(:com.google.android.gms@261631035@26.16.31 (260400-900800821):101)
+W/FlagRegistrar(32168):         at hkyj.q(:com.google.android.gms@261631035@26.16.31 (260400-900800821):16)
+W/FlagRegistrar(32168):         at gcsx.hy(:com.google.android.gms@261631035@26.16.31 (260400-900800821):35)
+W/FlagRegistrar(32168):         at fpgu.run(:com.google.android.gms@261631035@26.16.31 (260400-900800821):12)
+W/FlagRegistrar(32168):         at hlaj.execute(:com.google.android.gms@261631035@26.16.31 (260400-900800821):1)
+W/FlagRegistrar(32168):         at fpgv.b(:com.google.android.gms@261631035@26.16.31 (260400-900800821):18)
+W/FlagRegistrar(32168):         at fphk.b(:com.google.android.gms@261631035@26.16.31 (260400-900800821):34)
+W/FlagRegistrar(32168):         at fphm.d(:com.google.android.gms@261631035@26.16.31 (260400-900800821):22)
+W/FlagRegistrar(32168):         at bidl.e(:com.google.android.gms@261631035@26.16.31 (260400-900800821):9)
+W/FlagRegistrar(32168):         at bigd.q(:com.google.android.gms@261631035@26.16.31 (260400-900800821):48)
+W/FlagRegistrar(32168):         at bigd.d(:com.google.android.gms@261631035@26.16.31 (260400-900800821):10)
+W/FlagRegistrar(32168):         at bigd.g(:com.google.android.gms@261631035@26.16.31 (260400-900800821):191)
+W/FlagRegistrar(32168):         at bigd.onConnectionFailed(:com.google.android.gms@261631035@26.16.31 (260400-900800821):2)
+W/FlagRegistrar(32168):         at bigf.run(:com.google.android.gms@261631035@26.16.31 (260400-900800821):70)
+W/FlagRegistrar(32168):         at android.os.Handler.handleCallback(Handler.java:959)
+W/FlagRegistrar(32168):         at android.os.Handler.dispatchMessage(Handler.java:100)
+W/FlagRegistrar(32168):         at czrc.mD(:com.google.android.gms@261631035@26.16.31 (260400-900800821):1)
+W/FlagRegistrar(32168):         at czrc.dispatchMessage(:com.google.android.gms@261631035@26.16.31 (260400-900800821):5)
+W/FlagRegistrar(32168):         at android.os.Looper.loopOnce(Looper.java:249)
+W/FlagRegistrar(32168):         at android.os.Looper.loop(Looper.java:337)
+W/FlagRegistrar(32168):         at android.os.HandlerThread.run(HandlerThread.java:85)
+W/FlagRegistrar(32168): Caused by: bibq: 17: API: Phenotype.API is not available on this device. Connection failed with: ConnectionResult{statusCode=DEVELOPER_ERROR, resolution=null, message=null, clientMethodKey=null}
+W/FlagRegistrar(32168):         at bizv.a(:com.google.android.gms@261631035@26.16.31 (260400-900800821):15)
+W/FlagRegistrar(32168):         at bido.a(:com.google.android.gms@261631035@26.16.31 (260400-900800821):1)
+W/FlagRegistrar(32168):         at bidl.e(:com.google.android.gms@261631035@26.16.31 (260400-900800821):5)
+W/FlagRegistrar(32168):         ... 12 more
+W/FlagStore(32168): Unable to update local snapshot for com.google.android.gms.providerinstaller#com.superapp, may result in stale flags.
+W/FlagStore(32168): java.util.concurrent.ExecutionException: glbp: 17: 17: API: Phenotype.API is not available on this device. Connection failed with: ConnectionResult{statusCode=DEVELOPER_ERROR, resolution=null, message=null, clientMethodKey=null}
+W/FlagStore(32168):     at hkyj.j(:com.google.android.gms@261631035@26.16.31 (260400-900800821):21)
+W/FlagStore(32168):     at hkys.t(:com.google.android.gms@261631035@26.16.31 (260400-900800821):24)
+W/FlagStore(32168):     at hkyj.get(:com.google.android.gms@261631035@26.16.31 (260400-900800821):1)
+W/FlagStore(32168):     at hlcx.a(:com.google.android.gms@261631035@26.16.31 (260400-900800821):2)
+W/FlagStore(32168):     at hlbn.s(:com.google.android.gms@261631035@26.16.31 (260400-900800821):10)
+W/FlagStore(32168):     at glhe.d(:com.google.android.gms@261631035@26.16.31 (260400-900800821):1)
+W/FlagStore(32168):     at glgi.run(:com.google.android.gms@261631035@26.16.31 (260400-900800821):5)
+W/FlagStore(32168):     at java.util.concurrent.Executors$RunnableAdapter.call(Executors.java:520)
+W/FlagStore(32168):     at java.util.concurrent.FutureTask.run(FutureTask.java:317)
+W/FlagStore(32168):     at java.util.concurrent.ScheduledThreadPoolExecutor$ScheduledFutureTask.run(ScheduledThreadPoolExecutor.java:348)
+W/FlagStore(32168):     at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1154)
+W/FlagStore(32168):     at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:652)
+W/FlagStore(32168):     at java.lang.Thread.run(Thread.java:1564)
+W/FlagStore(32168): Caused by: glbp: 17: 17: API: Phenotype.API is not available on this device. Connection failed with: ConnectionResult{statusCode=DEVELOPER_ERROR, resolution=null, message=null, clientMethodKey=null}
+W/FlagStore(32168):     at glbr.a(:com.google.android.gms@261631035@26.16.31 (260400-900800821):13)
+W/FlagStore(32168):     at hkxz.d(:com.google.android.gms@261631035@26.16.31 (260400-900800821):3)
+W/FlagStore(32168):     at hkyb.run(:com.google.android.gms@261631035@26.16.31 (260400-900800821):139)
+W/FlagStore(32168):     at hlaj.execute(:com.google.android.gms@261631035@26.16.31 (260400-900800821):1)
+W/FlagStore(32168):     at hkyj.f(:com.google.android.gms@261631035@26.16.31 (260400-900800821):1)
+W/FlagStore(32168):     at hkyj.m(:com.google.android.gms@261631035@26.16.31 (260400-900800821):101)
+W/FlagStore(32168):     at hkyj.q(:com.google.android.gms@261631035@26.16.31 (260400-900800821):16)
+W/FlagStore(32168):     at gcsx.hy(:com.google.android.gms@261631035@26.16.31 (260400-900800821):35)
+W/FlagStore(32168):     at fpgu.run(:com.google.android.gms@261631035@26.16.31 (260400-900800821):12)
+W/FlagStore(32168):     at hlaj.execute(:com.google.android.gms@261631035@26.16.31 (260400-900800821):1)
+W/FlagStore(32168):     at fpgv.b(:com.google.android.gms@261631035@26.16.31 (260400-900800821):18)
+W/FlagStore(32168):     at fphk.b(:com.google.android.gms@261631035@26.16.31 (260400-900800821):34)
+W/FlagStore(32168):     at fphr.B(:com.google.android.gms@261631035@26.16.31 (260400-900800821):17)
+W/FlagStore(32168):     at fpgm.run(:com.google.android.gms@261631035@26.16.31 (260400-900800821):60)
+W/FlagStore(32168):     at hlaj.execute(:com.google.android.gms@261631035@26.16.31 (260400-900800821):1)
+W/FlagStore(32168):     at fpgn.b(:com.google.android.gms@261631035@26.16.31 (260400-900800821):8)
+W/FlagStore(32168):     at fphk.b(:com.google.android.gms@261631035@26.16.31 (260400-900800821):34)
+W/FlagStore(32168):     at fphm.d(:com.google.android.gms@261631035@26.16.31 (260400-900800821):22)
+W/FlagStore(32168):     at bidl.e(:com.google.android.gms@261631035@26.16.31 (260400-900800821):9)
+W/FlagStore(32168):     at bigd.q(:com.google.android.gms@261631035@26.16.31 (260400-900800821):48)
+W/FlagStore(32168):     at bigd.d(:com.google.android.gms@261631035@26.16.31 (260400-900800821):10)
+W/FlagStore(32168):     at bigd.g(:com.google.android.gms@261631035@26.16.31 (260400-900800821):191)
+W/FlagStore(32168):     at bigd.onConnectionFailed(:com.google.android.gms@261631035@26.16.31 (260400-900800821):2)
+W/FlagStore(32168):     at bigf.run(:com.google.android.gms@261631035@26.16.31 (260400-900800821):70)
+W/FlagStore(32168):     at android.os.Handler.handleCallback(Handler.java:959)
+W/FlagStore(32168):     at android.os.Handler.dispatchMessage(Handler.java:100)
+W/FlagStore(32168):     at czrc.mD(:com.google.android.gms@261631035@26.16.31 (260400-900800821):1)
+W/FlagStore(32168):     at czrc.dispatchMessage(:com.google.android.gms@261631035@26.16.31 (260400-900800821):5)
+W/FlagStore(32168):     at android.os.Looper.loopOnce(Looper.java:249)
+W/FlagStore(32168):     at android.os.Looper.loop(Looper.java:337)
+W/FlagStore(32168):     at android.os.HandlerThread.run(HandlerThread.java:85)
+W/FlagStore(32168): Caused by: bibq: 17: API: Phenotype.API is not available on this device. Connection failed with: ConnectionResult{statusCode=DEVELOPER_ERROR, resolution=null, message=null, clientMethodKey=null}
+W/FlagStore(32168):     at bizv.a(:com.google.android.gms@261631035@26.16.31 (260400-900800821):15)
+W/FlagStore(32168):     at bido.a(:com.google.android.gms@261631035@26.16.31 (260400-900800821):1)
+W/FlagStore(32168):     at bidl.e(:com.google.android.gms@261631035@26.16.31 (260400-900800821):5)
+W/FlagStore(32168):     ... 12 more
+I/com.superapp(32168): hiddenapi: Accessing hidden field Ljava/net/Socket;->impl:Ljava/net/SocketImpl; (runtime_flags=0, domain=core-platform, api=unsupported) from Lcom/google/android/gms/org/conscrypt/Platform; (domain=app, TargetSdkVersion=36) using reflection: allowed
+I/com.superapp(32168): hiddenapi: Accessing hidden method Ljava/security/spec/ECParameterSpec;->setCurveName(Ljava/lang/String;)V (runtime_flags=0, domain=core-platform, api=unsupported) from Lcom/google/android/gms/org/conscrypt/Platform; (domain=app, TargetSdkVersion=36) using reflection: allowed
+
+══╡ EXCEPTION CAUGHT BY RENDERING LIBRARY
+╞═════════════════════════════════════════════════════════
+The following assertion was thrown during layout:
+A RenderFlex overflowed by 4.0 pixels on the right.
+
+The relevant error-causing widget was:
+  Row
+  Row:file:///home/yusuf/Belgeler/PROJELER/superapp/lib/features/navigation_hub/navigat
+  ion_hub_screen.dart:137:18
+
+To inspect this widget in Flutter DevTools, visit:
+http://127.0.0.1:40843/MwnLdtJ9ePY=/devtools//#/inspector?uri=http%3A%2F%2F127.0.0.1%3A
+40843%2FMwnLdtJ9ePY%3D%2F&inspectorRef=inspector-0
+
+The overflowing RenderFlex has an orientation of Axis.horizontal.
+The edge of the RenderFlex that is overflowing has been marked in the rendering with a
+yellow and
+black striped pattern. This is usually caused by the contents being too big for the
+RenderFlex.
+Consider applying a flex factor (e.g. using an Expanded widget) to force the children
+of the
+RenderFlex to fit within the available space instead of being sized to their natural
+size.
+This is considered an error condition because it indicates that there is content that
+cannot be
+seen. If the content is legitimately bigger than the available space, consider clipping
+it with a
+ClipRect widget before putting it in the flex, or using a scrollable container rather
+than a Flex,
+like a ListView.
+The specific RenderFlex in question is: RenderFlex#fb83c relayoutBoundary=up14
+OVERFLOWING:
+  creator: Row ← _AppBarTitleBox ← Semantics ← DefaultTextStyle ← MediaQuery ← Builder
+  ←
+    LayoutId-[<_ToolbarSlot.middle>] ← CustomMultiChildLayout ← NavigationToolbar ←
+    DefaultTextStyle ←
+    IconTheme ← Builder ← ⋯
+  parentData: offset=Offset(0.0, 0.0) (can use size)
+  constraints: BoxConstraints(0.0<=w<=182.7, 0.0<=h<=Infinity)
+  size: Size(182.7, 36.0)
+  direction: horizontal
+  mainAxisAlignment: start
+  mainAxisSize: min
+  crossAxisAlignment: center
+  textDirection: ltr
+  verticalDirection: down
+  spacing: 0.0
+◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢◤◢
+◤◢◤◢◤◢◤◢◤◢◤◢◤
+═══════════════════════════════════════════════════════════════════════════════════════
+═════════════
+
+W/WindowOnBackDispatcher(32168): sendCancelIfRunning: isInProgress=false callback=io.flutter.embedding.android.FlutterActivity$1@9a65540
+I/flutter (32168): Notification permission: AuthorizationStatus.authorized
+D/ProfileInstaller(32168): Installing profile for com.superapp
+W/Firestore(32168): (25.1.4) [WriteStream]: (611c774) Stream closed with status: Status{code=PERMISSION_DENIED, description=Missing or insufficient permissions., cause=null}.
+W/Firestore(32168): (25.1.4) [Firestore]: Write failed at fcm_tokens/v2c3sTwkr4biHCzDOh6qWKtov5k1_android: Status{code=PERMISSION_DENIED, description=Missing or insufficient permissions., cause=null}
+I/flutter (32168): Token save to Firestore failed: [cloud_firestore/permission-denied] The caller does not have permission to execute the specified operation.
+W/Firestore(32168): (25.1.4) [Firestore]: Listen for Query(target=Query(notification_settings/v2c3sTwkr4biHCzDOh6qWKtov5k1 order by __name__);limitType=LIMIT_TO_FIRST) failed: Status{code=PERMISSION_DENIED, description=Missing or insufficient permissions., cause=null}
+I/flutter (32168): User settings load failed: [cloud_firestore/permission-denied] The caller does not have permission to execute the specified operation.
+I/flutter (32168): ✅ FCM Notification Service initialized
+W/Firestore(32168): (25.1.4) [Firestore]: Listen for Query(target=Query(user_notifications/v2c3sTwkr4biHCzDOh6qWKtov5k1/notifications order by -createdAt, -__name__);limitType=LIMIT_TO_FIRST) failed: Status{code=PERMISSION_DENIED, description=Missing or insufficient permissions., cause=null}
+W/Firestore(32168): (25.1.4) [Firestore]: Listen for Query(target=Query(notification_settings/v2c3sTwkr4biHCzDOh6qWKtov5k1 order by __name__);limitType=LIMIT_TO_FIRST) failed: Status{code=PERMISSION_DENIED, description=Missing or insufficient permissions., cause=null}
+I/flutter (32168): Failed to load notification settings: [cloud_firestore/permission-denied] The caller does not have permission to execute the specified operation.
+I/flutter (32168): Failed to load notification settings: [cloud_firestore/permission-denied] The caller does not have permission to execute the specified operation.
+E/com.superapp(32168): FrameInsert open fail: No such file or directory
+W/com.superapp(32168): userfaultfd: MOVE ioctl seems unsupported: Connection timed out
+E/GoogleApiManager(32168): Failed to get service from broker.
+E/GoogleApiManager(32168): java.lang.SecurityException: Unknown calling package name 'com.google.android.gms'.
+E/GoogleApiManager(32168):      at android.os.Parcel.createExceptionOrNull(Parcel.java:3256)
+E/GoogleApiManager(32168):      at android.os.Parcel.createException(Parcel.java:3240)
+E/GoogleApiManager(32168):      at android.os.Parcel.readException(Parcel.java:3223)
+E/GoogleApiManager(32168):      at android.os.Parcel.readException(Parcel.java:3165)
+E/GoogleApiManager(32168):      at bjcn.a(:com.google.android.gms@261631035@26.16.31 (260400-900800821):36)
+E/GoogleApiManager(32168):      at bjaj.z(:com.google.android.gms@261631035@26.16.31 (260400-900800821):143)
+E/GoogleApiManager(32168):      at bigf.run(:com.google.android.gms@261631035@26.16.31 (260400-900800821):42)
+E/GoogleApiManager(32168):      at android.os.Handler.handleCallback(Handler.java:959)
+E/GoogleApiManager(32168):      at android.os.Handler.dispatchMessage(Handler.java:100)
+E/GoogleApiManager(32168):      at czrc.mD(:com.google.android.gms@261631035@26.16.31 (260400-900800821):1)
+E/GoogleApiManager(32168):      at czrc.dispatchMessage(:com.google.android.gms@261631035@26.16.31 (260400-900800821):5)
+E/GoogleApiManager(32168):      at android.os.Looper.loopOnce(Looper.java:249)
+E/GoogleApiManager(32168):      at android.os.Looper.loop(Looper.java:337)
+E/GoogleApiManager(32168):      at android.os.HandlerThread.run(HandlerThread.java:85)
+W/GoogleApiManager(32168): Not showing notification since connectionResult is not user-facing: ConnectionResult{statusCode=DEVELOPER_ERROR, resolution=null, message=null, clientMethodKey=null}
+kamera başlatılınca
+I/MIUIInput(32168): [MotionEvent] ViewRootImpl windowName 'com.superapp/com.superapp.MainActivity', { action=ACTION_DOWN, id[0]=0, pointerCount=1, eventTime=32001054, downTime=32001054, phoneEventTime=21:29:32.195 } moveCount:0
+I/MIUIInput(32168): [MotionEvent] ViewRootImpl windowName 'com.superapp/com.superapp.MainActivity', { action=ACTION_UP, id[0]=0, pointerCount=1, eventTime=32001118, downTime=32001054, phoneEventTime=21:29:32.259 } moveCount:0
+W/WindowOnBackDispatcher(32168): sendCancelIfRunning: isInProgress=false callback=io.flutter.embedding.android.FlutterActivity$1@9a65540
+I/MIUIInput(32168): [MotionEvent] ViewRootImpl windowName 'com.superapp/com.superapp.MainActivity', { action=ACTION_DOWN, id[0]=0, pointerCount=1, eventTime=32003770, downTime=32003770, phoneEventTime=21:29:34.911 } moveCount:0
+I/MIUIInput(32168): [MotionEvent] ViewRootImpl windowName 'com.superapp/com.superapp.MainActivity', { action=ACTION_UP, id[0]=0, pointerCount=1, eventTime=32004064, downTime=32003770, phoneEventTime=21:29:35.205 } moveCount:39
+I/ScrollIdentify(32168): on fling
+I/MIUIInput(32168): [MotionEvent] ViewRootImpl windowName 'com.superapp/com.superapp.MainActivity', { action=ACTION_DOWN, id[0]=0, pointerCount=1, eventTime=32005344, downTime=32005344, phoneEventTime=21:29:36.485 } moveCount:0
+I/MIUIInput(32168): [MotionEvent] ViewRootImpl windowName 'com.superapp/com.superapp.MainActivity', { action=ACTION_UP, id[0]=0, pointerCount=1, eventTime=32005409, downTime=32005344, phoneEventTime=21:29:36.550 } moveCount:0
+I/org.webrtc.Logging(32168): NativeLibrary: Loading native library: jingle_peerconnection_so
+I/org.webrtc.Logging(32168): NativeLibrary: Loading library: jingle_peerconnection_so
+D/nativeloader(32168): Load /data/app/~~bwVXz6F3jdr3usbA3Uud1Q==/com.superapp-HookukgKOVOqzWK83KhK1w==/base.apk!/lib/arm64-v8a/libjingle_peerconnection_so.so using class loader ns clns-7 (caller=/data/app/~~bwVXz6F3jdr3usbA3Uud1Q==/com.superapp-HookukgKOVOqzWK83KhK1w==/base.apk!classes23.dex): ok
+I/org.webrtc.Logging(32168): PeerConnectionFactory: PeerConnectionFactory was initialized without an injected Loggable. Any existing Loggable will be deleted.
+I/AudioEffect(32168): queryNumberEffects(): *numEffects = 24, ret = 0
+I/org.webrtc.Logging(32168): WebRtcAudioManagerExternal: Sample rate is set to 48000 Hz
+I/org.webrtc.Logging(32168): WebRtcAudioManagerExternal: Sample rate is set to 48000 Hz
+I/org.webrtc.Logging(32168): JavaAudioDeviceModule: createAudioDeviceModule
+I/org.webrtc.Logging(32168): JavaAudioDeviceModule: HW NS will be used.
+I/org.webrtc.Logging(32168): JavaAudioDeviceModule: HW AEC will be used.
+I/org.webrtc.Logging(32168): JavaAudioDeviceModule: Low latency mode will be used.
+I/org.webrtc.Logging(32168): WebRtcAudioEffectsExternal: ctor@[name=main, id=2]
+I/org.webrtc.Logging(32168): WebRtcAudioRecordExternal: ctor@[name=main, id=2]
+I/org.webrtc.Logging(32168): WebRtcAudioTrackExternal: ctor@[name=main, id=2]
+I/org.webrtc.Logging(32168): JavaAudioDeviceModule: setNoiseSuppressorEnabled: true
+W/org.webrtc.Logging(32168): WebRtcAudioRecordExternal: SetNoiseSuppressorEnabled(true)
+E/org.webrtc.Logging(32168): WebRtcAudioEffectsExternal: Attempting to enable or disable nonexistent NoiseSuppressor.
+D/libMEOW (32168): applied 1 plugins for [com.superapp]:
+D/libMEOW (32168):   plugin 1: [libMEOW_gift.so]:
+I/org.webrtc.Logging(32168): EglBase14Impl: Using OpenGL ES version 2
+W/AudioCapabilities(32168): Unsupported mime audio/x-adpcm-dvi-ima
+W/AudioCapabilities(32168): Unsupported mime audio/x-adpcm-dvi-ima
+W/AudioCapabilities(32168): Unsupported mime audio/x-adpcm-ms
+W/AudioCapabilities(32168): Unsupported mime audio/x-adpcm-ms
+W/AudioCapabilities(32168): Unsupported mime audio/alac
+W/AudioCapabilities(32168): Unsupported mime audio/alac
+W/VideoCapabilities(32168): Unsupported mime image/vnd.android.heic
+W/VideoCapabilities(32168): Unsupported mime image/vnd.android.heic
+W/VideoCapabilities(32168): Unsupported mime image/vnd.android.heic
+W/VideoCapabilities(32168): Unsupported mime image/vnd.android.heic
+W/VideoCapabilities(32168): Unsupported mime video/dolby-vision
+W/VideoCapabilities(32168): Unsupported mime video/dolby-vision
+W/VideoCapabilities(32168): Unsupported mime video/dolby-vision
+W/VideoCapabilities(32168): Unsupported mime video/dolby-vision
+W/VideoCapabilities(32168): Unrecognized profile/level 32768/256 for video/mp4v-es
+W/VideoCapabilities(32168): Unrecognized profile/level 32768/256 for video/mp4v-es
+I/org.webrtc.Logging(32168): WebRtcAudioRecordExternal: enableBuiltInAEC(true)
+I/org.webrtc.Logging(32168): WebRtcAudioEffectsExternal: setAEC(true)
+I/org.webrtc.Logging(32168): WebRtcAudioRecordExternal: enableBuiltInNS(true)
+I/org.webrtc.Logging(32168): WebRtcAudioEffectsExternal: setNS(true)
+I/org.webrtc.Logging(32168): PeerConnectionFactory: onNetworkThreadReady
+I/org.webrtc.Logging(32168): PeerConnectionFactory: onWorkerThreadReady
+I/org.webrtc.Logging(32168): PeerConnectionFactory: onSignalingThreadReady
+D/libMEOW (32168): meow new tls: 0x6f3da46370
+D/libMEOW (32168): applied 1 plugins for [com.superapp]:
+D/libMEOW (32168):   plugin 1: [libMEOW_gift.so]:
+I/org.webrtc.Logging(32168): EglBase14Impl: Using OpenGL ES version 2
+I/org.webrtc.Logging(32168): EglRenderer: Initializing EglRenderer
+D/libMEOW (32168): meow new tls: 0x6f3da66390
+D/libMEOW (32168): applied 1 plugins for [com.superapp]:
+D/libMEOW (32168):   plugin 1: [libMEOW_gift.so]:
+I/org.webrtc.Logging(32168): EglBase14Impl: Using OpenGL ES version 2
+I/org.webrtc.Logging(32168): EglRenderer: Initializing EglRenderer
+W/PersistentConnection(32168): pc_0 - Firebase Database connection was forcefully killed by the server. Will not attempt reconnect. Reason: Database lives in a different region. Please change your database URL to https://superapp-9d985-default-rtdb.europe-west1.firebasedatabase.app
+I/MIUIInput(32168): [MotionEvent] ViewRootImpl windowName 'com.superapp/com.superapp.MainActivity', { action=ACTION_DOWN, id[0]=0, pointerCount=1, eventTime=32006574, downTime=32006574, phoneEventTime=21:29:37.714 } moveCount:0
+I/MIUIInput(32168): [MotionEvent] ViewRootImpl windowName 'com.superapp/com.superapp.MainActivity', { action=ACTION_UP, id[0]=0, pointerCount=1, eventTime=32006649, downTime=32006574, phoneEventTime=21:29:37.789 } moveCount:0
+I/FlutterWebRTCPlugin(32168): getUserMedia(audio): mandatory: [], optional: [googNoiseSuppression: true, googEchoCancellation: true, echoCancellation: true, googEchoCancellation2: true, googDAEchoCancellation: true]
+I/FlutterWebRTCPlugin(32168): getUserMedia(video): ConstraintsMap{mMap={frameRate={ideal=30}, width={ideal=1280}, height={ideal=720}}}
+I/CameraManagerGlobal(32168): Connecting to camera service
+D/CameraExtStub(32168): init android.hardware.camera2.impl.CameraExtImplXiaoMi
+D/CameraInjector(32168): waitForResult:
+D/CameraInjector(32168): updateCloudCameraControllerInfoAsync: E
+D/CameraInjector(32168): updateCloudCameraControllerInfoAsync: X
+W/CameraExtImplXiaoMi(32168): ignore the status update of camera: 2
+D/CameraInjector(32168): updateCloudCameraControllerInfoAsync: has aleardy start update task.
+D/CameraInjector(32168): waitForResult:
+W/CameraExtImplXiaoMi(32168): ignore the status update of camera: 3
+D/CameraInjector(32168): updateCloudCameraControllerInfoAsync: has aleardy start update task.
+D/CameraInjector(32168): waitForResult:
+W/CameraExtImplXiaoMi(32168): ignore the status update of camera: 4
+D/CameraInjector(32168): updateCloudCameraControllerInfoAsync: has aleardy start update task.
+D/CameraInjector(32168): waitForResult:
+D/CameraInjector(32168): updateCloudCameraControllerInfoAsync: has aleardy start update task.
+D/CameraInjector(32168): waitForResult:
+W/CameraManagerGlobal(32168): ignore the torch status update of camera: 2
+D/CameraInjector(32168): updateCloudCameraControllerInfoAsync: has aleardy start update task.
+D/CameraInjector(32168): waitForResult:
+W/CameraManagerGlobal(32168): ignore the torch status update of camera: 3
+D/CameraInjector(32168): updateCloudCameraControllerInfoAsync: has aleardy start update task.
+D/CameraInjector(32168): waitForResult:
+W/CameraManagerGlobal(32168): ignore the torch status update of camera: 4
+D/FlutterWebRTCPlugin(32168): Creating video capturer using Camera2 API.
+D/CameraInjector(32168): updateCloudCameraControllerInfoAsync: has aleardy start update task.
+D/CameraInjector(32168): waitForResult:
+D/CameraInjector(32168): updateCloudCameraControllerInfoAsync: has aleardy start update task.
+D/CameraInjector(32168): waitForResult:
+D/FlutterWebRTCPlugin(32168): Create front camera 1 succeeded
+D/libMEOW (32168): meow new tls: 0x6f3dad6400
+D/libMEOW (32168): applied 1 plugins for [com.superapp]:
+D/libMEOW (32168):   plugin 1: [libMEOW_gift.so]:
+I/org.webrtc.Logging(32168): EglBase14Impl: Using OpenGL ES version 2
+D/BufferQueueConsumer(32168): [](id:7da800000002,api:0,p:-1,c:32168) connect: controlledByApp=true
+I/org.webrtc.Logging(32168): Camera2Enumerator: Get supported formats for camera index 1.
+I/org.webrtc.Logging(32168): Camera2Enumerator: Format: 2304x1728@30000
+I/org.webrtc.Logging(32168): Camera2Enumerator: Format: 2304x1296@30000
+I/org.webrtc.Logging(32168): Camera2Enumerator: Format: 1728x1728@30000
+I/org.webrtc.Logging(32168): Camera2Enumerator: Format: 1920x1440@30000
+I/org.webrtc.Logging(32168): Camera2Enumerator: Format: 2304x1040@30000
+I/org.webrtc.Logging(32168): Camera2Enumerator: Format: 1920x1152@30000
+I/org.webrtc.Logging(32168): Camera2Enumerator: Format: 1920x1088@30000
+I/org.webrtc.Logging(32168): Camera2Enumerator: Format: 1920x1080@30000
+I/org.webrtc.Logging(32168): Camera2Enumerator: Format: 1600x1200@30000
+I/org.webrtc.Logging(32168): Camera2Enumerator: Format: 1440x1088@30000
+I/org.webrtc.Logging(32168): Camera2Enumerator: Format: 1440x1080@30000
+I/org.webrtc.Logging(32168): Camera2Enumerator: Format: 1600x900@30000
+I/org.webrtc.Logging(32168): Camera2Enumerator: Format: 1200x1200@30000
+I/org.webrtc.Logging(32168): Camera2Enumerator: Format: 1280x960@30000
+I/org.webrtc.Logging(32168): Camera2Enumerator: Format: 1080x1080@30000
+I/org.webrtc.Logging(32168): Camera2Enumerator: Format: 1600x720@30000
+I/org.webrtc.Logging(32168): Camera2Enumerator: Format: 1440x720@30000
+I/org.webrtc.Logging(32168): Camera2Enumerator: Format: 1280x720@30000
+I/org.webrtc.Logging(32168): Camera2Enumerator: Format: 960x720@30000
+I/org.webrtc.Logging(32168): Camera2Enumerator: Format: 720x480@30000
+I/org.webrtc.Logging(32168): Camera2Enumerator: Format: 640x480@30000
+I/org.webrtc.Logging(32168): Camera2Enumerator: Format: 640x360@30000
+I/org.webrtc.Logging(32168): Camera2Enumerator: Format: 352x288@30000
+I/org.webrtc.Logging(32168): Camera2Enumerator: Format: 320x240@30000
+I/org.webrtc.Logging(32168): Camera2Enumerator: Format: 192x144@30000
+I/org.webrtc.Logging(32168): Camera2Enumerator: Format: 176x144@30000
+I/org.webrtc.Logging(32168): Camera2Enumerator: Format: 192x108@30000
+I/org.webrtc.Logging(32168): Camera2Enumerator: Format: 160x96@30000
+I/org.webrtc.Logging(32168): Camera2Enumerator: Get supported formats for camera index 1 done. Time spent: 10 ms.
+I/org.webrtc.Logging(32168): CameraCapturer: startCapture: 1280x720@30
+D/FlutterWebRTCPlugin(32168): CameraEventsHandler.waitForCameraOpen
+I/org.webrtc.Logging(32168): Camera2Session: Create new camera2 session on camera 1
+I/org.webrtc.Logging(32168): Camera2Session: start
+I/org.webrtc.Logging(32168): Camera2Session: Available preview sizes: [2304x1728, 2304x1296, 1728x1728, 1920x1440, 2304x1040, 1920x1152, 1920x1088, 1920x1080, 1600x1200, 1440x1088, 1440x1080, 1600x900, 1200x1200, 1280x960, 1080x1080, 1600x720, 1440x720, 1280x720, 960x720, 720x480, 640x480, 640x360, 352x288, 320x240, 192x144, 176x144, 192x108, 160x96]
+I/org.webrtc.Logging(32168): Camera2Session: Available fps ranges: [[10.0:10.0], [15.0:15.0], [15.0:20.0], [20.0:20.0], [5.0:30.0], [30.0:30.0]]
+I/org.webrtc.Logging(32168): Camera2Session: Using capture format: 1280x720@[5.0:30.0]
+I/org.webrtc.Logging(32168): Camera2Session: Opening camera 1
+D/FlutterWebRTCPlugin(32168): CameraEventsHandler.onCameraOpening: cameraName=1
+W/EpFrameworkFactory(32168): activated: false jar exist: false
+W/EpFrameworkFactory(32168): activated: false jar exist: false
+D/CameraExtImplXiaoMi(32168): initCameraDevice: 1
+I/CameraManager(32168): Open camera top activityName is com.superapp.MainActivity
+I/org.webrtc.Logging(32168): Camera2Session: Camera opened.
+D/CameraDevice-JV-1(32168): waitUntilIdle: E. id = 1
+D/CameraDevice-JV-1(32168): waitUntilIdle: X
+I/org.webrtc.Logging(32168): Camera2Session: Camera capture session configured.
+I/org.webrtc.Logging(32168): Camera2Session: Using video stabilization.
+I/org.webrtc.Logging(32168): Camera2Session: Auto-focus is not available.
+I/org.webrtc.Logging(32168): Camera2Session: Camera device successfully started.
+I/org.webrtc.Logging(32168): CameraCapturer: Create session done. Switch state: IDLE
+I/org.webrtc.Logging(32168): SurfaceTextureHelper: Setting listener to org.webrtc.Camera2Session$CaptureSessionCallback$$ExternalSyntheticLambda0@4e0c467
+I/com.superapp(32168): createIfNeeded: Recreate new EGLImage since dataspace changed
+D/FlutterWebRTCPlugin(32168): CameraEventsHandler.onFirstFrameAvailable
+D/FlutterWebRTCPlugin(32168): Target: 1280x720@30, Actual: 1280x720@30
+D/FlutterWebRTCPlugin(32168): MediaStream id: 9cf0d909-34ea-49bf-8d64-2f2bd7fa1f6c
+I/com.superapp(32168): createIfNeeded: Recreate new EGLImage since dataspace changed
+I/com.superapp(32168): createIfNeeded: Recreate new EGLImage since dataspace changed
+W/FlutterWebRTCPlugin(32168): FlutterRTCVideoRenderer.setVideoTrack, set video track to e5a47666-0014-4a49-972b-ade59dd4f0ea
+I/org.webrtc.Logging(32168): EglRenderer: Releasing.
+I/org.webrtc.Logging(32168): EglRenderer: eglBase detach and release.
+I/org.webrtc.Logging(32168): EglRenderer: Releasing done.
+D/libMEOW (32168): meow new tls: 0x6f3db16440
+D/libMEOW (32168): applied 1 plugins for [com.superapp]:
+D/libMEOW (32168):   plugin 1: [libMEOW_gift.so]:
+I/org.webrtc.Logging(32168): EglBase14Impl: Using OpenGL ES version 2
+D/libMEOW (32168): meow delete tls: 0x6f3da46370
+I/com.superapp(32168): createIfNeeded: Recreate new EGLImage since dataspace changed
+I/org.webrtc.Logging(32168): EglRenderer: Initializing EglRenderer
+I/com.superapp(32168): createIfNeeded: Recreate new EGLImage since dataspace changed
+D/BufferQueueConsumer(32168): [](id:7da800000003,api:0,p:-1,c:32168) connect: controlledByApp=true
+I/com.superapp(32168): createIfNeeded: Recreate new EGLImage since dataspace changed
+I/com.superapp(32168): createIfNeeded: Recreate new EGLImage since dataspace changed
+I/com.superapp(32168): createIfNeeded: Recreate new EGLImage since dataspace changed
+I/org.webrtc.Logging(32168): CameraStatistics: Camera fps: 24.
+I/org.webrtc.Logging(32168): EglRenderer: Duration: 4003 ms. Frames received: 0. Dropped: 0. Rendered: 0. Render fps: ,0. Average render time: NA. Average swapBuffer time: NA.
+I/org.webrtc.Logging(32168): CameraStatistics: Camera fps: 30.
+I/org.webrtc.Logging(32168): EglRenderer: Duration: 4001 ms. Frames received: 119. Dropped: 0. Rendered: 119. Render fps: 29,7. Average render time: 2004 us. Average swapBuffer time: 1548 us.
+I/org.webrtc.Logging(32168): CameraStatistics: Camera fps: 30.
+I/org.webrtc.Logging(32168): EglRenderer: Duration: 4003 ms. Frames received: 0. Dropped: 0. Rendered: 0. Render fps: ,0. Average render time: NA. Average swapBuffer time: NA.
+I/org.webrtc.Logging(32168): CameraStatistics: Camera fps: 30.
+I/org.webrtc.Logging(32168): EglRenderer: Duration: 4003 ms. Frames received: 120. Dropped: 0. Rendered: 120. Render fps: 30,0. Average render time: 1694 us. Average swapBuffer time: 1614 us.
+I/org.webrtc.Logging(32168): CameraStatistics: Camera fps: 30.
+çizim başlat dedim ve çizim yerine gir deiğimde
+inActivity', { action=ACTION_DOWN, id[0]=0, pointerCount=1, eventTime=32037232, downTime=32037232, phoneEventTime=21:30:08.373 } moveCount:0
+I/MIUIInput(32168): [MotionEvent] ViewRootImpl windowName 'com.superapp/com.superapp.MainActivity', { action=ACTION_UP, id[0]=0, pointerCount=1, eventTime=32037308, downTime=32037232, phoneEventTime=21:30:08.449 } moveCount:0
+I/org.webrtc.Logging(32168): EglRenderer: Duration: 4003 ms. Frames received: 0. Dropped: 0. Rendered: 0. Render fps: ,0. Average render time: NA. Average swapBuffer time: NA.
+I/MIUIInput(32168): [MotionEvent] ViewRootImpl windowName 'com.superapp/com.superapp.MainActivity', { action=ACTION_DOWN, id[0]=0, pointerCount=1, eventTime=32038762, downTime=32038762, phoneEventTime=21:30:09.903 } moveCount:0
+I/MIUIInput(32168): [MotionEvent] ViewRootImpl windowName 'com.superapp/com.superapp.MainActivity', { action=ACTION_UP, id[0]=0, pointerCount=1, eventTime=32038838, downTime=32038762, phoneEventTime=21:30:09.979 } moveCount:1
+I/org.webrtc.Logging(32168): CameraStatistics: Camera fps: 30.
+Another exception was thrown: A RenderFlex overflowed by 38 pixels on the right.
+Another exception was thrown: A RenderFlex overflowed by 33 pixels on the right.
+Another exception was thrown: A RenderFlex overflowed by 65 pixels on the right.
+Another exception was thrown: A RenderFlex overflowed by 59 pixels on the right.
+Another exception was thrown: A RenderFlex overflowed by 67 pixels on the right.
+I/org.webrtc.Logging(32168): EglRenderer: Duration: 4002 ms. Frames received: 120. Dropped: 0. Rendered: 120. Render fps: 30,0. Average render time: 2061 us. Average swapBuffer time: 1972 us.
+I/org.webrtc.Logging(32168): CameraStatistics: Camera fps: 30.
+I/org.webrtc.Logging(32168): EglRenderer: Duration: 4004 ms. Frames received: 0. Dropped: 0. Rendered: 0. Render fps: ,0. Average render time: NA. Average swapBuffer time: NA.
+I/MIUIInput(32168): [MotionEvent] ViewRootImpl windowName 'com.superapp/com.superapp.MainActivity', { action=ACTION_DOWN, id[0]=0, pointerCount=1, eventTime=32042628, downTime=32042628, phoneEventTime=21:30:13.769 } moveCount:0
+I/MIUIInput(32168): [MotionEvent] ViewRootImpl windowName 'com.superapp/com.superapp.MainActivity', { action=ACTION_UP, id[0]=0, pointerCount=1, eventTime=32042674, downTime=32042628, phoneEventTime=21:30:13.815 } moveCount:0
+I/org.webrtc.Logging(32168): CameraStatistics: Camera fps: 30.
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~GM477XoKd_2xqzT99aH_MQ==/com.google.android.marvin.talkback-sP0k9ubKO2-k2W1zsfryfQ==/base.apk' with 1 weak references
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~GM477XoKd_2xqzT99aH_MQ==/com.google.android.marvin.talkback-sP0k9ubKO2-k2W1zsfryfQ==/split_config.arm64_v8a.apk' with 1 weak references
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~Ea9N5o38cKA-AeSDjjdgKg==/ai.x.grok-Sq9wuZAx33q2y1olTG84Sw==/base.apk' with 1 weak references
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~Ea9N5o38cKA-AeSDjjdgKg==/ai.x.grok-Sq9wuZAx33q2y1olTG84Sw==/split_config.arm64_v8a.apk' with 1 weak references
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~Ea9N5o38cKA-AeSDjjdgKg==/ai.x.grok-Sq9wuZAx33q2y1olTG84Sw==/split_config.tr.apk' with 1 weak references
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~Ea9N5o38cKA-AeSDjjdgKg==/ai.x.grok-Sq9wuZAx33q2y1olTG84Sw==/split_config.xxhdpi.apk' with 1 weak references
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~gLnwLufqP4PA5HO93JtnUQ==/com.google.android.apps.translate-km13qhNuhDOBnO6dhwxgNw==/base.apk' with 1 weak references
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~g7zhoagKV7iixyZAEbifBg==/com.microsoft.emmx-vr3cu9SjxRXkh46cILfnjg==/base.apk' with 1 weak references
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~g7zhoagKV7iixyZAEbifBg==/com.microsoft.emmx-vr3cu9SjxRXkh46cILfnjg==/split_chrome.apk' with 1 weak references
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~g7zhoagKV7iixyZAEbifBg==/com.microsoft.emmx-vr3cu9SjxRXkh46cILfnjg==/split_config.tr.apk' with 1 weak references
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~g7zhoagKV7iixyZAEbifBg==/com.microsoft.emmx-vr3cu9SjxRXkh46cILfnjg==/split_on_demand.apk' with 1 weak references
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~fuJMkdskn0Q0wjq1hZQr3Q==/com.openai.chatgpt-nffif4eh9tp9Kbq_nzLZbA==/base.apk' with 1 weak references
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~fuJMkdskn0Q0wjq1hZQr3Q==/com.openai.chatgpt-nffif4eh9tp9Kbq_nzLZbA==/split_config.arm64_v8a.apk' with 1 weak references
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~fuJMkdskn0Q0wjq1hZQr3Q==/com.openai.chatgpt-nffif4eh9tp9Kbq_nzLZbA==/split_config.tr.apk' with 1 weak references
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~fuJMkdskn0Q0wjq1hZQr3Q==/com.openai.chatgpt-nffif4eh9tp9Kbq_nzLZbA==/split_config.xxhdpi.apk' with 1 weak references
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~t65MG9HL4WaLlvWATpAy5A==/com.opera.browser-a6IiPnasW6gaG9it4TFBgg==/base.apk' with 1 weak references
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~t65MG9HL4WaLlvWATpAy5A==/com.opera.browser-a6IiPnasW6gaG9it4TFBgg==/split_config.arm64_v8a.apk' with 1 weak references
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~t65MG9HL4WaLlvWATpAy5A==/com.opera.browser-a6IiPnasW6gaG9it4TFBgg==/split_config.tr.apk' with 1 weak references
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~t65MG9HL4WaLlvWATpAy5A==/com.opera.browser-a6IiPnasW6gaG9it4TFBgg==/split_config.xxhdpi.apk' with 1 weak references
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~t65MG9HL4WaLlvWATpAy5A==/com.opera.browser-a6IiPnasW6gaG9it4TFBgg==/split_livescore.apk' with 1 weak references
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~t65MG9HL4WaLlvWATpAy5A==/com.opera.browser-a6IiPnasW6gaG9it4TFBgg==/split_pangle_ads.apk' with 1 weak references
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~t65MG9HL4WaLlvWATpAy5A==/com.opera.browser-a6IiPnasW6gaG9it4TFBgg==/split_pangle_ads.config.arm64_v8a.apk' with 1 weak references
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~t65MG9HL4WaLlvWATpAy5A==/com.opera.browser-a6IiPnasW6gaG9it4TFBgg==/split_pangle_ads.config.tr.apk' with 1 weak references
+I/org.webrtc.Logging(32168): EglRenderer: Duration: 4002 ms. Frames received: 120. Dropped: 0. Rendered: 120. Render fps: 30,0. Average render time: 2106 us. Average swapBuffer time: 2156 us.
+I/org.webrtc.Logging(32168): CameraStatistics: Camera fps: 30.
+I/org.webrtc.Logging(32168): EglRenderer: Duration: 4004 ms. Frames received: 0. Dropped: 0. Rendered: 0. Render fps: ,0. Average render time: NA. Average swapBuffer time: NA.
+I/org.webrtc.Logging(32168): CameraStatistics: Camera fps: 30.
+I/org.webrtc.Logging(32168): EglRenderer: Duration: 4003 ms. Frames received: 120. Dropped: 0. Rendered: 119. Render fps: 29,7. Average render time: 1881 us. Average swapBuffer time: 2160 us.
+I/org.webrtc.Logging(32168): CameraStatistics: Camera fps: 30.
+çizim yap dediğimde
+er time: 1483 us.
+I/MIUIInput(32168): [MotionEvent] ViewRootImpl windowName 'com.superapp/com.superapp.MainActivity', { action=ACTION_DOWN, id[0]=0, pointerCount=1, eventTime=32032433, downTime=32032433, phoneEventTime=21:30:03.574 } moveCount:0
+I/MIUIInput(32168): [MotionEvent] ViewRootImpl windowName 'com.superapp/com.superapp.MainActivity', { action=ACTION_UP, id[0]=0, pointerCount=1, eventTime=32032497, downTime=32032433, phoneEventTime=21:30:03.637 } moveCount:0
+I/org.webrtc.Logging(32168): CameraStatistics: Camera fps: 30.
+I/org.webrtc.Logging(32168): EglRenderer: Duration: 4004 ms. Frames received: 0. Dropped: 0. Rendered: 0. Render fps: ,0. Average render time: NA. Average swapBuffer time: NA.
+I/org.webrtc.Logging(32168): CameraStatistics: Camera fps: 30.
+I/org.webrtc.Logging(32168): EglRenderer: Duration: 4003 ms. Frames received: 120. Dropped: 0. Rendered: 120. Render fps: 30,0. Average render time: 1752 us. Average swapBuffer time: 1842 us.
+I/org.webrtc.Logging(32168): CameraStatistics: Camera fps: 30.
+I/MIUIInput(32168): [MotionEvent] ViewRootImpl windowName 'com.superapp/com.superapp.MainActivity', { action=ACTION_DOWN, id[0]=0, pointerCount=1, eventTime=32037232, downTime=32037232, phoneEventTime=21:30:08.373 } moveCount:0
+I/MIUIInput(32168): [MotionEvent] ViewRootImpl windowName 'com.superapp/com.superapp.MainActivity', { action=ACTION_UP, id[0]=0, pointerCount=1, eventTime=32037308, downTime=32037232, phoneEventTime=21:30:08.449 } moveCount:0
+I/org.webrtc.Logging(32168): EglRenderer: Duration: 4003 ms. Frames received: 0. Dropped: 0. Rendered: 0. Render fps: ,0. Average render time: NA. Average swapBuffer time: NA.
+I/MIUIInput(32168): [MotionEvent] ViewRootImpl windowName 'com.superapp/com.superapp.MainActivity', { action=ACTION_DOWN, id[0]=0, pointerCount=1, eventTime=32038762, downTime=32038762, phoneEventTime=21:30:09.903 } moveCount:0
+I/MIUIInput(32168): [MotionEvent] ViewRootImpl windowName 'com.superapp/com.superapp.MainActivity', { action=ACTION_UP, id[0]=0, pointerCount=1, eventTime=32038838, downTime=32038762, phoneEventTime=21:30:09.979 } moveCount:1
+I/org.webrtc.Logging(32168): CameraStatistics: Camera fps: 30.
+Another exception was thrown: A RenderFlex overflowed by 38 pixels on the right.
+Another exception was thrown: A RenderFlex overflowed by 33 pixels on the right.
+Another exception was thrown: A RenderFlex overflowed by 65 pixels on the right.
+Another exception was thrown: A RenderFlex overflowed by 59 pixels on the right.
+Another exception was thrown: A RenderFlex overflowed by 67 pixels on the right.
+I/org.webrtc.Logging(32168): EglRenderer: Duration: 4002 ms. Frames received: 120. Dropped: 0. Rendered: 120. Render fps: 30,0. Average render time: 2061 us. Average swapBuffer time: 1972 us.
+I/org.webrtc.Logging(32168): CameraStatistics: Camera fps: 30.
+I/org.webrtc.Logging(32168): EglRenderer: Duration: 4004 ms. Frames received: 0. Dropped: 0. Rendered: 0. Render fps: ,0. Average render time: NA. Average swapBuffer time: NA.
+I/MIUIInput(32168): [MotionEvent] ViewRootImpl windowName 'com.superapp/com.superapp.MainActivity', { action=ACTION_DOWN, id[0]=0, pointerCount=1, eventTime=32042628, downTime=32042628, phoneEventTime=21:30:13.769 } moveCount:0
+I/MIUIInput(32168): [MotionEvent] ViewRootImpl windowName 'com.superapp/com.superapp.MainActivity', { action=ACTION_UP, id[0]=0, pointerCount=1, eventTime=32042674, downTime=32042628, phoneEventTime=21:30:13.815 } moveCount:0
+I/org.webrtc.Logging(32168): CameraStatistics: Camera fps: 30.
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~GM477XoKd_2xqzT99aH_MQ==/com.google.android.marvin.talkback-sP0k9ubKO2-k2W1zsfryfQ==/base.apk' with 1 weak references
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~GM477XoKd_2xqzT99aH_MQ==/com.google.android.marvin.talkback-sP0k9ubKO2-k2W1zsfryfQ==/split_config.arm64_v8a.apk' with 1 weak references
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~Ea9N5o38cKA-AeSDjjdgKg==/ai.x.grok-Sq9wuZAx33q2y1olTG84Sw==/base.apk' with 1 weak references
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~Ea9N5o38cKA-AeSDjjdgKg==/ai.x.grok-Sq9wuZAx33q2y1olTG84Sw==/split_config.arm64_v8a.apk' with 1 weak references
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~Ea9N5o38cKA-AeSDjjdgKg==/ai.x.grok-Sq9wuZAx33q2y1olTG84Sw==/split_config.tr.apk' with 1 weak references
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~Ea9N5o38cKA-AeSDjjdgKg==/ai.x.grok-Sq9wuZAx33q2y1olTG84Sw==/split_config.xxhdpi.apk' with 1 weak references
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~gLnwLufqP4PA5HO93JtnUQ==/com.google.android.apps.translate-km13qhNuhDOBnO6dhwxgNw==/base.apk' with 1 weak references
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~g7zhoagKV7iixyZAEbifBg==/com.microsoft.emmx-vr3cu9SjxRXkh46cILfnjg==/base.apk' with 1 weak references
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~g7zhoagKV7iixyZAEbifBg==/com.microsoft.emmx-vr3cu9SjxRXkh46cILfnjg==/split_chrome.apk' with 1 weak references
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~g7zhoagKV7iixyZAEbifBg==/com.microsoft.emmx-vr3cu9SjxRXkh46cILfnjg==/split_config.tr.apk' with 1 weak references
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~g7zhoagKV7iixyZAEbifBg==/com.microsoft.emmx-vr3cu9SjxRXkh46cILfnjg==/split_on_demand.apk' with 1 weak references
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~fuJMkdskn0Q0wjq1hZQr3Q==/com.openai.chatgpt-nffif4eh9tp9Kbq_nzLZbA==/base.apk' with 1 weak references
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~fuJMkdskn0Q0wjq1hZQr3Q==/com.openai.chatgpt-nffif4eh9tp9Kbq_nzLZbA==/split_config.arm64_v8a.apk' with 1 weak references
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~fuJMkdskn0Q0wjq1hZQr3Q==/com.openai.chatgpt-nffif4eh9tp9Kbq_nzLZbA==/split_config.tr.apk' with 1 weak references
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~fuJMkdskn0Q0wjq1hZQr3Q==/com.openai.chatgpt-nffif4eh9tp9Kbq_nzLZbA==/split_config.xxhdpi.apk' with 1 weak references
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~t65MG9HL4WaLlvWATpAy5A==/com.opera.browser-a6IiPnasW6gaG9it4TFBgg==/base.apk' with 1 weak references
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~t65MG9HL4WaLlvWATpAy5A==/com.opera.browser-a6IiPnasW6gaG9it4TFBgg==/split_config.arm64_v8a.apk' with 1 weak references
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~t65MG9HL4WaLlvWATpAy5A==/com.opera.browser-a6IiPnasW6gaG9it4TFBgg==/split_config.tr.apk' with 1 weak references
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~t65MG9HL4WaLlvWATpAy5A==/com.opera.browser-a6IiPnasW6gaG9it4TFBgg==/split_config.xxhdpi.apk' with 1 weak references
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~t65MG9HL4WaLlvWATpAy5A==/com.opera.browser-a6IiPnasW6gaG9it4TFBgg==/split_livescore.apk' with 1 weak references
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~t65MG9HL4WaLlvWATpAy5A==/com.opera.browser-a6IiPnasW6gaG9it4TFBgg==/split_pangle_ads.apk' with 1 weak references
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~t65MG9HL4WaLlvWATpAy5A==/com.opera.browser-a6IiPnasW6gaG9it4TFBgg==/split_pangle_ads.config.arm64_v8a.apk' with 1 weak references
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~t65MG9HL4WaLlvWATpAy5A==/com.opera.browser-a6IiPnasW6gaG9it4TFBgg==/split_pangle_ads.config.tr.apk' with 1 weak references
+I/org.webrtc.Logging(32168): EglRenderer: Duration: 4002 ms. Frames received: 120. Dropped: 0. Rendered: 120. Render fps: 30,0. Average render time: 2106 us. Average swapBuffer time: 2156 us.
+I/org.webrtc.Logging(32168): CameraStatistics: Camera fps: 30.
+I/org.webrtc.Logging(32168): EglRenderer: Duration: 4004 ms. Frames received: 0. Dropped: 0. Rendered: 0. Render fps: ,0. Average render time: NA. Average swapBuffer time: NA.
+I/org.webrtc.Logging(32168): CameraStatistics: Camera fps: 30.
+I/org.webrtc.Logging(32168): EglRenderer: Duration: 4003 ms. Frames received: 120. Dropped: 0. Rendered: 119. Render fps: 29,7. Average render time: 1881 us. Average swapBuffer time: 2160 us.
+I/org.webrtc.Logging(32168): CameraStatistics: Camera fps: 30.
+I/org.webrtc.Logging(32168): EglRenderer: Duration: 4008 ms. Frames received: 0. Dropped: 0. Rendered: 0. Render fps: ,0. Average render time: NA. Average swapBuffer time: NA.
+I/org.webrtc.Logging(32168): CameraStatistics: Camera fps: 30.
+I/org.webrtc.Logging(32168): EglRenderer: Duration: 4002 ms. Frames received: 119. Dropped: 0. Rendered: 120. Render fps: 30,0. Average render time: 2061 us. Average swapBuffer time: 2283 us.
+I/org.webrtc.Logging(32168): CameraStatistics: Camera fps: 30.
+I/org.webrtc.Logging(32168): EglRenderer: Duration: 4006 ms. Frames received: 0. Dropped: 0. Rendered: 0. Render fps: ,0. Average render time: NA. Average swapBuffer time: NA.
+I/org.webrtc.Logging(32168): CameraStatistics: Camera fps: 30.
+I/org.webrtc.Logging(32168): EglRenderer: Duration: 4002 ms. Frames received: 120. Dropped: 0. Rendered: 120. Render fps: 30,0. Average render time: 2594 us. Average swapBuffer time: 2533 us.
+I/org.webrtc.Logging(32168): CameraStatistics: Camera fps: 30.
+I/org.webrtc.Logging(32168): EglRenderer: Duration: 4004 ms. Frames received: 0. Dropped: 0. Rendered: 0. Render fps: ,0. Average render time: NA. Average swapBuffer time: NA.
+I/org.webrtc.Logging(32168): CameraStatistics: Camera fps: 30.
+I/org.webrtc.Logging(32168): EglRenderer: Duration: 4002 ms. Frames received: 120. Dropped: 0. Rendered: 120. Render fps: 30,0. Average render time: 2450 us. Average swapBuffer time: 2308 us.
+I/org.webrtc.Logging(32168): CameraStatistics: Camera fps: 30.
+I/org.webrtc.Logging(32168): EglRenderer: Duration: 4002 ms. Frames received: 0. Dropped: 0. Rendered: 0. Render fps: ,0. Average render time: NA. Average swapBuffer time: NA.
+I/org.webrtc.Logging(32168): CameraStatistics: Camera fps: 30.
+I/org.webrtc.Logging(32168): EglRenderer: Duration: 4009 ms. Frames received: 120. Dropped: 0. Rendered: 120. Render fps: 29,9. Average render time: 2661 us. Average swapBuffer time: 2453 us.
+I/org.webrtc.Logging(32168): CameraStatistics: Camera fps: 30.
+I/org.webrtc.Logging(32168): EglRenderer: Duration: 4003 ms. Frames received: 0. Dropped: 0. Rendered: 0. Render fps: ,0. Average render time: NA. Average swapBuffer time: NA.
+I/org.webrtc.Logging(32168): CameraStatistics: Camera fps: 30.
+I/org.webrtc.Logging(32168): EglRenderer: Duration: 4009 ms. Frames received: 120. Dropped: 0. Rendered: 120. Render fps: 29,9. Average render time: 2604 us. Average swapBuffer time: 2336 us.
+I/MIUIInput(32168): [MotionEvent] ViewRootImpl windowName 'com.superapp/com.superapp.MainActivity', { action=ACTION_DOWN, id[0]=0, pointerCount=1, eventTime=32067777, downTime=32067777, phoneEventTime=21:30:38.918 } moveCount:0
+I/MIUIInput(32168): [MotionEvent] ViewRootImpl windowName 'com.superapp/com.superapp.MainActivity', { action=ACTION_UP, id[0]=0, pointerCount=1, eventTime=32067864, downTime=32067777, phoneEventTime=21:30:39.005 } moveCount:2
+I/org.webrtc.Logging(32168): CameraStatistics: Camera fps: 30.
+I/MIUIInput(32168): [MotionEvent] ViewRootImpl windowName 'com.superapp/com.superapp.MainActivity', { action=ACTION_DOWN, id[0]=0, pointerCount=1, eventTime=32069211, downTime=32069211, phoneEventTime=21:30:40.351 } moveCount:0
+I/MIUIInput(32168): [MotionEvent] ViewRootImpl windowName 'com.superapp/com.superapp.MainActivity', { action=ACTION_UP, id[0]=0, pointerCount=1, eventTime=32069280, downTime=32069211, phoneEventTime=21:30:40.421 } moveCount:0
+I/org.webrtc.Logging(32168): EglRenderer: Duration: 4005 ms. Frames received: 0. Dropped: 0. Rendered: 0. Render fps: ,0. Average render time: NA. Average swapBuffer time: NA.
+I/MIUIInput(32168): [MotionEvent] ViewRootImpl windowName 'com.superapp/com.superapp.MainActivity', { action=ACTION_DOWN, id[0]=0, pointerCount=1, eventTime=32070342, downTime=32070342, phoneEventTime=21:30:41.483 } moveCount:0
+I/MIUIInput(32168): [MotionEvent] ViewRootImpl windowName 'com.superapp/com.superapp.MainActivity', { action=ACTION_UP, id[0]=0, pointerCount=1, eventTime=32070406, downTime=32070342, phoneEventTime=21:30:41.547 } moveCount:8
+I/ScrollIdentify(32168): on fling
+I/org.webrtc.Logging(32168): CameraStatistics: Camera fps: 30.
+I/org.webrtc.Logging(32168): EglRenderer: Duration: 4001 ms. Frames received: 118. Dropped: 0. Rendered: 118. Render fps: 29,5. Average render time: 1555 us. Average swapBuffer time: 1445 us.
+I/MIUIInput(32168): [MotionEvent] ViewRootImpl windowName 'com.superapp/com.superapp.MainActivity', { action=ACTION_DOWN, id[0]=0, pointerCount=1, eventTime=32072791, downTime=32072791, phoneEventTime=21:30:43.932 } moveCount:0
+I/MIUIInput(32168): [MotionEvent] ViewRootImpl windowName 'com.superapp/com.superapp.MainActivity', { action=ACTION_UP, id[0]=0, pointerCount=1, eventTime=32072843, downTime=32072791, phoneEventTime=21:30:43.984 } moveCount:0
+I/org.webrtc.Logging(32168): CameraStatistics: Camera fps: 30.
+I/org.webrtc.Logging(32168): EglRenderer: Duration: 4002 ms. Frames received: 0. Dropped: 0. Rendered: 0. Render fps: ,0. Average render time: NA. Average swapBuffer time: NA.
+I/MIUIInput(32168): [MotionEvent] ViewRootImpl windowName 'com.superapp/com.superapp.MainActivity', { action=ACTION_DOWN, id[0]=0, pointerCount=1, eventTime=32074542, downTime=32074542, phoneEventTime=21:30:45.683 } moveCount:0
+I/MIUIInput(32168): [MotionEvent] ViewRootImpl windowName 'com.superapp/com.superapp.MainActivity', { action=ACTION_UP, id[0]=0, pointerCount=1, eventTime=32074600, downTime=32074542, phoneEventTime=21:30:45.741 } moveCount:0
+I/org.webrtc.Logging(32168): CameraStatistics: Camera fps: 30.
+I/MIUIInput(32168): [MotionEvent] ViewRootImpl windowName 'com.superapp/com.superapp.MainActivity', { action=ACTION_DOWN, id[0]=0, pointerCount=1, eventTime=32075322, downTime=32075322, phoneEventTime=21:30:46.463 } moveCount:0
+I/MIUIInput(32168): [MotionEvent] ViewRootImpl windowName 'com.superapp/com.superapp.MainActivity', { action=ACTION_UP, id[0]=0, pointerCount=1, eventTime=32075392, downTime=32075322, phoneEventTime=21:30:46.533 } moveCount:0
+I/org.webrtc.Logging(32168): EglRenderer: Duration: 4001 ms. Frames received: 120. Dropped: 0. Rendered: 120. Render fps: 30,0. Average render time: 1746 us. Average swapBuffer time: 1702 us.
+I/MIUIInput(32168): [MotionEvent] ViewRootImpl windowName 'com.superapp/com.superapp.MainActivity', { action=ACTION_DOWN, id[0]=0, pointerCount=1, eventTime=32076235, downTime=32076235, phoneEventTime=21:30:47.375 } moveCount:0
+I/MIUIInput(32168): [MotionEvent] ViewRootImpl windowName 'com.superapp/com.superapp.MainActivity', { action=ACTION_UP, id[0]=0, pointerCount=1, eventTime=32076311, downTime=32076235, phoneEventTime=21:30:47.452 } moveCount:0
+I/MIUIInput(32168): [MotionEvent] ViewRootImpl windowName 'com.superapp/com.superapp.MainActivity', { action=ACTION_DOWN, id[0]=0, pointerCount=1, eventTime=32076886, downTime=32076886, phoneEventTime=21:30:48.027 } moveCount:0
+I/MIUIInput(32168): [MotionEvent] ViewRootImpl windowName 'com.superapp/com.superapp.MainActivity', { action=ACTION_UP, id[0]=0, pointerCount=1, eventTime=32076952, downTime=32076886, phoneEventTime=21:30:48.093 } moveCount:0
+I/org.webrtc.Logging(32168): CameraStatistics: Camera fps: 30.
+I/org.webrtc.Logging(32168): EglRenderer: Duration: 4004 ms. Frames received: 0. Dropped: 0. Rendered: 0. Render fps: ,0. Average render time: NA. Average swapBuffer time: NA.
+I/MIUIInput(32168): [MotionEvent] ViewRootImpl windowName 'com.superapp/com.superapp.MainActivity', { action=ACTION_DOWN, id[0]=0, pointerCount=1, eventTime=32077697, downTime=32077697, phoneEventTime=21:30:48.838 } moveCount:0
+I/MIUIInput(32168): [MotionEvent] ViewRootImpl windowName 'com.superapp/com.superapp.MainActivity', { action=ACTION_UP, id[0]=0, pointerCount=1, eventTime=32077767, downTime=32077697, phoneEventTime=21:30:48.908 } moveCount:0
+I/ImeTracker(32168): com.superapp:fd000152: onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser false
+I/HandWritingStubImpl(32168): refreshLastKeyboardType: 1
+I/HandWritingStubImpl(32168): getCurrentKeyboardType: 1
+D/InputMethodManager(32168): showSoftInput() view=io.flutter.embedding.android.FlutterView{9131b97 VFED..... .F....ID 0,0-1220,2712 #1 aid=1073741824} flags=0 reason=SHOW_SOFT_INPUT
+I/AssistStructure(32168): Flattened final assist data: 480 bytes, containing 1 windows, 3 views
+D/InputConnectionAdaptor(32168): The input method toggled cursor monitoring on
+D/InsetsController(32168): show(ime(), fromIme=true)
+D/ViewRootImplStubImpl(32168): requestedTypes: 8
+D/ViewRootImplStubImpl(32168): onAnimationStart
+W/InteractionJankMonitor(32168): Initializing without READ_DEVICE_CONFIG permission. enabled=false, interval=1, missedFrameThreshold=3, frameTimeThreshold=64, package=com.superapp
+D/ViewRootImplStubImpl(32168): onAnimationUpdate, value: 0.0
+D/FlutterJNI(32168): Sending viewport metrics to the engine.
+D/ViewRootImplStubImpl(32168): onAnimationUpdate, value: 0.04721027
+D/FlutterJNI(32168): Sending viewport metrics to the engine.
+D/ViewRootImplStubImpl(32168): onAnimationUpdate, value: 0.15904933
+D/FlutterJNI(32168): Sending viewport metrics to the engine.
+D/ViewRootImplStubImpl(32168): onAnimationUpdate, value: 0.29028025
+D/FlutterJNI(32168): Sending viewport metrics to the engine.
+D/ViewRootImplStubImpl(32168): onAnimationUpdate, value: 0.4181042
+D/FlutterJNI(32168): Sending viewport metrics to the engine.
+W/RenderInspector(32168): DequeueBuffer time out on com.superapp/com.superapp.MainActivity, count=1, avg=18 ms, max=18 ms.
+D/ViewRootImplStubImpl(32168): onAnimationUpdate, value: 0.53227955
+D/FlutterJNI(32168): Sending viewport metrics to the engine.
+D/ViewRootImplStubImpl(32168): onAnimationUpdate, value: 0.6293499
+D/FlutterJNI(32168): Sending viewport metrics to the engine.
+D/ViewRootImplStubImpl(32168): onAnimationUpdate, value: 0.70932806
+D/FlutterJNI(32168): Sending viewport metrics to the engine.
+D/ViewRootImplStubImpl(32168): onAnimationUpdate, value: 0.77383506
+D/FlutterJNI(32168): Sending viewport metrics to the engine.
+D/ViewRootImplStubImpl(32168): onAnimationUpdate, value: 0.825081
+D/FlutterJNI(32168): Sending viewport metrics to the engine.
+D/ViewRootImplStubImpl(32168): onAnimationUpdate, value: 0.8653432
+D/FlutterJNI(32168): Sending viewport metrics to the engine.
+D/ViewRootImplStubImpl(32168): onAnimationUpdate, value: 0.8967143
+D/FlutterJNI(32168): Sending viewport metrics to the engine.
+I/org.webrtc.Logging(32168): CameraStatistics: Camera fps: 30.
+D/ViewRootImplStubImpl(32168): onAnimationUpdate, value: 0.92100346
+D/FlutterJNI(32168): Sending viewport metrics to the engine.
+D/ViewRootImplStubImpl(32168): onAnimationUpdate, value: 0.93971765
+D/FlutterJNI(32168): Sending viewport metrics to the engine.
+D/ViewRootImplStubImpl(32168): onAnimationUpdate, value: 0.9540813
+D/FlutterJNI(32168): Sending viewport metrics to the engine.
+D/ViewRootImplStubImpl(32168): onAnimationUpdate, value: 0.9650729
+D/FlutterJNI(32168): Sending viewport metrics to the engine.
+D/ViewRootImplStubImpl(32168): onAnimationUpdate, value: 0.973464
+D/FlutterJNI(32168): Sending viewport metrics to the engine.
+D/ViewRootImplStubImpl(32168): onAnimationUpdate, value: 0.9798579
+D/FlutterJNI(32168): Sending viewport metrics to the engine.
+W/Firestore(32168): (25.1.4) [Firestore]: Listen for Query(target=Query(channels where participantsarray_containsv2c3sTwkr4biHCzDOh6qWKtov5k1 order by -updatedAt, -__name__);limitType=LIMIT_TO_FIRST) failed: Status{code=FAILED_PRECONDITION, description=The query requires an index. You can create it here: https://console.firebase.google.com/v1/r/project/superapp-9d985/firestore/indexes?create_composite=Ck9wcm9qZWN0cy9zdXBlcmFwcC05ZDk4NS9kYXRhYmFzZXMvKGRlZmF1bHQpL2NvbGxlY3Rpb25Hcm91cHMvY2hhbm5lbHMvaW5kZXhlcy9fEAEaEAoMcGFydGljaXBhbnRzGAEaDQoJdXBkYXRlZEF0EAIaDAoIX19uYW1lX18QAg, cause=null}
+I/org.webrtc.Logging(32168): EglRenderer: Duration: 4001 ms. Frames received: 120. Dropped: 0. Rendered: 120. Render fps: 30,0. Average render time: 1431 us. Average swapBuffer time: 1554 us.
+D/ViewRootImplStubImpl(32168): onAnimationUpdate, value: 0.98472273
+D/FlutterJNI(32168): Sending viewport metrics to the engine.
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~t65MG9HL4WaLlvWATpAy5A==/com.opera.browser-a6IiPnasW6gaG9it4TFBgg==/base.apk' with 1 weak references
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~t65MG9HL4WaLlvWATpAy5A==/com.opera.browser-a6IiPnasW6gaG9it4TFBgg==/split_config.arm64_v8a.apk' with 1 weak references
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~t65MG9HL4WaLlvWATpAy5A==/com.opera.browser-a6IiPnasW6gaG9it4TFBgg==/split_config.tr.apk' with 1 weak references
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~t65MG9HL4WaLlvWATpAy5A==/com.opera.browser-a6IiPnasW6gaG9it4TFBgg==/split_config.xxhdpi.apk' with 1 weak references
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~t65MG9HL4WaLlvWATpAy5A==/com.opera.browser-a6IiPnasW6gaG9it4TFBgg==/split_livescore.apk' with 1 weak references
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~t65MG9HL4WaLlvWATpAy5A==/com.opera.browser-a6IiPnasW6gaG9it4TFBgg==/split_pangle_ads.apk' with 1 weak references
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~t65MG9HL4WaLlvWATpAy5A==/com.opera.browser-a6IiPnasW6gaG9it4TFBgg==/split_pangle_ads.config.arm64_v8a.apk' with 1 weak references
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~t65MG9HL4WaLlvWATpAy5A==/com.opera.browser-a6IiPnasW6gaG9it4TFBgg==/split_pangle_ads.config.tr.apk' with 1 weak references
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~fuJMkdskn0Q0wjq1hZQr3Q==/com.openai.chatgpt-nffif4eh9tp9Kbq_nzLZbA==/base.apk' with 1 weak references
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~fuJMkdskn0Q0wjq1hZQr3Q==/com.openai.chatgpt-nffif4eh9tp9Kbq_nzLZbA==/split_config.arm64_v8a.apk' with 1 weak references
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~fuJMkdskn0Q0wjq1hZQr3Q==/com.openai.chatgpt-nffif4eh9tp9Kbq_nzLZbA==/split_config.tr.apk' with 1 weak references
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~fuJMkdskn0Q0wjq1hZQr3Q==/com.openai.chatgpt-nffif4eh9tp9Kbq_nzLZbA==/split_config.xxhdpi.apk' with 1 weak references
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~gLnwLufqP4PA5HO93JtnUQ==/com.google.android.apps.translate-km13qhNuhDOBnO6dhwxgNw==/base.apk' with 1 weak references
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~GM477XoKd_2xqzT99aH_MQ==/com.google.android.marvin.talkback-sP0k9ubKO2-k2W1zsfryfQ==/base.apk' with 1 weak references
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~GM477XoKd_2xqzT99aH_MQ==/com.google.android.marvin.talkback-sP0k9ubKO2-k2W1zsfryfQ==/split_config.arm64_v8a.apk' with 1 weak references
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~Ea9N5o38cKA-AeSDjjdgKg==/ai.x.grok-Sq9wuZAx33q2y1olTG84Sw==/base.apk' with 1 weak references
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~Ea9N5o38cKA-AeSDjjdgKg==/ai.x.grok-Sq9wuZAx33q2y1olTG84Sw==/split_config.arm64_v8a.apk' with 1 weak references
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~Ea9N5o38cKA-AeSDjjdgKg==/ai.x.grok-Sq9wuZAx33q2y1olTG84Sw==/split_config.tr.apk' with 1 weak references
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~Ea9N5o38cKA-AeSDjjdgKg==/ai.x.grok-Sq9wuZAx33q2y1olTG84Sw==/split_config.xxhdpi.apk' with 1 weak references
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~g7zhoagKV7iixyZAEbifBg==/com.microsoft.emmx-vr3cu9SjxRXkh46cILfnjg==/base.apk' with 1 weak references
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~g7zhoagKV7iixyZAEbifBg==/com.microsoft.emmx-vr3cu9SjxRXkh46cILfnjg==/split_chrome.apk' with 1 weak references
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~g7zhoagKV7iixyZAEbifBg==/com.microsoft.emmx-vr3cu9SjxRXkh46cILfnjg==/split_config.tr.apk' with 1 weak references
+W/com.superapp(32168): ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~g7zhoagKV7iixyZAEbifBg==/com.microsoft.emmx-vr3cu9SjxRXkh46cILfnjg==/split_on_demand.apk' with 1 weak references
+D/ViewRootImplStubImpl(32168): onAnimationUpdate, value: 0.9884195
+D/FlutterJNI(32168): Sending viewport metrics to the engine.
+D/ViewRootImplStubImpl(32168): onAnimationUpdate, value: 0.9912259
+D/FlutterJNI(32168): Sending viewport metrics to the engine.
+D/ViewRootImplStubImpl(32168): onAnimationUpdate, value: 0.9933548
+D/FlutterJNI(32168): Sending viewport metrics to the engine.
+I/MIUIInput(32168): [MotionEvent] ViewRootImpl windowName 'com.superapp/com.superapp.MainActivity', { action=ACTION_DOWN, id[0]=0, pointerCount=1, eventTime=32079976, downTime=32079976, phoneEventTime=21:30:51.117 } moveCount:0
+D/ViewRootImplStubImpl(32168): onAnimationUpdate, value: 0.9949687
+D/FlutterJNI(32168): Sending viewport metrics to the engine.
+I/MIUIInput(32168): [MotionEvent] ViewRootImpl windowName 'com.superapp/com.superapp.MainActivity', { action=ACTION_UP, id[0]=0, pointerCount=1, eventTime=32080034, downTime=32079976, phoneEventTime=21:30:51.175 } moveCount:0
+D/ViewRootImplStubImpl(32168): onAnimationUpdate, value: 0.9961916
+D/FlutterJNI(32168): Sending viewport metrics to the engine.
+D/ViewRootImplStubImpl(32168): onAnimationUpdate, value: 0.9971179
+D/FlutterJNI(32168): Sending viewport metrics to the engine.
+D/ViewRootImplStubImpl(32168): onAnimationUpdate, value: 0.99781924
+D/FlutterJNI(32168): Sending viewport metrics to the engine.
+D/ViewRootImplStubImpl(32168): onAnimationUpdate, value: 0.99835014
+D/FlutterJNI(32168): Sending viewport metrics to the engine.
+D/ViewRootImplStubImpl(32168): onAnimationUpdate, value: 0.99875194
+D/FlutterJNI(32168): Sending viewport metrics to the engine.
+D/ViewRootImplStubImpl(32168): onAnimationUpdate, value: 1.0
+D/ViewRootImplStubImpl(32168): onAnimationEnd,canceled: false
+I/ImeTracker(32168): com.superapp:fd000152: onShown
+D/FlutterJNI(32168): Sending viewport metrics to the engine.
+D/FlutterJNI(32168): Sending viewport metrics to the engine.
+W/Firestore(32168): (25.1.4) [WriteStream]: (611c774) Stream closed with status: Status{code=NOT_FOUND, description=No document to update: projects/superapp-9d985/databases/(default)/documents/channels/general-chat, cause=null}.
+I/TextInputPlugin(32168): Composing region changed by the framework. Restarting the input method.
+I/HandWritingStubImpl(32168): getCurrentKeyboardType: 1
+W/RemoteInputConnectionImpl(32168): getSurroundingText on inactive InputConnection
+D/InputConnectionAdaptor(32168): The input method toggled cursor monitoring on
+D/InputConnectionAdaptor(32168): The input method toggled cursor monitoring off
+D/InputConnectionAdaptor(32168): The input method toggled cursor monitoring on
+I/org.webrtc.Logging(32168): CameraStatistics: Camera fps: 30.

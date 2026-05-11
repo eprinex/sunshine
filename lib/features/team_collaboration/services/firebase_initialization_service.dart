@@ -130,7 +130,11 @@ class FirebaseInitializationService {
   /// Realtime Database'i initialize eder
   Future<void> _initializeRealtimeDatabase() async {
     try {
-      final database = FirebaseDatabase.instance;
+      // Europe-West1 bölgesinde olan veritabanı için doğru URL'yi belirt
+      final database = FirebaseDatabase.instanceFor(
+        app: Firebase.app(),
+        databaseURL: 'https://superapp-9d985-default-rtdb.europe-west1.firebasedatabase.app',
+      );
       
       // Configure persistence
       database.setPersistenceEnabled(true);
@@ -141,12 +145,12 @@ class FirebaseInitializationService {
         const Duration(seconds: 10),
       );
       
-      print('✅ Realtime Database hazır');
+      print('✅ Realtime Database hazır (europe-west1)');
       _serviceStatus['realtime_database'] = true;
     } catch (e) {
       print('❌ Realtime Database hatası: $e');
       _serviceStatus['realtime_database'] = false;
-      rethrow;
+      // Kritik servis değil, devam et
     }
   }
 
