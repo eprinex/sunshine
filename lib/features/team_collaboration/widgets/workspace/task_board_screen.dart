@@ -29,7 +29,9 @@ class TaskBoardScreen extends ConsumerWidget {
           IconButton(
             icon: const Icon(Icons.brush),
             tooltip: 'Çizim Alanına Geç',
-            onPressed: () => context.push('/annotate'),
+            onPressed: () => context.push(
+              '/design-canvas?drawingId=${project.id}&projectName=${Uri.encodeComponent(project.name)}',
+            ),
           ),
           IconButton(
             icon: const Icon(Icons.add_task),

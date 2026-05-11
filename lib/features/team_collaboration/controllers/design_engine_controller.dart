@@ -75,9 +75,12 @@ class DesignEngineState {
   // Helper getters
   bool get hasSelection => selectedElements.isNotEmpty;
   bool get canEdit => !isCanvasFrozen && currentDrawing != null;
+  bool get canUndo => false; // UndoHistoryController manages this
+  bool get canRedo => false; // UndoHistoryController manages this
   Layer? get currentLayer => currentDrawing?.layers
       .where((layer) => layer.id == selectedLayerId)
       .firstOrNull;
+  List<Layer> get layers => currentDrawing?.layers.toList() ?? [];
   List<DrawingElement> get visibleElements => elements.values
       .where((element) => element.visible)
       .toList();
@@ -354,11 +357,45 @@ class DesignEngineController extends Notifier<DesignEngineState> {
     );
   }
 
+  /// Çizim stilini günceller (alias for updateDrawingStyle)
+  void updateStyle(DrawingStyle style) => updateDrawingStyle(style);
+
   /// Katman seçer
   void selectLayer(String layerId) {
     state = state.copyWith(
       selectedLayerId: layerId,
-      selectedElements: [], // Katman değiştiğinde seçimi temizle
+      selectedElements: [],
+      lastUpdated: DateTime.now(),
+    );
+  }
+
+  /// Yeni katman ekler
+  void addLayer(String name) {
+    if (state.currentDrawing == null) return;
+    final newLayer = Layer(
+      id: const Uuid().v4(),
+      name: name,
+      visible: true,
+      locked: false,
+    );
+    final updatedLayers = List<Layer>.from(state.currentDrawing!.layers)..add(newLayer);
+    state = state.copyWith(
+      currentDrawing: state.currentDrawing!.copyWith(layers: updatedLayers),
+      selectedLayerId: newLayer.id,
+      lastUpdated: DateTime.now(),
+    );
+  }
+
+  /// Katman görünürlüğünü değiştirir
+  void toggleLayerVisibility(String layerId, bool visible) {
+    if (state.currentDrawing == null) return;
+    final updatedLayers = state.currentDrawing!.layers.map((l) {
+      return l.id == layerId
+          ? Layer(id: l.id, name: l.name, visible: visible, locked: l.locked)
+          : l;
+    }).toList();
+    state = state.copyWith(
+      currentDrawing: state.currentDrawing!.copyWith(layers: updatedLayers),
       lastUpdated: DateTime.now(),
     );
   }
