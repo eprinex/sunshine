@@ -305,6 +305,11 @@ class DrawingChange {
     );
   }
 
+  /// JSON'dan oluştur (fromMap ile aynı)
+  factory DrawingChange.fromJson(Map<String, dynamic> json) {
+    return DrawingChange.fromMap(json);
+  }
+
   /// Firebase Realtime Database'den oluştur
   factory DrawingChange.fromRealtimeDb(String id, Map<dynamic, dynamic> data) {
     return DrawingChange(

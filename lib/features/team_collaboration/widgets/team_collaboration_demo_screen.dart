@@ -3,7 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sunshine_life_hub/features/team_collaboration/widgets/workspace/project_dashboard.dart';
 import 'package:sunshine_life_hub/features/team_collaboration/widgets/webrtc/video_call_screen.dart';
 import 'package:sunshine_life_hub/features/team_collaboration/widgets/chat/chat_input_area.dart';
-
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:sunshine_life_hub/features/team_collaboration/controllers/communication_controller.dart';
+import 'package:sunshine_life_hub/features/team_collaboration/widgets/chat/chat_message_bubble.dart';
 class TeamCollaborationDemoScreen extends ConsumerStatefulWidget {
   final String teamId;
   final String channelId;
@@ -22,6 +24,14 @@ class _TeamCollaborationDemoScreenState extends ConsumerState<TeamCollaborationD
   int _currentIndex = 0;
 
   @override
+  void initState() {
+    super.initState();
+    Future.microtask(() {
+      ref.read(communicationControllerProvider.notifier).selectChannel(widget.channelId);
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
 
@@ -31,16 +41,58 @@ class _TeamCollaborationDemoScreenState extends ConsumerState<TeamCollaborationD
       
       // 2. Chat Interface Demo
       Scaffold(
-        appBar: AppBar(title: const Text('İletişim & Dosya Paylaşımı')),
+        appBar: AppBar(
+          title: const Text('İletişim & Dosya Paylaşımı'),
+          backgroundColor: theme.colorScheme.surface,
+          scrolledUnderElevation: 0,
+        ),
         body: Column(
           children: [
             Expanded(
-              child: Center(
-                child: Text(
-                  'Sohbet geçmişi burada görünecek...\n(Dosya ataç butonuna tıklayarak yeni FileSharing sistemini test edebilirsiniz)',
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-                ),
+              child: Consumer(
+                builder: (context, ref, _) {
+                  final commState = ref.watch(communicationControllerProvider);
+                  final messages = commState.currentChannelMessages;
+                  final currentUser = FirebaseAuth.instance.currentUser;
+
+                  if (messages.isEmpty) {
+                    return Center(
+                      child: Text(
+                        'Sohbet geçmişi burada görünecek...\n(Dosya ataç butonuna tıklayarak dosya paylaşabilirsiniz)',
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    );
+                  }
+
+                  return ListView.builder(
+                    reverse: true,
+                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    itemCount: messages.length,
+                    itemBuilder: (context, index) {
+                      final message = messages[index];
+                      final isMe = message.senderId == currentUser?.uid;
+
+                      // Aynı kişinin art arda attığı mesajlarda avatarı gizle
+                      bool showAvatar = true;
+                      if (index < messages.length - 1) {
+                        final nextMessage = messages[index + 1];
+                        if (nextMessage.senderId == message.senderId) {
+                          showAvatar = false;
+                        }
+                      }
+
+                      return ChatMessageBubble(
+                        message: message,
+                        isMe: isMe,
+                        showAvatar: showAvatar,
+                        userName: message.senderName,
+                      );
+                    },
+                  );
+                },
               ),
             ),
             ChatInputArea(channelId: widget.channelId),

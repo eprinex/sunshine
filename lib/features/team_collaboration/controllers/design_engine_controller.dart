@@ -372,20 +372,28 @@ class DesignEngineController extends Notifier<DesignEngineState> {
   /// Yeni katman ekler
   void addLayer(String name) {
     if (state.currentDrawing == null) return;
+    
     final newLayer = Layer(
       id: const Uuid().v4(),
       name: name,
       visible: true,
       locked: false,
     );
+    
     final updatedLayers = List<Layer>.from(state.currentDrawing!.layers)..add(newLayer);
+    
+    // Update local state immediately
     state = state.copyWith(
       currentDrawing: state.currentDrawing!.copyWith(layers: updatedLayers),
       selectedLayerId: newLayer.id,
       hasUnsavedChanges: true,
       lastUpdated: DateTime.now(),
     );
+    
+    // Save to Firestore
     _saveLayersToFirestore(updatedLayers);
+    
+    print('✅ Yeni katman eklendi: ${newLayer.name} (${newLayer.id})');
   }
 
   /// Katman görünürlüğünü değiştirir

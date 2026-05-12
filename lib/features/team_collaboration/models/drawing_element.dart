@@ -70,6 +70,9 @@ class DrawingElement {
     };
   }
 
+  /// Firebase Realtime Database için JSON serialization
+  Map<String, dynamic> toJson() => toMap();
+
   DrawingElement copyWith({
     String? id,
     DrawingElementType? type,
@@ -184,6 +187,24 @@ class DrawingStyle {
       'opacity': opacity,
       'blendMode': blendMode.name,
     };
+  }
+
+  DrawingStyle copyWith({
+    Color? fillColor,
+    Color? strokeColor,
+    double? strokeWidth,
+    StrokeStyle? strokeStyle,
+    double? opacity,
+    BlendMode? blendMode,
+  }) {
+    return DrawingStyle(
+      fillColor: fillColor ?? this.fillColor,
+      strokeColor: strokeColor ?? this.strokeColor,
+      strokeWidth: strokeWidth ?? this.strokeWidth,
+      strokeStyle: strokeStyle ?? this.strokeStyle,
+      opacity: opacity ?? this.opacity,
+      blendMode: blendMode ?? this.blendMode,
+    );
   }
 }
 

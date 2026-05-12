@@ -64,6 +64,9 @@ class UserActivityState {
   int get projectActiveUserCount => projectActiveUsers.length;
   int get drawingActiveUserCount => drawingActiveUsers.length;
   
+  List<ActiveUser> get activeUsers => projectActiveUsers; // Compatibility
+  Map<String, Map<String, dynamic>> get activeCursors => userCursors; // Compatibility
+  
   List<ActiveUser> get onlineProjectUsers => projectActiveUsers
       .where((user) => user.status == UserPresenceStatus.online)
       .toList();
@@ -243,6 +246,18 @@ class UserActivityController extends Notifier<UserActivityState> {
   }
 
   // ─── DRAWING ACTIVITY ──────────────────────────────────────────────────────
+
+  /// Presence tracking başlatır
+  Future<void> startPresenceTracking(String drawingId) async {
+    try {
+      await startDrawingActivity(drawingId);
+    } catch (e) {
+      state = state.copyWith(
+        error: 'Presence tracking başlatma hatası: ${e.toString()}',
+        lastUpdated: DateTime.now(),
+      );
+    }
+  }
 
   /// Çizim aktivitesini başlatır
   Future<void> startDrawingActivity(String drawingId, {

@@ -1,360 +1,316 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
-import 'package:flutter/gestures.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
-import 'package:sunshine_life_hub/features/team_collaboration/models/drawing_element.dart';
-import 'package:sunshine_life_hub/features/team_collaboration/models/drawing_model.dart';
-import 'package:sunshine_life_hub/features/team_collaboration/controllers/design_engine_controller.dart';
-import 'package:sunshine_life_hub/features/team_collaboration/controllers/user_activity_controller.dart';
+import '../models/drawing_element.dart';
+import '../models/drawing_model.dart';
+import '../controllers/design_engine_controller.dart';
+import '../controllers/realtime_sync_controller.dart';
+import '../controllers/user_activity_controller.dart';
 
-/// Ana çizim canvas widget'ı
+// ─── DRAWING CANVAS WIDGET ─────────────────────────────────────────────────
+
 class DrawingCanvas extends ConsumerStatefulWidget {
-  final String drawingId;
-  final Size canvasSize;
-  final Color backgroundColor;
+  final String teamId;
+  final String canvasId;
+  final bool isReadOnly;
+  final VoidCallback? onCanvasChanged;
 
   const DrawingCanvas({
     super.key,
-    required this.drawingId,
-    this.canvasSize = const Size(2000, 2000),
-    this.backgroundColor = Colors.white,
+    required this.teamId,
+    required this.canvasId,
+    this.isReadOnly = false,
+    this.onCanvasChanged,
   });
 
   @override
   ConsumerState<DrawingCanvas> createState() => _DrawingCanvasState();
 }
 
-class _DrawingCanvasState extends ConsumerState<DrawingCanvas> {
-  final GlobalKey _canvasKey = GlobalKey();
+class _DrawingCanvasState extends ConsumerState<DrawingCanvas>
+    with TickerProviderStateMixin {
+  // Animation controllers
+  late AnimationController _cursorAnimationController;
+  late AnimationController _freezeAnimationController;
+  late Animation<double> _cursorAnimation;
+  late Animation<double> _freezeAnimation;
+
+  // Drawing state
+  DrawingElement? _currentDrawingElement;
+  final List<DrawingElement> _selectedElements = [];
   final Uuid _uuid = const Uuid();
   
-  // Gesture state
-  Offset? _panStart;
-  Offset? _currentPanDelta = Offset.zero;
-  double _currentScale = 1.0;
-  Offset? _currentDrawStart;
-  DrawingElement? _currentDrawingElement;
-  
+  // Camera settings
+  CameraSettings _cameraSettings = const CameraSettings(
+    x: 0,
+    y: 0,
+    zoom: 1.0,
+  );
+
+  // Touch handling
+  Offset? _lastPanPosition;
+  Offset? _drawingStartPosition;
+  bool _isPanning = false;
+  bool _isDrawing = false;
+
   @override
   void initState() {
     super.initState();
-    // Canvas yüklendiğinde çizimi yükle
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      ref.read(designEngineControllerProvider.notifier).loadDrawing(widget.drawingId);
-    });
+    
+    // Initialize animations
+    _cursorAnimationController = AnimationController(
+      duration: const Duration(milliseconds: 1000),
+      vsync: this,
+    );
+    
+    _freezeAnimationController = AnimationController(
+      duration: const Duration(milliseconds: 500),
+      vsync: this,
+    );
+    
+    _cursorAnimation = Tween<double>(
+      begin: 0.0,
+      end: 1.0,
+    ).animate(CurvedAnimation(
+      parent: _cursorAnimationController,
+      curve: Curves.easeInOut,
+    ));
+    
+    _freezeAnimation = Tween<double>(
+      begin: 0.0,
+      end: 1.0,
+    ).animate(CurvedAnimation(
+      parent: _freezeAnimationController,
+      curve: Curves.easeInOut,
+    ));
+    
+    // Start cursor animation
+    _cursorAnimationController.repeat(reverse: true);
+  }
+
+  @override
+  void dispose() {
+    _cursorAnimationController.dispose();
+    _freezeAnimationController.dispose();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    final realtimeSyncState = ref.watch(realtimeSyncControllerProvider);
+    final userActivityState = ref.watch(userActivityControllerProvider);
     final designState = ref.watch(designEngineControllerProvider);
-    final userActivityController = ref.read(userActivityControllerProvider.notifier);
-
-    if (designState.isLoading) {
-      return const Center(child: CircularProgressIndicator());
-    }
-
-    if (designState.error != null) {
-      return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.error, size: 48, color: Colors.red),
-            const SizedBox(height: 16),
-            Text(
-              designState.error!,
-              style: Theme.of(context).textTheme.bodyLarge,
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 16),
-            ElevatedButton(
-              onPressed: () {
-                ref.read(designEngineControllerProvider.notifier).clearError();
-                ref.read(designEngineControllerProvider.notifier).loadDrawing(widget.drawingId);
-              },
-              child: const Text('Tekrar Dene'),
-            ),
-          ],
-        ),
-      );
-    }
-
-    return Stack(
-      children: [
-        // Ana canvas
-        Positioned.fill(
-          child: GestureDetector(
-            key: _canvasKey,
-            onTapDown: _handleTapDown,
-            // onScale, pan'i de kapsar — onPan* ile birlikte kullanılamaz
-            onScaleStart: _handleScaleStart,
-            onScaleUpdate: _handleScaleUpdate,
-            onScaleEnd: _handleScaleEnd,
+    
+    return Scaffold(
+      backgroundColor: Colors.grey[100],
+      body: Stack(
+        children: [
+          // Main canvas
+          GestureDetector(
+            onPanStart: _onPanStart,
+            onPanUpdate: _onPanUpdate,
+            onPanEnd: _onPanEnd,
+            onTapDown: _onTapDown,
             child: CustomPaint(
-              size: widget.canvasSize,
               painter: DrawingCanvasPainter(
                 elements: designState.visibleElements,
-                selectedElements: designState.selectedElements,
-                cameraSettings: designState.cameraSettings,
-                backgroundColor: widget.backgroundColor,
+                selectedElements: _selectedElements,
+                cameraSettings: _cameraSettings,
                 currentDrawingElement: _currentDrawingElement,
-                userCursors: ref.watch(userCursorsProvider),
+                userCursors: userActivityState.activeCursors,
+                isCanvasFrozen: designState.isCanvasFrozen,
+                cursorAnimation: _cursorAnimation,
+                freezeAnimation: _freezeAnimation,
               ),
+              size: Size.infinite,
             ),
           ),
-        ),
-
-        // Canvas donmuş overlay
-        if (designState.isCanvasFrozen)
-          Positioned.fill(
-            child: Container(
-              color: Colors.black.withOpacity(0.3),
-              child: Center(
-                child: Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(8),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withOpacity(0.2),
-                        blurRadius: 8,
-                        offset: const Offset(0, 2),
-                      ),
-                    ],
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.lock, size: 48, color: Colors.orange),
-                      const SizedBox(height: 8),
-                      const Text(
-                        'Canvas Donduruldu',
-                        style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      if (designState.frozenBy != null) ...[
-                        const SizedBox(height: 4),
-                        Text(
-                          'Donduran: ${designState.frozenBy}',
-                          style: TextStyle(
-                            color: Colors.grey[600],
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
+          
+          // Status indicators
+          Positioned(
+            top: 20,
+            right: 20,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                _RealtimeSyncIndicator(
+                  isConnected: realtimeSyncState.isConnected,
+                  latency: realtimeSyncState.latency,
+                  activeUsers: userActivityState.activeCursors.length,
                 ),
-              ),
+                const SizedBox(height: 8),
+                // Canvas freeze indicator will be implemented later
+              ],
             ),
           ),
-      ],
+        ],
+      ),
     );
   }
 
-  // ─── GESTURE HANDLERS ──────────────────────────────────────────────────────
+  // Toolbar removed - using left panel in design_canvas_screen.dart
 
-  void _handleTapDown(TapDownDetails details) {
-    final designController = ref.read(designEngineControllerProvider.notifier);
-    final designState = ref.read(designEngineControllerProvider);
+  void _onPanStart(DragStartDetails details) {
+    if (widget.isReadOnly) return;
     
-    if (!designState.canEdit) return;
-
+    final designState = ref.read(designEngineControllerProvider);
     final localPosition = _screenToCanvas(details.localPosition);
     
-    // Cursor pozisyonunu güncelle
+    _lastPanPosition = details.localPosition;
+    
+    // Update user cursor position
     ref.read(userActivityControllerProvider.notifier).updateCursorPosition({
       'x': localPosition.dx,
       'y': localPosition.dy,
       'timestamp': DateTime.now().millisecondsSinceEpoch,
     });
 
+    // Handle different tools
     switch (designState.selectedTool) {
+      case DrawingTool.pan:
+        _isPanning = true;
+        break;
       case DrawingTool.select:
-        _handleSelectTap(localPosition);
-        break;
-      case DrawingTool.eraser:
-        _handleEraserTap(localPosition);
-        break;
-      case DrawingTool.text:
-        _handleTextTap(localPosition);
+        _handleSelectStart(localPosition);
         break;
       case DrawingTool.pen:
       case DrawingTool.line:
       case DrawingTool.rectangle:
       case DrawingTool.circle:
+      case DrawingTool.polygon:
         _startDrawing(localPosition, designState.selectedTool);
+        break;
+      case DrawingTool.eraser:
+        _handleEraserStart(localPosition);
+        break;
+      case DrawingTool.zoom:
+        // Zoom tool - will be handled in onTapDown
         break;
       default:
         break;
     }
   }
 
-  void _handleScaleStart(ScaleStartDetails details) {
+  void _onPanUpdate(DragUpdateDetails details) {
+    if (widget.isReadOnly) return;
+    
     final designState = ref.read(designEngineControllerProvider);
-    _currentScale = designState.cameraSettings.zoom;
-    // Tek parmak → pan veya çizim başlangıcı
-    if (details.pointerCount == 1) {
-      if (designState.selectedTool == DrawingTool.pan) {
-        _panStart = details.localFocalPoint;
-      } else if (designState.canEdit) {
-        _currentDrawStart = _screenToCanvas(details.localFocalPoint);
-        _startDrawing(_screenToCanvas(details.localFocalPoint), designState.selectedTool);
-      }
+    final currentPosition = details.localPosition;
+    final canvasPosition = _screenToCanvas(currentPosition);
+    
+    // Update user cursor position
+    ref.read(userActivityControllerProvider.notifier).updateCursorPosition({
+      'x': canvasPosition.dx,
+      'y': canvasPosition.dy,
+      'timestamp': DateTime.now().millisecondsSinceEpoch,
+      'isDrawing': _isDrawing,
+    });
+
+    if (_isPanning && _lastPanPosition != null && designState.selectedTool == DrawingTool.pan) {
+      // Pan camera
+      final delta = currentPosition - _lastPanPosition!;
+      setState(() {
+        _cameraSettings = CameraSettings(
+          x: _cameraSettings.x + delta.dx,
+          y: _cameraSettings.y + delta.dy,
+          z: _cameraSettings.z,
+          rotationX: _cameraSettings.rotationX,
+          rotationY: _cameraSettings.rotationY,
+          rotationZ: _cameraSettings.rotationZ,
+          zoom: _cameraSettings.zoom,
+        );
+      });
+    } else if (_isDrawing && _currentDrawingElement != null) {
+      // Update current drawing
+      _updateDrawing(canvasPosition);
+    }
+    
+    _lastPanPosition = currentPosition;
+  }
+
+  void _onPanEnd(DragEndDetails details) {
+    _isPanning = false;
+    _lastPanPosition = null;
+    
+    if (_isDrawing && _currentDrawingElement != null) {
+      // Finalize drawing element
+      final designController = ref.read(designEngineControllerProvider.notifier);
+      designController.addElement(_currentDrawingElement!);
+      
+      setState(() {
+        _currentDrawingElement = null;
+        _isDrawing = false;
+      });
+      
+      widget.onCanvasChanged?.call();
     }
   }
 
-  void _handleScaleUpdate(ScaleUpdateDetails details) {
-    final designController = ref.read(designEngineControllerProvider.notifier);
+  void _onTapDown(TapDownDetails details) {
+    if (widget.isReadOnly) return;
+    
     final designState = ref.read(designEngineControllerProvider);
-
-    final localPosition = _screenToCanvas(details.localFocalPoint);
-
-    // Cursor pozisyonunu güncelle
+    final canvasPosition = _screenToCanvas(details.localPosition);
+    
+    // Update user cursor position
     ref.read(userActivityControllerProvider.notifier).updateCursorPosition({
-      'x': localPosition.dx,
-      'y': localPosition.dy,
+      'x': canvasPosition.dx,
+      'y': canvasPosition.dy,
       'timestamp': DateTime.now().millisecondsSinceEpoch,
     });
 
-    if (details.pointerCount >= 2) {
-      // İki parmak → zoom
-      if (details.scale != 1.0) {
-        final newScale = _currentScale * details.scale;
-        designController.zoom(
-          newScale / designState.cameraSettings.zoom,
-          details.localFocalPoint,
-        );
-      }
-    } else {
-      // Tek parmak → pan veya çizim
-      if (designState.selectedTool == DrawingTool.pan && _panStart != null) {
-        final delta = details.localFocalPoint - _panStart!;
-        designController.pan(delta);
-        _panStart = details.localFocalPoint;
-      } else if (designState.canEdit && _currentDrawStart != null) {
-        _updateCurrentDrawing(localPosition);
-      }
+    // Handle different tools
+    switch (designState.selectedTool) {
+      case DrawingTool.text:
+        _handleTextTap(canvasPosition);
+        break;
+      case DrawingTool.zoom:
+        _handleZoomTap(canvasPosition);
+        break;
+      default:
+        break;
     }
   }
 
-  void _handleScaleEnd(ScaleEndDetails details) {
-    final designController = ref.read(designEngineControllerProvider.notifier);
-    if (_currentDrawingElement != null) {
-      designController.addElement(_currentDrawingElement!);
-      _currentDrawingElement = null;
-    }
-    _panStart = null;
-    _currentDrawStart = null;
-    setState(() {});
+  void _handleZoomTap(Offset position) {
+    // Zoom in at the tapped position
+    const zoomFactor = 1.5;
+    final newZoom = (_cameraSettings.zoom * zoomFactor).clamp(0.1, 10.0);
+    
+    // Calculate new camera position to zoom into the tapped point
+    final screenCenter = Offset(
+      MediaQuery.of(context).size.width / 2,
+      MediaQuery.of(context).size.height / 2,
+    );
+    
+    setState(() {
+      _cameraSettings = CameraSettings(
+        x: _cameraSettings.x + (screenCenter.dx - position.dx) * (zoomFactor - 1),
+        y: _cameraSettings.y + (screenCenter.dy - position.dy) * (zoomFactor - 1),
+        z: _cameraSettings.z,
+        rotationX: _cameraSettings.rotationX,
+        rotationY: _cameraSettings.rotationY,
+        rotationZ: _cameraSettings.rotationZ,
+        zoom: newZoom,
+      );
+    });
+    
+    // Update camera settings in controller
+    ref.read(designEngineControllerProvider.notifier).updateCameraSettings(_cameraSettings);
   }
 
   // ─── DRAWING OPERATIONS ────────────────────────────────────────────────────
-
-  void _handleSelectTap(Offset position) {
-    final designController = ref.read(designEngineControllerProvider.notifier);
-    final designState = ref.read(designEngineControllerProvider);
-    
-    // En yakın elementi bul
-    DrawingElement? hitElement;
-    double minDistance = double.infinity;
-    
-    for (final element in designState.visibleElements) {
-      final distance = _getDistanceToElement(element, position);
-      if (distance < 20 && distance < minDistance) { // 20 pixel tolerance
-        minDistance = distance;
-        hitElement = element;
-      }
-    }
-    
-    if (hitElement != null) {
-      designController.selectElement(hitElement.id);
-    } else {
-      designController.clearSelection();
-    }
-  }
-
-  void _handleEraserTap(Offset position) {
-    final designController = ref.read(designEngineControllerProvider.notifier);
-    final designState = ref.read(designEngineControllerProvider);
-    
-    DrawingElement? hitElement;
-    double minDistance = double.infinity;
-    
-    for (final element in designState.visibleElements) {
-      final distance = _getDistanceToElement(element, position);
-      if (distance < 20 && distance < minDistance) {
-        minDistance = distance;
-        hitElement = element;
-      }
-    }
-    
-    if (hitElement != null) {
-      designController.deleteElement(hitElement.id);
-    }
-  }
-
-  void _handleTextTap(Offset position) async {
-    final designController = ref.read(designEngineControllerProvider.notifier);
-    final designState = ref.read(designEngineControllerProvider);
-    
-    if (designState.selectedLayerId == null) return;
-    
-    String text = '';
-    await showDialog(
-      context: context,
-      builder: (context) {
-        return AlertDialog(
-          title: const Text('Metin Ekle'),
-          content: TextField(
-            autofocus: true,
-            onChanged: (value) => text = value,
-            decoration: const InputDecoration(hintText: 'Metin girin'),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('İptal'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Ekle'),
-            ),
-          ],
-        );
-      },
-    );
-
-    if (text.trim().isNotEmpty) {
-      final element = DrawingElement(
-        id: _uuid.v4(),
-        type: DrawingElementType.text,
-        layerId: designState.selectedLayerId!,
-        properties: {
-          'text': text,
-          'x': position.dx,
-          'y': position.dy,
-          'fontSize': 24.0,
-        },
-        transform: const Transform2D(),
-        style: designState.currentStyle,
-        createdAt: DateTime.now(),
-        createdBy: 'current_user',
-      );
-      designController.addElement(element);
-    }
-  }
 
   void _startDrawing(Offset position, DrawingTool tool) {
     final designState = ref.read(designEngineControllerProvider);
     
     if (designState.selectedLayerId == null) return;
     
-    final elementId = _uuid.v4();
-    final now = DateTime.now();
+    _isDrawing = true;
+    _drawingStartPosition = position;
     
+    final elementId = _uuid.v4();
     Map<String, dynamic> properties = {};
     DrawingElementType elementType;
     
@@ -391,7 +347,14 @@ class _DrawingCanvasState extends ConsumerState<DrawingCanvas> {
           'radius': 0.0,
         };
         break;
+      case DrawingTool.polygon:
+        elementType = DrawingElementType.polygon;
+        properties = {
+          'points': [position.dx, position.dy], // Start with first point
+        };
+        break;
       default:
+        _isDrawing = false;
         return;
     }
     
@@ -402,15 +365,15 @@ class _DrawingCanvasState extends ConsumerState<DrawingCanvas> {
       properties: properties,
       transform: const Transform2D(),
       style: designState.currentStyle,
-      createdAt: now,
-      createdBy: 'current_user', // Firebase Auth'dan gelecek
+      createdAt: DateTime.now(),
+      createdBy: 'current_user',
     );
     
     setState(() {});
   }
 
-  void _updateCurrentDrawing(Offset position) {
-    if (_currentDrawingElement == null || _currentDrawStart == null) return;
+  void _updateDrawing(Offset position) {
+    if (_currentDrawingElement == null || _drawingStartPosition == null) return;
     
     final designState = ref.read(designEngineControllerProvider);
     Map<String, dynamic> updatedProperties = Map.from(_currentDrawingElement!.properties);
@@ -418,7 +381,19 @@ class _DrawingCanvasState extends ConsumerState<DrawingCanvas> {
     switch (designState.selectedTool) {
       case DrawingTool.pen:
         final points = List<double>.from(updatedProperties['points'] ?? []);
-        points.addAll([position.dx, position.dy]);
+        // Add point if distance is sufficient
+        if (points.length >= 2) {
+          final lastX = points[points.length - 2];
+          final lastY = points[points.length - 1];
+          final distance = math.sqrt(
+            math.pow(position.dx - lastX, 2) + math.pow(position.dy - lastY, 2)
+          );
+          if (distance > 2.0) {
+            points.addAll([position.dx, position.dy]);
+          }
+        } else {
+          points.addAll([position.dx, position.dy]);
+        }
         updatedProperties['points'] = points;
         break;
         
@@ -428,19 +403,32 @@ class _DrawingCanvasState extends ConsumerState<DrawingCanvas> {
         break;
         
       case DrawingTool.rectangle:
-        final startX = (updatedProperties['x'] as num?)?.toDouble() ?? 0.0;
-        final startY = (updatedProperties['y'] as num?)?.toDouble() ?? 0.0;
-        updatedProperties['width'] = position.dx - startX;
-        updatedProperties['height'] = position.dy - startY;
+        final startX = _drawingStartPosition!.dx;
+        final startY = _drawingStartPosition!.dy;
+        updatedProperties['x'] = math.min(startX, position.dx);
+        updatedProperties['y'] = math.min(startY, position.dy);
+        updatedProperties['width'] = (position.dx - startX).abs();
+        updatedProperties['height'] = (position.dy - startY).abs();
         break;
         
       case DrawingTool.circle:
-        final centerX = (updatedProperties['centerX'] as num?)?.toDouble() ?? 0.0;
-        final centerY = (updatedProperties['centerY'] as num?)?.toDouble() ?? 0.0;
+        final centerX = _drawingStartPosition!.dx;
+        final centerY = _drawingStartPosition!.dy;
         final radius = math.sqrt(
           math.pow(position.dx - centerX, 2) + math.pow(position.dy - centerY, 2)
         );
         updatedProperties['radius'] = radius;
+        break;
+        
+      case DrawingTool.polygon:
+        // For polygon, we add points on each update during drawing
+        final points = List<double>.from(updatedProperties['points'] ?? []);
+        // Update the last point to current position
+        if (points.length >= 2) {
+          points[points.length - 2] = position.dx;
+          points[points.length - 1] = position.dy;
+        }
+        updatedProperties['points'] = points;
         break;
         
       default:
@@ -454,27 +442,99 @@ class _DrawingCanvasState extends ConsumerState<DrawingCanvas> {
     setState(() {});
   }
 
-  // ─── UTILITY METHODS ────────────────────────────────────────────────────────
-
-  Offset _screenToCanvas(Offset screenPosition) {
+  void _handleSelectStart(Offset position) {
     final designState = ref.read(designEngineControllerProvider);
-    final camera = designState.cameraSettings;
+    final designController = ref.read(designEngineControllerProvider.notifier);
     
-    // Kamera transformasyonunu uygula
-    return Offset(
-      (screenPosition.dx - camera.x) / camera.zoom,
-      (screenPosition.dy - camera.y) / camera.zoom,
-    );
+    // Find element at position
+    DrawingElement? hitElement;
+    double minDistance = double.infinity;
+    
+    for (final element in designState.visibleElements) {
+      final distance = _getDistanceToElement(element, position);
+      if (distance < 20 && distance < minDistance) {
+        minDistance = distance;
+        hitElement = element;
+      }
+    }
+    
+    if (hitElement != null) {
+      designController.selectElement(hitElement.id);
+      setState(() {
+        _selectedElements.clear();
+        _selectedElements.add(hitElement!);
+      });
+    } else {
+      designController.clearSelection();
+      setState(() {
+        _selectedElements.clear();
+      });
+    }
   }
 
-  Offset _canvasToScreen(Offset canvasPosition) {
+  void _handleEraserStart(Offset position) {
     final designState = ref.read(designEngineControllerProvider);
-    final camera = designState.cameraSettings;
+    final designController = ref.read(designEngineControllerProvider.notifier);
     
-    return Offset(
-      canvasPosition.dx * camera.zoom + camera.x,
-      canvasPosition.dy * camera.zoom + camera.y,
+    // Find element to erase
+    for (final element in designState.visibleElements) {
+      final distance = _getDistanceToElement(element, position);
+      if (distance < 20) {
+        designController.deleteElement(element.id);
+        break;
+      }
+    }
+  }
+
+  void _handleTextTap(Offset position) async {
+    final designState = ref.read(designEngineControllerProvider);
+    final designController = ref.read(designEngineControllerProvider.notifier);
+    
+    if (designState.selectedLayerId == null) return;
+    
+    String text = '';
+    final result = await showDialog<String>(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          title: const Text('Metin Ekle'),
+          content: TextField(
+            autofocus: true,
+            onChanged: (value) => text = value,
+            decoration: const InputDecoration(hintText: 'Metin girin'),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('İptal'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(context, text),
+              child: const Text('Ekle'),
+            ),
+          ],
+        );
+      },
     );
+
+    if (result != null && result.trim().isNotEmpty) {
+      final element = DrawingElement(
+        id: _uuid.v4(),
+        type: DrawingElementType.text,
+        layerId: designState.selectedLayerId!,
+        properties: {
+          'text': result,
+          'x': position.dx,
+          'y': position.dy,
+          'fontSize': 24.0,
+        },
+        transform: const Transform2D(),
+        style: designState.currentStyle,
+        createdAt: DateTime.now(),
+        createdBy: 'current_user',
+      );
+      designController.addElement(element);
+    }
   }
 
   double _getDistanceToElement(DrawingElement element, Offset position) {
@@ -504,6 +564,32 @@ class _DrawingCanvasState extends ConsumerState<DrawingCanvas> {
         final radius = (element.properties['radius'] as num?)?.toDouble() ?? 0.0;
         final distance = (position - Offset(centerX, centerY)).distance;
         return (distance - radius).abs();
+        
+      case DrawingElementType.polygon:
+      case DrawingElementType.path:
+        final points = element.properties['points'] as List<dynamic>? ?? [];
+        if (points.length < 4) return double.infinity;
+        
+        double minDistance = double.infinity;
+        for (int i = 0; i < points.length - 2; i += 2) {
+          if (i + 3 < points.length) {
+            final distance = _distanceToLineSegment(
+              position,
+              Offset((points[i] as num).toDouble(), (points[i + 1] as num).toDouble()),
+              Offset((points[i + 2] as num).toDouble(), (points[i + 3] as num).toDouble()),
+            );
+            minDistance = math.min(minDistance, distance);
+          }
+        }
+        return minDistance;
+        
+      case DrawingElementType.group:
+        // For 3D elements, use bounding box
+        final bounds = _getElementBounds(element);
+        if (bounds != null) {
+          return _distanceToRect(position, bounds);
+        }
+        return double.infinity;
         
       default:
         return double.infinity;
@@ -540,85 +626,181 @@ class _DrawingCanvasState extends ConsumerState<DrawingCanvas> {
     final dy = math.max(rect.top - point.dy, math.max(0, point.dy - rect.bottom));
     return math.sqrt(dx * dx + dy * dy);
   }
+
+  Offset _screenToCanvas(Offset screenPosition) {
+    return Offset(
+      (screenPosition.dx - _cameraSettings.x) / _cameraSettings.zoom,
+      (screenPosition.dy - _cameraSettings.y) / _cameraSettings.zoom,
+    );
+  }
+
+  Rect? _getElementBounds(DrawingElement element) {
+    switch (element.type) {
+      case DrawingElementType.line:
+        final startX = (element.properties['startX'] as num?)?.toDouble() ?? 0.0;
+        final startY = (element.properties['startY'] as num?)?.toDouble() ?? 0.0;
+        final endX = (element.properties['endX'] as num?)?.toDouble() ?? 0.0;
+        final endY = (element.properties['endY'] as num?)?.toDouble() ?? 0.0;
+        return Rect.fromPoints(Offset(startX, startY), Offset(endX, endY));
+        
+      case DrawingElementType.rectangle:
+        final x = (element.properties['x'] as num?)?.toDouble() ?? 0.0;
+        final y = (element.properties['y'] as num?)?.toDouble() ?? 0.0;
+        final width = (element.properties['width'] as num?)?.toDouble() ?? 0.0;
+        final height = (element.properties['height'] as num?)?.toDouble() ?? 0.0;
+        return Rect.fromLTWH(x, y, width, height);
+        
+      case DrawingElementType.circle:
+        final centerX = (element.properties['centerX'] as num?)?.toDouble() ?? 0.0;
+        final centerY = (element.properties['centerY'] as num?)?.toDouble() ?? 0.0;
+        final radius = (element.properties['radius'] as num?)?.toDouble() ?? 0.0;
+        return Rect.fromCenter(
+          center: Offset(centerX, centerY),
+          width: radius * 2,
+          height: radius * 2,
+        );
+        
+      case DrawingElementType.polygon:
+      case DrawingElementType.path:
+        final points = element.properties['points'] as List<dynamic>? ?? [];
+        if (points.length < 4) return null;
+        
+        double minX = double.infinity;
+        double minY = double.infinity;
+        double maxX = double.negativeInfinity;
+        double maxY = double.negativeInfinity;
+        
+        for (int i = 0; i < points.length; i += 2) {
+          if (i + 1 < points.length) {
+            final x = (points[i] as num).toDouble();
+            final y = (points[i + 1] as num).toDouble();
+            minX = math.min(minX, x);
+            minY = math.min(minY, y);
+            maxX = math.max(maxX, x);
+            maxY = math.max(maxY, y);
+          }
+        }
+        
+        return Rect.fromLTRB(minX, minY, maxX, maxY);
+        
+      case DrawingElementType.group:
+        // For 3D elements
+        final type3D = element.properties['3d_type'] as String?;
+        if (type3D != null) {
+          final centerX = (element.properties['centerX'] as num?)?.toDouble() ?? 0.0;
+          final centerY = (element.properties['centerY'] as num?)?.toDouble() ?? 0.0;
+          
+          switch (type3D) {
+            case 'cube':
+              final size = (element.properties['size'] as num?)?.toDouble() ?? 100.0;
+              return Rect.fromCenter(center: Offset(centerX, centerY), width: size, height: size);
+            case 'sphere':
+              final radius = (element.properties['radius'] as num?)?.toDouble() ?? 50.0;
+              return Rect.fromCenter(center: Offset(centerX, centerY), width: radius * 2, height: radius * 2);
+            case 'pyramid':
+              final baseSize = (element.properties['baseSize'] as num?)?.toDouble() ?? 100.0;
+              final height = (element.properties['height'] as num?)?.toDouble() ?? 80.0;
+              return Rect.fromCenter(center: Offset(centerX, centerY), width: baseSize, height: height);
+            case 'cylinder':
+              final radius = (element.properties['radius'] as num?)?.toDouble() ?? 40.0;
+              final height = (element.properties['height'] as num?)?.toDouble() ?? 100.0;
+              return Rect.fromCenter(center: Offset(centerX, centerY), width: radius * 2, height: height);
+          }
+        }
+        return null;
+        
+      default:
+        return null;
+    }
+  }
 }
 
-/// Canvas painter sınıfı
+// ─── DRAWING CANVAS PAINTER ────────────────────────────────────────────────
+
 class DrawingCanvasPainter extends CustomPainter {
   final List<DrawingElement> elements;
   final List<DrawingElement> selectedElements;
   final CameraSettings cameraSettings;
-  final Color backgroundColor;
   final DrawingElement? currentDrawingElement;
   final Map<String, Map<String, dynamic>> userCursors;
+  final bool isCanvasFrozen;
+  final Animation<double> cursorAnimation;
+  final Animation<double> freezeAnimation;
 
   DrawingCanvasPainter({
     required this.elements,
     required this.selectedElements,
     required this.cameraSettings,
-    required this.backgroundColor,
-    this.currentDrawingElement,
+    required this.currentDrawingElement,
     required this.userCursors,
+    required this.isCanvasFrozen,
+    required this.cursorAnimation,
+    required this.freezeAnimation,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
-    // Arka plan
+    // Background
     canvas.drawRect(
       Rect.fromLTWH(0, 0, size.width, size.height),
-      Paint()..color = backgroundColor,
+      Paint()..color = Colors.white,
     );
 
-    // Kamera transformasyonu uygula
+    // Apply camera transformation
     canvas.save();
     canvas.translate(cameraSettings.x, cameraSettings.y);
     canvas.scale(cameraSettings.zoom);
 
-    // Grid çiz (opsiyonel)
+    // Draw grid
     _drawGrid(canvas, size);
 
-    // Elementleri çiz
+    // Draw elements
     for (final element in elements) {
       _drawElement(canvas, element, false);
     }
 
-    // Seçili elementleri vurgula
-    for (final element in selectedElements) {
-      _drawSelectionHighlight(canvas, element);
-    }
-
-    // Şu anda çizilen elementi çiz
+    // Draw current drawing element
     if (currentDrawingElement != null) {
       _drawElement(canvas, currentDrawingElement!, true);
     }
 
-    // Kullanıcı cursor'larını çiz
-    _drawUserCursors(canvas);
+    // Draw selection highlights
+    for (final element in selectedElements) {
+      _drawSelectionHighlight(canvas, element);
+    }
 
     canvas.restore();
+
+    // Draw user cursors (not affected by camera transform)
+    _drawUserCursors(canvas);
+
+    // Draw freeze overlay
+    if (isCanvasFrozen) {
+      _drawFreezeOverlay(canvas, size);
+    }
   }
 
   void _drawGrid(Canvas canvas, Size size) {
-    final gridPaint = Paint()
-      ..color = Colors.grey.withOpacity(0.2)
-      ..strokeWidth = 1.0;
+    final gridSize = 20.0;
+    final paint = Paint()
+      ..color = Colors.grey.withValues(alpha: 0.2)
+      ..strokeWidth = 0.5;
 
-    const gridSize = 50.0;
-    
-    // Dikey çizgiler
+    // Vertical lines
     for (double x = 0; x < size.width / cameraSettings.zoom; x += gridSize) {
       canvas.drawLine(
         Offset(x, 0),
         Offset(x, size.height / cameraSettings.zoom),
-        gridPaint,
+        paint,
       );
     }
-    
-    // Yatay çizgiler
+
+    // Horizontal lines
     for (double y = 0; y < size.height / cameraSettings.zoom; y += gridSize) {
       canvas.drawLine(
         Offset(0, y),
         Offset(size.width / cameraSettings.zoom, y),
-        gridPaint,
+        paint,
       );
     }
   }
@@ -634,6 +816,11 @@ class DrawingCanvasPainter extends CustomPainter {
     final fillPaint = Paint()
       ..color = element.style.fillColor ?? Colors.transparent
       ..style = PaintingStyle.fill;
+
+    if (isPreview) {
+      paint.color = paint.color.withValues(alpha: 0.7);
+      fillPaint.color = fillPaint.color.withValues(alpha: 0.3);
+    }
 
     switch (element.type) {
       case DrawingElementType.line:
@@ -651,7 +838,14 @@ class DrawingCanvasPainter extends CustomPainter {
       case DrawingElementType.text:
         _drawText(canvas, element, paint);
         break;
-      default:
+      case DrawingElementType.polygon:
+        _drawPolygon(canvas, element, paint, fillPaint);
+        break;
+      case DrawingElementType.group:
+        _draw3DElement(canvas, element, paint, fillPaint);
+        break;
+      case DrawingElementType.image:
+        // Will be implemented later
         break;
     }
   }
@@ -698,7 +892,7 @@ class DrawingCanvasPainter extends CustomPainter {
 
   void _drawPath(Canvas canvas, DrawingElement element, Paint paint) {
     final points = element.properties['points'] as List<dynamic>? ?? [];
-    if (points.length < 4) return; // En az 2 nokta gerekli
+    if (points.length < 4) return;
 
     final path = Path();
     path.moveTo((points[0] as num).toDouble(), (points[1] as num).toDouble());
@@ -735,18 +929,221 @@ class DrawingCanvasPainter extends CustomPainter {
     textPainter.paint(canvas, Offset(x, y));
   }
 
+  void _drawPolygon(Canvas canvas, DrawingElement element, Paint strokePaint, Paint fillPaint) {
+    final points = element.properties['points'] as List<dynamic>? ?? [];
+    if (points.length < 6) return; // Need at least 3 points (6 coordinates)
+
+    final path = Path();
+    path.moveTo((points[0] as num).toDouble(), (points[1] as num).toDouble());
+
+    for (int i = 2; i < points.length; i += 2) {
+      if (i + 1 < points.length) {
+        path.lineTo((points[i] as num).toDouble(), (points[i + 1] as num).toDouble());
+      }
+    }
+    
+    path.close(); // Close the polygon
+
+    if (element.style.fillColor != null) {
+      canvas.drawPath(path, fillPaint);
+    }
+    canvas.drawPath(path, strokePaint);
+  }
+
+  void _draw3DElement(Canvas canvas, DrawingElement element, Paint strokePaint, Paint fillPaint) {
+    final type3D = element.properties['3d_type'] as String?;
+    if (type3D == null) return;
+
+    switch (type3D) {
+      case 'cube':
+        _drawCube(canvas, element, strokePaint, fillPaint);
+        break;
+      case 'sphere':
+        _drawSphere(canvas, element, strokePaint, fillPaint);
+        break;
+      case 'pyramid':
+        _drawPyramid(canvas, element, strokePaint, fillPaint);
+        break;
+      case 'cylinder':
+        _drawCylinder(canvas, element, strokePaint, fillPaint);
+        break;
+    }
+  }
+
+  void _drawCube(Canvas canvas, DrawingElement element, Paint strokePaint, Paint fillPaint) {
+    final centerX = (element.properties['centerX'] as num?)?.toDouble() ?? 0.0;
+    final centerY = (element.properties['centerY'] as num?)?.toDouble() ?? 0.0;
+    final size = (element.properties['size'] as num?)?.toDouble() ?? 100.0;
+
+    final halfSize = size / 2;
+
+    // Draw front face
+    final frontRect = Rect.fromCenter(
+      center: Offset(centerX, centerY),
+      width: size,
+      height: size,
+    );
+    if (element.style.fillColor != null) {
+      canvas.drawRect(frontRect, fillPaint);
+    }
+    canvas.drawRect(frontRect, strokePaint);
+
+    // Draw back face (smaller for perspective)
+    final backSize = size * 0.7;
+    final backOffset = size * 0.15;
+    final backRect = Rect.fromCenter(
+      center: Offset(centerX - backOffset, centerY - backOffset),
+      width: backSize,
+      height: backSize,
+    );
+    canvas.drawRect(backRect, strokePaint);
+
+    // Draw connecting lines
+    final frontCorners = [
+      Offset(centerX - halfSize, centerY - halfSize),
+      Offset(centerX + halfSize, centerY - halfSize),
+      Offset(centerX + halfSize, centerY + halfSize),
+      Offset(centerX - halfSize, centerY + halfSize),
+    ];
+
+    final backHalfSize = backSize / 2;
+    final backCorners = [
+      Offset(centerX - backOffset - backHalfSize, centerY - backOffset - backHalfSize),
+      Offset(centerX - backOffset + backHalfSize, centerY - backOffset - backHalfSize),
+      Offset(centerX - backOffset + backHalfSize, centerY - backOffset + backHalfSize),
+      Offset(centerX - backOffset - backHalfSize, centerY - backOffset + backHalfSize),
+    ];
+
+    for (int i = 0; i < 4; i++) {
+      canvas.drawLine(frontCorners[i], backCorners[i], strokePaint);
+    }
+  }
+
+  void _drawSphere(Canvas canvas, DrawingElement element, Paint strokePaint, Paint fillPaint) {
+    final centerX = (element.properties['centerX'] as num?)?.toDouble() ?? 0.0;
+    final centerY = (element.properties['centerY'] as num?)?.toDouble() ?? 0.0;
+    final radius = (element.properties['radius'] as num?)?.toDouble() ?? 50.0;
+
+    final center = Offset(centerX, centerY);
+
+    // Draw main circle
+    if (element.style.fillColor != null) {
+      canvas.drawCircle(center, radius, fillPaint);
+    }
+    canvas.drawCircle(center, radius, strokePaint);
+
+    // Draw latitude lines for 3D effect
+    for (int i = 1; i < 3; i++) {
+      final y = centerY - radius + (radius * 2 * i / 3);
+      final ellipseRadius = radius * math.sin(math.acos((y - centerY).abs() / radius));
+      
+      final ellipsePath = Path();
+      ellipsePath.addOval(Rect.fromCenter(
+        center: Offset(centerX, y),
+        width: ellipseRadius * 2,
+        height: ellipseRadius * 0.3, // Flattened for perspective
+      ));
+      canvas.drawPath(ellipsePath, strokePaint);
+    }
+
+    // Draw longitude line
+    final longitudePath = Path();
+    longitudePath.addOval(Rect.fromCenter(
+      center: center,
+      width: radius * 0.3, // Flattened for perspective
+      height: radius * 2,
+    ));
+    canvas.drawPath(longitudePath, strokePaint);
+  }
+
+  void _drawPyramid(Canvas canvas, DrawingElement element, Paint strokePaint, Paint fillPaint) {
+    final centerX = (element.properties['centerX'] as num?)?.toDouble() ?? 0.0;
+    final centerY = (element.properties['centerY'] as num?)?.toDouble() ?? 0.0;
+    final baseSize = (element.properties['baseSize'] as num?)?.toDouble() ?? 100.0;
+    final height = (element.properties['height'] as num?)?.toDouble() ?? 80.0;
+
+    final halfBase = baseSize / 2;
+    final tipX = centerX;
+    final tipY = centerY - height / 2;
+
+    // Draw base (as a flattened rectangle for perspective)
+    final baseRect = Rect.fromCenter(
+      center: Offset(centerX, centerY + height / 4),
+      width: baseSize,
+      height: baseSize * 0.3, // Flattened for perspective
+    );
+    if (element.style.fillColor != null) {
+      canvas.drawRect(baseRect, fillPaint);
+    }
+    canvas.drawRect(baseRect, strokePaint);
+
+    // Draw edges to tip
+    final baseCorners = [
+      Offset(centerX - halfBase, centerY),
+      Offset(centerX + halfBase, centerY),
+      Offset(centerX, centerY + halfBase * 0.6),
+      Offset(centerX, centerY - halfBase * 0.6),
+    ];
+
+    for (final corner in baseCorners) {
+      canvas.drawLine(corner, Offset(tipX, tipY), strokePaint);
+    }
+  }
+
+  void _drawCylinder(Canvas canvas, DrawingElement element, Paint strokePaint, Paint fillPaint) {
+    final centerX = (element.properties['centerX'] as num?)?.toDouble() ?? 0.0;
+    final centerY = (element.properties['centerY'] as num?)?.toDouble() ?? 0.0;
+    final radius = (element.properties['radius'] as num?)?.toDouble() ?? 40.0;
+    final height = (element.properties['height'] as num?)?.toDouble() ?? 100.0;
+
+    final halfHeight = height / 2;
+
+    // Draw top ellipse
+    final topEllipse = Rect.fromCenter(
+      center: Offset(centerX, centerY - halfHeight),
+      width: radius * 2,
+      height: radius * 0.3, // Flattened for perspective
+    );
+    if (element.style.fillColor != null) {
+      canvas.drawOval(topEllipse, fillPaint);
+    }
+    canvas.drawOval(topEllipse, strokePaint);
+
+    // Draw bottom ellipse
+    final bottomEllipse = Rect.fromCenter(
+      center: Offset(centerX, centerY + halfHeight),
+      width: radius * 2,
+      height: radius * 0.3, // Flattened for perspective
+    );
+    if (element.style.fillColor != null) {
+      canvas.drawOval(bottomEllipse, fillPaint);
+    }
+    canvas.drawOval(bottomEllipse, strokePaint);
+
+    // Draw side lines
+    canvas.drawLine(
+      Offset(centerX - radius, centerY - halfHeight),
+      Offset(centerX - radius, centerY + halfHeight),
+      strokePaint,
+    );
+    canvas.drawLine(
+      Offset(centerX + radius, centerY - halfHeight),
+      Offset(centerX + radius, centerY + halfHeight),
+      strokePaint,
+    );
+  }
+
   void _drawSelectionHighlight(Canvas canvas, DrawingElement element) {
     final highlightPaint = Paint()
       ..color = Colors.blue
       ..strokeWidth = 2.0
       ..style = PaintingStyle.stroke;
 
-    // Element etrafında seçim çerçevesi çiz
     final bounds = _getElementBounds(element);
     if (bounds != null) {
       canvas.drawRect(bounds, highlightPaint);
       
-      // Köşe noktaları
+      // Corner handles
       final handleSize = 6.0;
       final handlePaint = Paint()
         ..color = Colors.blue
@@ -769,39 +1166,98 @@ class DrawingCanvasPainter extends CustomPainter {
   }
 
   void _drawUserCursors(Canvas canvas) {
+    final animationValue = cursorAnimation.value;
+    
     for (final entry in userCursors.entries) {
+      final userId = entry.key;
       final cursorData = entry.value;
       final position = cursorData['position'] as Map<String, dynamic>?;
-      final displayName = cursorData['displayName'] as String? ?? 'Kullanıcı';
+      final displayName = cursorData['displayName'] as String? ?? 'User';
+      final isDrawing = cursorData['isDrawing'] as bool? ?? false;
       
       if (position != null) {
         final x = (position['x'] as num?)?.toDouble() ?? 0.0;
         final y = (position['y'] as num?)?.toDouble() ?? 0.0;
         
-        // Cursor çiz
+        // Transform cursor position with camera
+        final screenX = x * cameraSettings.zoom + cameraSettings.x;
+        final screenY = y * cameraSettings.zoom + cameraSettings.y;
+        
+        final cursorColor = _getUserColor(userId);
+        
+        // Animated cursor
         final cursorPaint = Paint()
-          ..color = Colors.red
+          ..color = cursorColor.withValues(alpha: 0.8 + (0.2 * animationValue))
           ..style = PaintingStyle.fill;
         
-        canvas.drawCircle(Offset(x, y), 4, cursorPaint);
+        final cursorSize = isDrawing ? 6.0 + (2.0 * animationValue) : 4.0;
+        canvas.drawCircle(Offset(screenX, screenY), cursorSize, cursorPaint);
         
-        // Kullanıcı adı
-        final textPainter = TextPainter(
-          text: TextSpan(
-            text: displayName,
-            style: const TextStyle(
-              color: Colors.red,
-              fontSize: 12,
-              backgroundColor: Colors.white,
-            ),
-          ),
-          textDirection: TextDirection.ltr,
-        );
-        
-        textPainter.layout();
-        textPainter.paint(canvas, Offset(x + 8, y - 8));
+        // User label
+        _drawUserLabel(canvas, Offset(screenX, screenY), displayName, cursorColor);
       }
     }
+  }
+
+  void _drawFreezeOverlay(Canvas canvas, Size size) {
+    final freezeValue = freezeAnimation.value;
+    
+    // Diagonal freeze lines
+    for (double i = -size.width; i < size.width * 2; i += 50) {
+      canvas.drawLine(
+        Offset(i, 0),
+        Offset(i + size.height, size.height),
+        Paint()
+          ..color = Colors.blue.withValues(alpha: 0.05 * freezeValue)
+          ..strokeWidth = 2.0,
+      );
+    }
+  }
+
+  Color _getUserColor(String userId) {
+    final hash = userId.hashCode;
+    final colors = [
+      Colors.red,
+      Colors.blue,
+      Colors.green,
+      Colors.orange,
+      Colors.purple,
+      Colors.teal,
+      Colors.pink,
+      Colors.indigo,
+    ];
+    return colors[hash.abs() % colors.length];
+  }
+
+  void _drawUserLabel(Canvas canvas, Offset position, String name, Color color) {
+    final textPainter = TextPainter(
+      text: TextSpan(
+        text: name,
+        style: TextStyle(
+          color: color,
+          fontSize: 10,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    );
+    
+    textPainter.layout();
+    
+    // Background
+    final bgRect = Rect.fromLTWH(
+      position.dx + 8,
+      position.dy - 8,
+      textPainter.width + 4,
+      textPainter.height + 2,
+    );
+    
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(bgRect, const Radius.circular(4)),
+      Paint()..color = Colors.white.withValues(alpha: 0.9),
+    );
+    
+    textPainter.paint(canvas, Offset(position.dx + 10, position.dy - 7));
   }
 
   Rect? _getElementBounds(DrawingElement element) {
@@ -830,17 +1286,135 @@ class DrawingCanvasPainter extends CustomPainter {
           height: radius * 2,
         );
         
+      case DrawingElementType.polygon:
+      case DrawingElementType.path:
+        final points = element.properties['points'] as List<dynamic>? ?? [];
+        if (points.length < 4) return null;
+        
+        double minX = double.infinity;
+        double minY = double.infinity;
+        double maxX = double.negativeInfinity;
+        double maxY = double.negativeInfinity;
+        
+        for (int i = 0; i < points.length; i += 2) {
+          if (i + 1 < points.length) {
+            final x = (points[i] as num).toDouble();
+            final y = (points[i + 1] as num).toDouble();
+            minX = math.min(minX, x);
+            minY = math.min(minY, y);
+            maxX = math.max(maxX, x);
+            maxY = math.max(maxY, y);
+          }
+        }
+        
+        return Rect.fromLTRB(minX, minY, maxX, maxY);
+        
+      case DrawingElementType.group:
+        // For 3D elements
+        final type3D = element.properties['3d_type'] as String?;
+        if (type3D != null) {
+          final centerX = (element.properties['centerX'] as num?)?.toDouble() ?? 0.0;
+          final centerY = (element.properties['centerY'] as num?)?.toDouble() ?? 0.0;
+          
+          switch (type3D) {
+            case 'cube':
+              final size = (element.properties['size'] as num?)?.toDouble() ?? 100.0;
+              return Rect.fromCenter(center: Offset(centerX, centerY), width: size, height: size);
+            case 'sphere':
+              final radius = (element.properties['radius'] as num?)?.toDouble() ?? 50.0;
+              return Rect.fromCenter(center: Offset(centerX, centerY), width: radius * 2, height: radius * 2);
+            case 'pyramid':
+              final baseSize = (element.properties['baseSize'] as num?)?.toDouble() ?? 100.0;
+              final height = (element.properties['height'] as num?)?.toDouble() ?? 80.0;
+              return Rect.fromCenter(center: Offset(centerX, centerY), width: baseSize, height: height);
+            case 'cylinder':
+              final radius = (element.properties['radius'] as num?)?.toDouble() ?? 40.0;
+              final height = (element.properties['height'] as num?)?.toDouble() ?? 100.0;
+              return Rect.fromCenter(center: Offset(centerX, centerY), width: radius * 2, height: height);
+          }
+        }
+        return null;
+        
       default:
         return null;
     }
   }
 
   @override
-  bool shouldRepaint(covariant DrawingCanvasPainter oldDelegate) {
+  bool shouldRepaint(DrawingCanvasPainter oldDelegate) {
     return elements != oldDelegate.elements ||
            selectedElements != oldDelegate.selectedElements ||
            cameraSettings != oldDelegate.cameraSettings ||
            currentDrawingElement != oldDelegate.currentDrawingElement ||
-           userCursors != oldDelegate.userCursors;
+           userCursors != oldDelegate.userCursors ||
+           isCanvasFrozen != oldDelegate.isCanvasFrozen;
+  }
+}
+
+// ─── HELPER WIDGETS ────────────────────────────────────────────────────────
+
+class _RealtimeSyncIndicator extends StatelessWidget {
+  final bool isConnected;
+  final int latency;
+  final int activeUsers;
+
+  const _RealtimeSyncIndicator({
+    required this.isConnected,
+    required this.latency,
+    required this.activeUsers,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.7),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // Connection status
+          Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(
+              color: isConnected ? Colors.green : Colors.red,
+              shape: BoxShape.circle,
+            ),
+          ),
+          const SizedBox(width: 6),
+          
+          // Latency
+          Text(
+            '${latency}ms',
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 10,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+          
+          const SizedBox(width: 8),
+          
+          // Active users
+          const Icon(
+            Icons.people,
+            color: Colors.white,
+            size: 12,
+          ),
+          const SizedBox(width: 2),
+          Text(
+            '$activeUsers',
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 10,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }

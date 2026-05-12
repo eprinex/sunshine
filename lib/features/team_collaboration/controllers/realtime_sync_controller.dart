@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_database/firebase_database.dart';
 import 'package:sunshine_life_hub/features/team_collaboration/models/drawing_model.dart';
+import 'package:sunshine_life_hub/features/team_collaboration/models/drawing_element.dart';
 import 'package:sunshine_life_hub/features/team_collaboration/models/active_user.dart';
 import 'package:sunshine_life_hub/features/team_collaboration/services/firebase_realtime_service.dart';
 
@@ -10,7 +11,10 @@ import 'package:sunshine_life_hub/features/team_collaboration/services/firebase_
 class RealtimeSyncState {
   final Map<String, List<ActiveUser>> activeUsersByProject;
   final Map<String, DrawingChange> recentChanges;
+  final List<DrawingElement> pendingElements; // Realtime intermediate elements
   final bool isConnected;
+  final int latency; // ms
+  final double fps; // frames per second
   final String? currentProjectId;
   final String? currentDrawingId;
   final String? error;
@@ -19,7 +23,10 @@ class RealtimeSyncState {
   const RealtimeSyncState({
     this.activeUsersByProject = const {},
     this.recentChanges = const {},
+    this.pendingElements = const [],
     this.isConnected = false,
+    this.latency = 0,
+    this.fps = 60.0,
     this.currentProjectId,
     this.currentDrawingId,
     this.error,
@@ -29,7 +36,10 @@ class RealtimeSyncState {
   RealtimeSyncState copyWith({
     Map<String, List<ActiveUser>>? activeUsersByProject,
     Map<String, DrawingChange>? recentChanges,
+    List<DrawingElement>? pendingElements,
     bool? isConnected,
+    int? latency,
+    double? fps,
     String? currentProjectId,
     String? currentDrawingId,
     String? error,
@@ -38,7 +48,10 @@ class RealtimeSyncState {
     return RealtimeSyncState(
       activeUsersByProject: activeUsersByProject ?? this.activeUsersByProject,
       recentChanges: recentChanges ?? this.recentChanges,
+      pendingElements: pendingElements ?? this.pendingElements,
       isConnected: isConnected ?? this.isConnected,
+      latency: latency ?? this.latency,
+      fps: fps ?? this.fps,
       currentProjectId: currentProjectId ?? this.currentProjectId,
       currentDrawingId: currentDrawingId ?? this.currentDrawingId,
       error: error ?? this.error,
@@ -251,14 +264,14 @@ class RealtimeSyncController extends Notifier<RealtimeSyncState> {
   }
 
   /// Çizim değişikliği broadcast eder
-  Future<void> broadcastDrawingChange(DrawingChange change) async {
+  Future<void> broadcastDrawingChange(Map<String, dynamic> changeData) async {
     if (!state.isConnected) {
-      // Bağlantı yoksa sessizce geç — Firestore zaten kaydetmiş olacak
       print('⚠️ Bağlantı yok, broadcast atlanıyor');
       return;
     }
 
     try {
+      final change = DrawingChange.fromJson(changeData);
       await _realtimeService.broadcastDrawingChange(change);
       
       state = state.copyWith(
@@ -266,9 +279,51 @@ class RealtimeSyncController extends Notifier<RealtimeSyncState> {
       );
 
     } catch (e) {
-      // Broadcast hatası tolere edilir — Firestore ana kaynak
       print('⚠️ Broadcast hatası (tolere edildi): $e');
     }
+  }
+
+  /// Realtime sync başlatır
+  Future<void> startRealtimeSync(String drawingId) async {
+    try {
+      state = state.copyWith(currentDrawingId: drawingId);
+      _subscribeToDrawingChanges(drawingId);
+      
+      // Performance monitoring başlat
+      _startPerformanceMonitoring();
+      
+    } catch (e) {
+      state = state.copyWith(
+        error: 'Realtime sync başlatma hatası: ${e.toString()}',
+      );
+    }
+  }
+
+  /// Performance monitoring başlatır
+  void _startPerformanceMonitoring() {
+    Timer.periodic(const Duration(seconds: 1), (timer) {
+      // Check if controller is still active
+      try {
+        if (state == null) {
+          timer.cancel();
+          return;
+        }
+      } catch (e) {
+        timer.cancel();
+        return;
+      }
+      
+      // FPS ve latency hesapla (basit implementasyon)
+      final now = DateTime.now();
+      final latency = state.lastSyncTime != null 
+          ? now.difference(state.lastSyncTime!).inMilliseconds
+          : 0;
+      
+      state = state.copyWith(
+        latency: latency.clamp(0, 1000),
+        fps: state.isConnected ? 60.0 : 0.0,
+      );
+    });
   }
 
   // ─── SUBSCRIPTIONS ──────────────────────────────────────────────────────────
