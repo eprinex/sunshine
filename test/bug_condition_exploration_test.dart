@@ -2,7 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sunshine_life_hub/features/auth/google_auth_service.dart';
 import 'package:sunshine_life_hub/features/auth/providers/auth_provider.dart';
-import 'package:sunshine_life_hub/features/sync/screens/backup_screen.dart';
+import 'package:sunshine_life_hub/screens/backup_screen.dart';
 import 'package:flutter/material.dart';
 import 'test_setup.dart';
 

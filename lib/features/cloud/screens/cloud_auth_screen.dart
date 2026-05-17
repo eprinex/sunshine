@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -22,53 +24,61 @@ class _CloudAuthScreenState extends ConsumerState<CloudAuthScreen> {
   bool _isLoading = false;
   bool _isCheckingAuth = true; // Başlangıçta auth kontrolü yapılıyor
   String? _errorMessage;
+  StreamSubscription<User?>? _authSubscription;
 
   @override
   void initState() {
     super.initState();
-    // Async işlemi post-frame callback ile yap
+    _authSubscription = FirebaseAuth.instance.authStateChanges().listen((user) {
+      if (user == null && mounted) {
+        setState(() {
+          _isCheckingAuth = false;
+          _isLoading = false;
+        });
+      }
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _checkExistingAuth();
     });
   }
 
-  /// Mevcut authentication durumunu kontrol et
+  @override
+  void dispose() {
+    _authSubscription?.cancel();
+    super.dispose();
+  }
+
+  void _showLoginForm() {
+    if (!mounted) return;
+    setState(() {
+      _isCheckingAuth = false;
+      _isLoading = false;
+    });
+  }
+
+  /// Oturum yalnızca Firebase Auth ile doğrulanır (Google guard çıkış sonrası yanıltıcı olabilir).
   Future<void> _checkExistingAuth() async {
     if (!AppBootstrap.firebaseReady) {
       if (mounted) {
         setState(() {
           _isCheckingAuth = false;
-          _errorMessage = 'Firebase hazır değil. Uygulama çevrimdışı modda devam ediyor.';
+          _errorMessage =
+              'Firebase yapılandırılamadı. Giriş yapılamaz; lütfen uygulamayı yeniden başlatın.';
         });
       }
       return;
     }
 
     try {
-      // Önce Firebase Auth'u kontrol et - en güvenilir yöntem
       final firebaseUser = FirebaseAuth.instance.currentUser;
-      if (firebaseUser != null) {
-        // Firebase kullanıcısı var, direkt devam et
-        await _handleReinstallationCheck();
+      if (firebaseUser == null) {
+        _showLoginForm();
         return;
       }
-      
-      // Firebase kullanıcısı yoksa AuthGuard'ı kontrol et
-      final authGuard = ref.read(authenticationGuardProvider);
-      if (await authGuard.isAuthenticated()) {
-        await _handleReinstallationCheck();
-        return;
-      }
-      
-      // Kullanıcı yok - giriş ekranını göster
-      if (mounted) {
-        setState(() => _isCheckingAuth = false);
-      }
+      await _handleReinstallationCheck();
     } catch (e) {
       BackupLogger.error('Auth check error', e);
-      if (mounted) {
-        setState(() => _isCheckingAuth = false);
-      }
+      _showLoginForm();
     }
   }
 
@@ -80,15 +90,21 @@ class _CloudAuthScreenState extends ConsumerState<CloudAuthScreen> {
 
   /// Yeni backup sistemi ile bulut yedeği kontrolü (Task 14.1)
   Future<void> _checkForCloudBackup() async {
+    if (FirebaseAuth.instance.currentUser == null) {
+      _showLoginForm();
+      return;
+    }
+
     try {
       // Daha önce restore yapıldıysa tekrar sorma
       final prefs = await SharedPreferences.getInstance();
       final hasRestoredBefore = prefs.getBool('backup_restore_checked') ?? false;
       
       if (hasRestoredBefore) {
-        // Daha önce kontrol edilmiş, direkt ana sayfaya git
-        if (mounted) {
+        if (mounted && FirebaseAuth.instance.currentUser != null) {
           context.go('/');
+        } else {
+          _showLoginForm();
         }
         return;
       }
@@ -96,7 +112,9 @@ class _CloudAuthScreenState extends ConsumerState<CloudAuthScreen> {
       final restoreService = RestoreService.getInstance();
       
       // Bulutta yedek var mı kontrol et
-      final hasBackup = await restoreService.hasCloudBackup();
+      final hasBackup = await restoreService
+          .hasCloudBackup()
+          .timeout(const Duration(seconds: 15), onTimeout: () => false);
       
       if (hasBackup) {
         // Yedek metadata'sını al
@@ -117,8 +135,10 @@ class _CloudAuthScreenState extends ConsumerState<CloudAuthScreen> {
             // Flag'i set et - bir daha sorma
             final prefs = await SharedPreferences.getInstance();
             await prefs.setBool('backup_restore_checked', true);
-            if (mounted) {
+            if (mounted && FirebaseAuth.instance.currentUser != null) {
               context.go('/');
+            } else {
+              _showLoginForm();
             }
           }
           return;
@@ -128,14 +148,17 @@ class _CloudAuthScreenState extends ConsumerState<CloudAuthScreen> {
       // Yedek yoksa flag'i set et ve ana ekrana git
       final prefsNoBackup = await SharedPreferences.getInstance();
       await prefsNoBackup.setBool('backup_restore_checked', true);
-      if (mounted) {
+      if (mounted && FirebaseAuth.instance.currentUser != null) {
         context.go('/');
+      } else {
+        _showLoginForm();
       }
     } catch (e) {
-      // Hata durumunda ana ekrana git
       BackupLogger.error('Backup check error', e);
-      if (mounted) {
+      if (mounted && FirebaseAuth.instance.currentUser != null) {
         context.go('/');
+      } else {
+        _showLoginForm();
       }
     }
   }
@@ -326,7 +349,7 @@ class _CloudAuthScreenState extends ConsumerState<CloudAuthScreen> {
                   width: double.infinity,
                   height: 56,
                   child: ElevatedButton.icon(
-                    onPressed: _signInWithGoogle,
+                    onPressed: AppBootstrap.firebaseReady ? _signInWithGoogle : null,
                     icon: Image.asset(
                       'assets/images/google_logo.png',
                       height: 24,
@@ -412,10 +435,9 @@ class _CloudAuthScreenState extends ConsumerState<CloudAuthScreen> {
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      '• Tüm verileriniz Google Drive\'da güvenle saklanır\n'
-                      '• Cihaz değiştirdiğinizde verileriniz otomatik geri yüklenir\n'
-                      '• Yerel depolama kullanılmaz, her zaman güncel veriler\n'
-                      '• Çevrimdışı çalışma desteği',
+                      '• Verileriniz Firebase ile güvenle yedeklenir\n'
+                      '• Cihaz değiştirdiğinizde yedekleriniz geri yüklenebilir\n'
+                      '• Çevrimdışı değişiklikler bağlantı gelince senkronize edilir',
                       style: TextStyle(
                         fontSize: 14,
                         color: Colors.blue.shade600,

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:sunshine_life_hub/core/auth/auth_session.dart';
 import 'package:sunshine_life_hub/core/theme/theme_controller.dart';
 import 'package:sunshine_life_hub/core/theme/accent_controller.dart';
 import 'package:sunshine_life_hub/features/auth/providers/auth_provider.dart';
@@ -611,6 +612,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                     if (hasErrors)
                       TextButton(
                         onPressed: () => AppErrorReporter.clear(),
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
                         child: Text(
                           'Temizle',
                           style: TextStyle(
@@ -719,7 +725,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
           children: [
             Icon(e.fatal ? Icons.error : Icons.warning, color: e.fatal ? Colors.red : Colors.orange),
             const SizedBox(width: 8),
-            const Text('Hata Detayı'),
+            const Expanded(child: Text('Hata Detayı')),
           ],
         ),
         content: SingleChildScrollView(
@@ -1343,10 +1349,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
       ),
     );
     if (confirm == true && mounted) {
-      await ref.read(authProvider.notifier).signOut();
+      await performFullSignOut(ref);
       if (mounted) {
-        // Google login sayfasına yönlendir
-        context.go('/auth');
+        context.go('/cloud-auth');
       }
     }
   }

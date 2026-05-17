@@ -41,11 +41,11 @@ class _DrawingCanvasState extends ConsumerState<DrawingCanvas>
   final List<DrawingElement> _selectedElements = [];
   final Uuid _uuid = const Uuid();
   
-  // Camera settings
+  // Camera settings - Canvas boyutunu 4 kat büyüt
   CameraSettings _cameraSettings = const CameraSettings(
     x: 0,
     y: 0,
-    zoom: 1.0,
+    zoom: 0.25, // 4 kat büyük canvas için zoom'u küçült
   );
 
   // Touch handling
@@ -781,7 +781,7 @@ class DrawingCanvasPainter extends CustomPainter {
   }
 
   void _drawGrid(Canvas canvas, Size size) {
-    final gridSize = 20.0;
+    final gridSize = 80.0; // 4 kat büyük grid (20.0 * 4)
     final paint = Paint()
       ..color = Colors.grey.withValues(alpha: 0.2)
       ..strokeWidth = 0.5;
@@ -856,11 +856,38 @@ class DrawingCanvasPainter extends CustomPainter {
     final endX = (element.properties['endX'] as num?)?.toDouble() ?? 0.0;
     final endY = (element.properties['endY'] as num?)?.toDouble() ?? 0.0;
 
-    canvas.drawLine(
-      Offset(startX, startY),
-      Offset(endX, endY),
-      paint,
+    final startPoint = Offset(startX, startY);
+    final endPoint = Offset(endX, endY);
+
+    // Çizgiyi çiz
+    canvas.drawLine(startPoint, endPoint, paint);
+
+    // Ok ucu ekle (eğer çizgi yeterince uzunsa)
+    final lineLength = (endPoint - startPoint).distance;
+    if (lineLength > 20) {
+      _drawArrowHead(canvas, startPoint, endPoint, paint);
+    }
+  }
+
+  void _drawArrowHead(Canvas canvas, Offset start, Offset end, Paint paint) {
+    final direction = (end - start).direction;
+    final arrowLength = 12.0;
+    final arrowAngle = 0.5; // radyan
+
+    // Ok ucunun iki kenarı
+    final arrowPoint1 = Offset(
+      end.dx - arrowLength * math.cos(direction - arrowAngle),
+      end.dy - arrowLength * math.sin(direction - arrowAngle),
     );
+    
+    final arrowPoint2 = Offset(
+      end.dx - arrowLength * math.cos(direction + arrowAngle),
+      end.dy - arrowLength * math.sin(direction + arrowAngle),
+    );
+
+    // Ok ucunu çiz
+    canvas.drawLine(end, arrowPoint1, paint);
+    canvas.drawLine(end, arrowPoint2, paint);
   }
 
   void _drawRectangle(Canvas canvas, DrawingElement element, Paint strokePaint, Paint fillPaint) {

@@ -136,22 +136,27 @@ class FCMNotificationController extends Notifier<FCMNotificationState> {
           .orderBy('createdAt', descending: true)
           .limit(100)
           .snapshots()
-          .listen((snapshot) {
-        final notifications = snapshot.docs
-            .map((doc) => team_notifications.NotificationModel.fromFirestore(doc))
-            .where((n) => !n.isExpired)
-            .toList();
+          .listen(
+        (snapshot) {
+          final notifications = snapshot.docs
+              .map((doc) =>
+                  team_notifications.NotificationModel.fromFirestore(doc))
+              .where((n) => !n.isExpired)
+              .toList();
 
-        final unreadNotifications = notifications
-            .where((n) => n.isUnread)
-            .toList();
+          final unreadNotifications =
+              notifications.where((n) => n.isUnread).toList();
 
-        state = state.copyWith(
-          notifications: notifications,
-          unreadNotifications: unreadNotifications,
-          unreadCount: unreadNotifications.length,
-        );
-      });
+          state = state.copyWith(
+            notifications: notifications,
+            unreadNotifications: unreadNotifications,
+            unreadCount: unreadNotifications.length,
+          );
+        },
+        onError: (Object e) {
+          debugPrint('Notifications listener: $e');
+        },
+      );
 
     } catch (e) {
       state = state.copyWith(error: 'Failed to load notifications: $e');

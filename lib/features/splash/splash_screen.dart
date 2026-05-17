@@ -3,11 +3,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:sunshine_life_hub/features/auth/auth_controller.dart';
-import 'package:sunshine_life_hub/core/config/app_flags.dart';
-import 'package:sunshine_life_hub/core/config/api_config.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:sunshine_life_hub/core/config/app_bootstrap.dart';
-import 'package:http/http.dart' as http;
 
 class SplashScreen extends ConsumerStatefulWidget {
   const SplashScreen({super.key});
@@ -88,47 +85,14 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
 
     Future.delayed(const Duration(milliseconds: 2800), () async {
       if (!mounted) return;
-      final auth = ref.read(authControllerProvider);
 
-      // Firebase hazırsa cloud-auth akışını kullan
-      if (AppBootstrap.firebaseReady) {
+      if (!AppBootstrap.firebaseReady) {
         context.go('/cloud-auth');
         return;
       }
 
-      // Firebase yoksa eski backend auth akışı
-      if (AppFlags.authRequired) {
-        bool backendOk = false;
-        try {
-          final uri = Uri.parse('${ApiConfig.baseUrl}/health');
-          final resp = await http.get(uri).timeout(const Duration(seconds: 3));
-          backendOk = resp.statusCode == 200;
-        } catch (_) {
-          backendOk = false;
-        }
-
-        if (!mounted) return;
-
-        if (!backendOk) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text(
-                'Backend ulaşılamıyor. Lütfen ağı ve sunucuyu kontrol edin.',
-              ),
-            ),
-          );
-          context.go('/auth');
-          return;
-        }
-
-        if (auth.isAuthenticated) {
-          context.go('/');
-        } else {
-          context.go('/auth');
-        }
-      } else {
-        context.go('/');
-      }
+      final loggedIn = FirebaseAuth.instance.currentUser != null;
+      context.go(loggedIn ? '/' : '/cloud-auth');
     });
   }
 

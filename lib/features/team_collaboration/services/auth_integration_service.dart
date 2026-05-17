@@ -16,7 +16,11 @@ class AuthIntegrationService {
   /// Mevcut Google kullanıcısını takım işbirliği sistemine kaydeder
   Future<UserModel> registerUserForTeamCollaboration(GoogleUserModel googleUser) async {
     try {
-      final userRef = _firestore.collection('users').doc(googleUser.id);
+      final firebaseUid = _auth.currentUser?.uid;
+      if (firebaseUid == null) {
+        throw Exception('Firebase oturumu yok');
+      }
+      final userRef = _firestore.collection('users').doc(firebaseUid);
       
       // Kullanıcı zaten var mı kontrol et
       final existingUser = await userRef.get();
@@ -34,7 +38,7 @@ class AuthIntegrationService {
       } else {
         // Yeni kullanıcı oluştur
         final newUser = UserModel(
-          uid: googleUser.id,
+          uid: firebaseUid,
           email: googleUser.email,
           displayName: googleUser.displayName,
           photoUrl: googleUser.photoUrl,

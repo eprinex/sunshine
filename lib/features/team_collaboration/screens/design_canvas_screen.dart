@@ -687,11 +687,11 @@ class _ToolbarPanelState extends ConsumerState<_ToolbarPanel> {
           '3d_type': 'cube',
           'centerX': centerX,
           'centerY': centerY,
-          'size': 100.0,
+          'size': 400.0, // 100.0 * 4
           'rotationX': 0.0,
           'rotationY': 0.0,
           'rotationZ': 0.0,
-          'faces': _generateCubeFaces(centerX, centerY, 100.0),
+          'faces': _generateCubeFaces(centerX, centerY, 400.0), // 4 kat büyük
         };
         break;
       case 'Küre':
@@ -699,7 +699,7 @@ class _ToolbarPanelState extends ConsumerState<_ToolbarPanel> {
           '3d_type': 'sphere',
           'centerX': centerX,
           'centerY': centerY,
-          'radius': 50.0,
+          'radius': 200.0, // 50.0 * 4
           'segments': 16,
           'rotationX': 0.0,
           'rotationY': 0.0,
@@ -711,12 +711,12 @@ class _ToolbarPanelState extends ConsumerState<_ToolbarPanel> {
           '3d_type': 'pyramid',
           'centerX': centerX,
           'centerY': centerY,
-          'baseSize': 100.0,
-          'height': 80.0,
+          'baseSize': 400.0, // 100.0 * 4
+          'height': 320.0, // 80.0 * 4
           'rotationX': 0.0,
           'rotationY': 0.0,
           'rotationZ': 0.0,
-          'faces': _generatePyramidFaces(centerX, centerY, 100.0, 80.0),
+          'faces': _generatePyramidFaces(centerX, centerY, 400.0, 320.0), // 4 kat büyük
         };
         break;
       case 'Silindir':
@@ -724,8 +724,8 @@ class _ToolbarPanelState extends ConsumerState<_ToolbarPanel> {
           '3d_type': 'cylinder',
           'centerX': centerX,
           'centerY': centerY,
-          'radius': 40.0,
-          'height': 100.0,
+          'radius': 160.0, // 40.0 * 4
+          'height': 400.0, // 100.0 * 4
           'segments': 12,
           'rotationX': 0.0,
           'rotationY': 0.0,
@@ -1080,16 +1080,16 @@ class _ToolbarPanelState extends ConsumerState<_ToolbarPanel> {
       fillColor: Colors.grey.withValues(alpha: 0.1),
     );
 
-    // Create building outline
+    // Create building outline - 4 kat büyük boyutlar
     final buildingOutline = DrawingElement(
       id: uuid.v4(),
       type: DrawingElementType.rectangle,
       layerId: layerId,
       properties: {
-        'x': 100.0,
-        'y': 100.0,
-        'width': 400.0,
-        'height': 300.0,
+        'x': 400.0, // 100.0 * 4
+        'y': 400.0, // 100.0 * 4
+        'width': 1600.0, // 400.0 * 4
+        'height': 1200.0, // 300.0 * 4
       },
       transform: const Transform2D(),
       style: style,
@@ -1097,16 +1097,16 @@ class _ToolbarPanelState extends ConsumerState<_ToolbarPanel> {
       createdBy: 'template',
     );
 
-    // Create rooms
+    // Create rooms - 4 kat büyük boyutlar
     final room1 = DrawingElement(
       id: uuid.v4(),
       type: DrawingElementType.rectangle,
       layerId: layerId,
       properties: {
-        'x': 120.0,
-        'y': 120.0,
-        'width': 150.0,
-        'height': 120.0,
+        'x': 480.0, // 120.0 * 4
+        'y': 480.0, // 120.0 * 4
+        'width': 600.0, // 150.0 * 4
+        'height': 480.0, // 120.0 * 4
       },
       transform: const Transform2D(),
       style: style.copyWith(strokeWidth: 1.0),
@@ -1119,10 +1119,10 @@ class _ToolbarPanelState extends ConsumerState<_ToolbarPanel> {
       type: DrawingElementType.rectangle,
       layerId: layerId,
       properties: {
-        'x': 300.0,
-        'y': 120.0,
-        'width': 180.0,
-        'height': 120.0,
+        'x': 1200.0, // 300.0 * 4
+        'y': 480.0, // 120.0 * 4
+        'width': 720.0, // 180.0 * 4
+        'height': 480.0, // 120.0 * 4
       },
       transform: const Transform2D(),
       style: style.copyWith(strokeWidth: 1.0),
@@ -1130,16 +1130,16 @@ class _ToolbarPanelState extends ConsumerState<_ToolbarPanel> {
       createdBy: 'template',
     );
 
-    // Add door
+    // Add door - 4 kat büyük boyutlar
     final door = DrawingElement(
       id: uuid.v4(),
       type: DrawingElementType.rectangle,
       layerId: layerId,
       properties: {
-        'x': 280.0,
-        'y': 180.0,
-        'width': 40.0,
-        'height': 10.0,
+        'x': 1120.0, // 280.0 * 4
+        'y': 720.0, // 180.0 * 4
+        'width': 160.0, // 40.0 * 4
+        'height': 40.0, // 10.0 * 4
       },
       transform: const Transform2D(),
       style: style.copyWith(strokeColor: Colors.brown),
@@ -1147,16 +1147,16 @@ class _ToolbarPanelState extends ConsumerState<_ToolbarPanel> {
       createdBy: 'template',
     );
 
-    // Add labels
+    // Add labels - 4 kat büyük boyutlar
     final label1 = DrawingElement(
       id: uuid.v4(),
       type: DrawingElementType.text,
       layerId: layerId,
       properties: {
         'text': 'Oda 1',
-        'x': 180.0,
-        'y': 170.0,
-        'fontSize': 16.0,
+        'x': 720.0, // 180.0 * 4
+        'y': 680.0, // 170.0 * 4
+        'fontSize': 64.0, // 16.0 * 4
       },
       transform: const Transform2D(),
       style: style,
@@ -1170,9 +1170,9 @@ class _ToolbarPanelState extends ConsumerState<_ToolbarPanel> {
       layerId: layerId,
       properties: {
         'text': 'Oda 2',
-        'x': 370.0,
-        'y': 170.0,
-        'fontSize': 16.0,
+        'x': 1480.0, // 370.0 * 4
+        'y': 680.0, // 170.0 * 4
+        'fontSize': 64.0, // 16.0 * 4
       },
       transform: const Transform2D(),
       style: style,
@@ -1202,16 +1202,16 @@ class _ToolbarPanelState extends ConsumerState<_ToolbarPanel> {
       strokeWidth: 1.5,
     );
 
-    // Create technical drawing with dimensions
+    // Create technical drawing with dimensions - 4 kat büyük boyutlar
     final mainShape = DrawingElement(
       id: uuid.v4(),
       type: DrawingElementType.rectangle,
       layerId: layerId,
       properties: {
-        'x': 150.0,
-        'y': 150.0,
-        'width': 200.0,
-        'height': 100.0,
+        'x': 600.0, // 150.0 * 4
+        'y': 600.0, // 150.0 * 4
+        'width': 800.0, // 200.0 * 4
+        'height': 400.0, // 100.0 * 4
       },
       transform: const Transform2D(),
       style: style,
@@ -1219,16 +1219,16 @@ class _ToolbarPanelState extends ConsumerState<_ToolbarPanel> {
       createdBy: 'template',
     );
 
-    // Dimension lines
+    // Dimension lines - 4 kat büyük boyutlar
     final dimLine1 = DrawingElement(
       id: uuid.v4(),
       type: DrawingElementType.line,
       layerId: layerId,
       properties: {
-        'startX': 150.0,
-        'startY': 130.0,
-        'endX': 350.0,
-        'endY': 130.0,
+        'startX': 600.0, // 150.0 * 4
+        'startY': 520.0, // 130.0 * 4
+        'endX': 1400.0, // 350.0 * 4
+        'endY': 520.0, // 130.0 * 4
       },
       transform: const Transform2D(),
       style: style.copyWith(strokeColor: Colors.red),
@@ -1242,9 +1242,9 @@ class _ToolbarPanelState extends ConsumerState<_ToolbarPanel> {
       layerId: layerId,
       properties: {
         'text': '200mm',
-        'x': 230.0,
-        'y': 115.0,
-        'fontSize': 12.0,
+        'x': 920.0, // 230.0 * 4
+        'y': 460.0, // 115.0 * 4
+        'fontSize': 48.0, // 12.0 * 4
       },
       transform: const Transform2D(),
       style: style,
@@ -1266,16 +1266,16 @@ class _ToolbarPanelState extends ConsumerState<_ToolbarPanel> {
       fillColor: Colors.grey.withValues(alpha: 0.1),
     );
 
-    // Phone frame
+    // Phone frame - 4 kat büyük boyutlar
     final phoneFrame = DrawingElement(
       id: uuid.v4(),
       type: DrawingElementType.rectangle,
       layerId: layerId,
       properties: {
-        'x': 200.0,
-        'y': 50.0,
-        'width': 200.0,
-        'height': 400.0,
+        'x': 800.0, // 200.0 * 4
+        'y': 200.0, // 50.0 * 4
+        'width': 800.0, // 200.0 * 4
+        'height': 1600.0, // 400.0 * 4
       },
       transform: const Transform2D(),
       style: style.copyWith(strokeWidth: 3.0),
@@ -1283,16 +1283,16 @@ class _ToolbarPanelState extends ConsumerState<_ToolbarPanel> {
       createdBy: 'template',
     );
 
-    // Header
+    // Header - 4 kat büyük boyutlar
     final header = DrawingElement(
       id: uuid.v4(),
       type: DrawingElementType.rectangle,
       layerId: layerId,
       properties: {
-        'x': 210.0,
-        'y': 60.0,
-        'width': 180.0,
-        'height': 50.0,
+        'x': 840.0, // 210.0 * 4
+        'y': 240.0, // 60.0 * 4
+        'width': 720.0, // 180.0 * 4
+        'height': 200.0, // 50.0 * 4
       },
       transform: const Transform2D(),
       style: style.copyWith(fillColor: Colors.blue.withValues(alpha: 0.2)),
@@ -1300,16 +1300,16 @@ class _ToolbarPanelState extends ConsumerState<_ToolbarPanel> {
       createdBy: 'template',
     );
 
-    // Content area
+    // Content area - 4 kat büyük boyutlar
     final content = DrawingElement(
       id: uuid.v4(),
       type: DrawingElementType.rectangle,
       layerId: layerId,
       properties: {
-        'x': 210.0,
-        'y': 120.0,
-        'width': 180.0,
-        'height': 250.0,
+        'x': 840.0, // 210.0 * 4
+        'y': 480.0, // 120.0 * 4
+        'width': 720.0, // 180.0 * 4
+        'height': 1000.0, // 250.0 * 4
       },
       transform: const Transform2D(),
       style: style,
@@ -1317,16 +1317,16 @@ class _ToolbarPanelState extends ConsumerState<_ToolbarPanel> {
       createdBy: 'template',
     );
 
-    // Button
+    // Button - 4 kat büyük boyutlar
     final button = DrawingElement(
       id: uuid.v4(),
       type: DrawingElementType.rectangle,
       layerId: layerId,
       properties: {
-        'x': 250.0,
-        'y': 390.0,
-        'width': 100.0,
-        'height': 40.0,
+        'x': 1000.0, // 250.0 * 4
+        'y': 1560.0, // 390.0 * 4
+        'width': 400.0, // 100.0 * 4
+        'height': 160.0, // 40.0 * 4
       },
       transform: const Transform2D(),
       style: style.copyWith(fillColor: Colors.green.withValues(alpha: 0.3)),
@@ -1349,15 +1349,15 @@ class _ToolbarPanelState extends ConsumerState<_ToolbarPanel> {
       fillColor: Colors.lightBlue.withValues(alpha: 0.2),
     );
 
-    // Start node
+    // Start node - 4 kat büyük boyutlar
     final startNode = DrawingElement(
       id: uuid.v4(),
       type: DrawingElementType.circle,
       layerId: layerId,
       properties: {
-        'centerX': 300.0,
-        'centerY': 100.0,
-        'radius': 30.0,
+        'centerX': 1200.0, // 300.0 * 4
+        'centerY': 400.0, // 100.0 * 4
+        'radius': 120.0, // 30.0 * 4
       },
       transform: const Transform2D(),
       style: style.copyWith(fillColor: Colors.green.withValues(alpha: 0.3)),
@@ -1365,16 +1365,16 @@ class _ToolbarPanelState extends ConsumerState<_ToolbarPanel> {
       createdBy: 'template',
     );
 
-    // Process node
+    // Process node - 4 kat büyük boyutlar
     final processNode = DrawingElement(
       id: uuid.v4(),
       type: DrawingElementType.rectangle,
       layerId: layerId,
       properties: {
-        'x': 250.0,
-        'y': 180.0,
-        'width': 100.0,
-        'height': 60.0,
+        'x': 1000.0, // 250.0 * 4
+        'y': 720.0, // 180.0 * 4
+        'width': 400.0, // 100.0 * 4
+        'height': 240.0, // 60.0 * 4
       },
       transform: const Transform2D(),
       style: style,
@@ -1382,15 +1382,15 @@ class _ToolbarPanelState extends ConsumerState<_ToolbarPanel> {
       createdBy: 'template',
     );
 
-    // End node
+    // End node - 4 kat büyük boyutlar
     final endNode = DrawingElement(
       id: uuid.v4(),
       type: DrawingElementType.circle,
       layerId: layerId,
       properties: {
-        'centerX': 300.0,
-        'centerY': 320.0,
-        'radius': 30.0,
+        'centerX': 1200.0, // 300.0 * 4
+        'centerY': 1280.0, // 320.0 * 4
+        'radius': 120.0, // 30.0 * 4
       },
       transform: const Transform2D(),
       style: style.copyWith(fillColor: Colors.red.withValues(alpha: 0.3)),
@@ -1398,16 +1398,16 @@ class _ToolbarPanelState extends ConsumerState<_ToolbarPanel> {
       createdBy: 'template',
     );
 
-    // Connecting arrows
+    // Connecting arrows - 4 kat büyük boyutlar ve düzgün ok uçları
     final arrow1 = DrawingElement(
       id: uuid.v4(),
       type: DrawingElementType.line,
       layerId: layerId,
       properties: {
-        'startX': 300.0,
-        'startY': 130.0,
-        'endX': 300.0,
-        'endY': 180.0,
+        'startX': 1200.0, // 300.0 * 4
+        'startY': 520.0, // 130.0 * 4
+        'endX': 1200.0, // 300.0 * 4
+        'endY': 720.0, // 180.0 * 4
       },
       transform: const Transform2D(),
       style: style.copyWith(fillColor: null),
@@ -1420,10 +1420,10 @@ class _ToolbarPanelState extends ConsumerState<_ToolbarPanel> {
       type: DrawingElementType.line,
       layerId: layerId,
       properties: {
-        'startX': 300.0,
-        'startY': 240.0,
-        'endX': 300.0,
-        'endY': 290.0,
+        'startX': 1200.0, // 300.0 * 4
+        'startY': 960.0, // 240.0 * 4
+        'endX': 1200.0, // 300.0 * 4
+        'endY': 1160.0, // 290.0 * 4
       },
       transform: const Transform2D(),
       style: style.copyWith(fillColor: null),
@@ -1447,16 +1447,16 @@ class _ToolbarPanelState extends ConsumerState<_ToolbarPanel> {
       fillColor: Colors.orange.withValues(alpha: 0.2),
     );
 
-    // Server
+    // Server - 4 kat büyük boyutlar
     final server = DrawingElement(
       id: uuid.v4(),
       type: DrawingElementType.rectangle,
       layerId: layerId,
       properties: {
-        'x': 250.0,
-        'y': 100.0,
-        'width': 100.0,
-        'height': 60.0,
+        'x': 1000.0, // 250.0 * 4
+        'y': 400.0, // 100.0 * 4
+        'width': 400.0, // 100.0 * 4
+        'height': 240.0, // 60.0 * 4
       },
       transform: const Transform2D(),
       style: style,
@@ -1464,15 +1464,15 @@ class _ToolbarPanelState extends ConsumerState<_ToolbarPanel> {
       createdBy: 'template',
     );
 
-    // Clients
+    // Clients - 4 kat büyük boyutlar
     final client1 = DrawingElement(
       id: uuid.v4(),
       type: DrawingElementType.circle,
       layerId: layerId,
       properties: {
-        'centerX': 150.0,
-        'centerY': 250.0,
-        'radius': 25.0,
+        'centerX': 600.0, // 150.0 * 4
+        'centerY': 1000.0, // 250.0 * 4
+        'radius': 100.0, // 25.0 * 4
       },
       transform: const Transform2D(),
       style: style.copyWith(fillColor: Colors.blue.withValues(alpha: 0.2)),
@@ -1485,9 +1485,9 @@ class _ToolbarPanelState extends ConsumerState<_ToolbarPanel> {
       type: DrawingElementType.circle,
       layerId: layerId,
       properties: {
-        'centerX': 300.0,
-        'centerY': 250.0,
-        'radius': 25.0,
+        'centerX': 1200.0, // 300.0 * 4
+        'centerY': 1000.0, // 250.0 * 4
+        'radius': 100.0, // 25.0 * 4
       },
       transform: const Transform2D(),
       style: style.copyWith(fillColor: Colors.blue.withValues(alpha: 0.2)),
@@ -1500,9 +1500,9 @@ class _ToolbarPanelState extends ConsumerState<_ToolbarPanel> {
       type: DrawingElementType.circle,
       layerId: layerId,
       properties: {
-        'centerX': 450.0,
-        'centerY': 250.0,
-        'radius': 25.0,
+        'centerX': 1800.0, // 450.0 * 4
+        'centerY': 1000.0, // 250.0 * 4
+        'radius': 100.0, // 25.0 * 4
       },
       transform: const Transform2D(),
       style: style.copyWith(fillColor: Colors.blue.withValues(alpha: 0.2)),
@@ -1510,16 +1510,16 @@ class _ToolbarPanelState extends ConsumerState<_ToolbarPanel> {
       createdBy: 'template',
     );
 
-    // Network connections
+    // Network connections - 4 kat büyük boyutlar ve düzgün ok uçları
     final connection1 = DrawingElement(
       id: uuid.v4(),
       type: DrawingElementType.line,
       layerId: layerId,
       properties: {
-        'startX': 280.0,
-        'startY': 160.0,
-        'endX': 170.0,
-        'endY': 230.0,
+        'startX': 1120.0, // 280.0 * 4
+        'startY': 640.0, // 160.0 * 4
+        'endX': 680.0, // 170.0 * 4
+        'endY': 920.0, // 230.0 * 4
       },
       transform: const Transform2D(),
       style: style.copyWith(fillColor: null, strokeColor: Colors.green),
@@ -1532,10 +1532,10 @@ class _ToolbarPanelState extends ConsumerState<_ToolbarPanel> {
       type: DrawingElementType.line,
       layerId: layerId,
       properties: {
-        'startX': 300.0,
-        'startY': 160.0,
-        'endX': 300.0,
-        'endY': 225.0,
+        'startX': 1200.0, // 300.0 * 4
+        'startY': 640.0, // 160.0 * 4
+        'endX': 1200.0, // 300.0 * 4
+        'endY': 900.0, // 225.0 * 4
       },
       transform: const Transform2D(),
       style: style.copyWith(fillColor: null, strokeColor: Colors.green),
@@ -1548,10 +1548,10 @@ class _ToolbarPanelState extends ConsumerState<_ToolbarPanel> {
       type: DrawingElementType.line,
       layerId: layerId,
       properties: {
-        'startX': 320.0,
-        'startY': 160.0,
-        'endX': 430.0,
-        'endY': 230.0,
+        'startX': 1280.0, // 320.0 * 4
+        'startY': 640.0, // 160.0 * 4
+        'endX': 1720.0, // 430.0 * 4
+        'endY': 920.0, // 230.0 * 4
       },
       transform: const Transform2D(),
       style: style.copyWith(fillColor: null, strokeColor: Colors.green),

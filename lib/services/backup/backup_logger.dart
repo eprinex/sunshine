@@ -29,16 +29,17 @@ class BackupLogger {
     // FirebaseCrashlytics.instance.recordError(error, stackTrace, reason: message);
   }
 
-  /// Log warning messages
-  static void warning(String message) {
+  /// Log warning messages. [report] false = sadece debug (ör. eksik fotoğraf).
+  static void warning(String message, {bool report = true}) {
     if (kDebugMode) {
       print('[BACKUP WARNING] $message');
     }
-    AppErrorReporter.record(
-      source: 'backup_warning',
-      message: message,
-      fatal: false,
-    );
-    // In production, send to Firebase Crashlytics or other logging service
+    if (report) {
+      AppErrorReporter.record(
+        source: 'backup_warning',
+        message: message,
+        fatal: false,
+      );
+    }
   }
 }

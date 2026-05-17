@@ -226,7 +226,10 @@ class StorageService {
         // Try next extension
       }
     }
-    BackupLogger.warning('No photo found in Storage for project: $projectId');
+    BackupLogger.warning(
+      'No photo found in Storage for project: $projectId',
+      report: false,
+    );
   }
 
   /// Delete photo

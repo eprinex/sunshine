@@ -1,25 +1,18 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sunshine_life_hub/core/bootstrap/backup_bootstrap.dart';
 import 'package:sunshine_life_hub/services/backup/connectivity_service.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sunshine_life_hub/services/backup/offline_queue_manager.dart';
 
-/// Provider for connectivity service
-final connectivityServiceProvider = Provider<ConnectivityService>((ref) {
-  throw UnimplementedError(
-    'ConnectivityService must be initialized with SharedPreferences. '
-    'Use connectivityServiceFutureProvider instead.',
-  );
-});
-
-/// Future provider for connectivity service initialization
+/// [BackupBootstrap.initialize] sonrası hazır connectivity servisi.
 final connectivityServiceFutureProvider = FutureProvider<ConnectivityService>((ref) async {
+  if (BackupBootstrap.connectivityService != null) {
+    return BackupBootstrap.connectivityService!;
+  }
   final prefs = await SharedPreferences.getInstance();
   final offlineQueue = OfflineQueueManager(prefs);
   final service = ConnectivityService(offlineQueue: offlineQueue);
-  
-  // Initialize connectivity monitoring
   await service.initialize();
-  
   return service;
 });
 

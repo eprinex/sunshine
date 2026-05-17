@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:sunshine_life_hub/core/auth/auth_session.dart';
 import 'package:sunshine_life_hub/features/auth/providers/auth_provider.dart';
-import 'package:sunshine_life_hub/features/sync/providers/sync_provider.dart';
-
 /// Profile Screen
 class ProfileScreen extends ConsumerWidget {
   const ProfileScreen({super.key});
@@ -101,9 +101,9 @@ class ProfileScreen extends ConsumerWidget {
           // Sign Out Button
           ElevatedButton.icon(
             onPressed: () async {
-              await ref.read(authProvider.notifier).signOut();
+              await performFullSignOut(ref);
               if (context.mounted) {
-                Navigator.of(context).pushReplacementNamed('/login');
+                context.go('/cloud-auth');
               }
             },
             icon: const Icon(Icons.logout),

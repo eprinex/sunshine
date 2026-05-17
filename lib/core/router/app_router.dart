@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:sunshine_life_hub/core/router/auth_route_guard.dart';
 import 'package:sunshine_life_hub/features/annotate/folder_detail_screen.dart';
 import 'package:sunshine_life_hub/features/annotate/screens/incoming_shares_screen.dart';
 import 'package:sunshine_life_hub/features/navigation_hub/navigation_hub_screen.dart';
@@ -16,11 +17,16 @@ import 'package:sunshine_life_hub/features/auth/auth_screen.dart';
 import 'package:sunshine_life_hub/features/auth/screens/google_login_screen.dart';
 import 'package:sunshine_life_hub/features/auth/screens/profile_screen.dart';
 import 'package:sunshine_life_hub/features/cloud/screens/cloud_auth_screen.dart';
-import 'package:sunshine_life_hub/features/sync/screens/simple_backup_screen.dart';
+import 'package:sunshine_life_hub/screens/backup_screen.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
+  final authRefresh = AuthRouterRefresh();
+  ref.onDispose(authRefresh.dispose);
+
   return GoRouter(
     initialLocation: '/splash',
+    refreshListenable: authRefresh,
+    redirect: AuthRouteGuard.redirect,
     routes: [
       GoRoute(
         path: '/cloud-auth',
@@ -75,7 +81,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/backup',
-        builder: (context, state) => const SimpleBackupScreen(),
+        builder: (context, state) => const BackupScreen(),
       ),
       GoRoute(
         path: '/incoming-shares',

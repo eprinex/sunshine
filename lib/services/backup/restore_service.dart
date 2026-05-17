@@ -156,7 +156,10 @@ class RestoreService {
               ));
               BackupLogger.info('Found PNG photo in Storage for project ${project.id}');
             } catch (e2) {
-              BackupLogger.warning('No photo found in Storage for project ${project.id}');
+              BackupLogger.warning(
+                'No photo found in Storage for project ${project.id}',
+                report: false,
+              );
             }
           }
         }

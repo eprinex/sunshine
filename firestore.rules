@@ -2,102 +2,154 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // ─── USER BACKUPS ─────────────────────────────────────────────────────────
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return signedIn() && request.auth.uid == userId;
+    }
+
+    function ownsFcmToken(tokenId) {
+      return signedIn() && (
+        tokenId == request.auth.uid ||
+        tokenId.matches('^' + request.auth.uid + '_.*')
+      );
+    }
+
+    // ─── USER BACKUPS (annotate) ─────────────────────────────────────────────
     match /user_backups/{userId} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
+      allow read, write: if isOwner(userId);
       match /projects/{projectId} {
-        allow read, write: if request.auth != null && request.auth.uid == userId;
+        allow read, write: if isOwner(userId);
         match /annotations/{annotationId} {
-          allow read, write: if request.auth != null && request.auth.uid == userId;
+          allow read, write: if isOwner(userId);
         }
       }
       match /tasks/{taskId} {
-        allow read, write: if request.auth != null && request.auth.uid == userId;
+        allow read, write: if isOwner(userId);
       }
       match /preferences/{preferenceId} {
-        allow read, write: if request.auth != null && request.auth.uid == userId;
+        allow read, write: if isOwner(userId);
       }
     }
 
     // ─── KULLANICI PROFİLLERİ ────────────────────────────────────────────────
     match /users/{userId} {
-      allow read: if request.auth != null;
-      allow write: if request.auth != null && request.auth.uid == userId;
-      // Alt koleksiyonlar (profil, ayarlar, ölçümler, vb.)
+      allow read: if signedIn();
+      allow write: if isOwner(userId);
       match /{subcollection}/{docId} {
-        allow read, write: if request.auth != null && request.auth.uid == userId;
+        allow read, write: if isOwner(userId);
       }
     }
 
     // ─── PAYLAŞILAN PROJELER ─────────────────────────────────────────────────
     match /shared_projects/{shareId} {
-      allow read: if request.auth != null && (
+      allow read: if signedIn() && (
         resource.data.fromUserId == request.auth.uid ||
         resource.data.toUserId == request.auth.uid
       );
-      allow create: if request.auth != null &&
+      allow create: if signedIn() &&
         request.resource.data.fromUserId == request.auth.uid;
-      allow update: if request.auth != null && (
+      allow update: if signedIn() && (
         resource.data.toUserId == request.auth.uid ||
         resource.data.fromUserId == request.auth.uid
       );
-      allow delete: if request.auth != null && (
+      allow delete: if signedIn() && (
         resource.data.fromUserId == request.auth.uid ||
         resource.data.toUserId == request.auth.uid
       );
     }
 
-    // ─── FCM TOKENS ──────────────────────────────────────────────────────────
+    // ─── FCM & BİLDİRİMLER ───────────────────────────────────────────────────
     match /fcm_tokens/{tokenId} {
-      allow read, write: if request.auth != null && tokenId.matches(request.auth.uid + '.*');
+      allow read, write: if ownsFcmToken(tokenId);
     }
 
-    // ─── BİLDİRİM / KULLANICI AYARLARI ──────────────────────────────────────
     match /notification_settings/{userId} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
+      allow read, write: if isOwner(userId);
     }
+
+    match /user_notifications/{userId} {
+      allow read, write: if isOwner(userId);
+      match /notifications/{notificationId} {
+        allow read, write: if isOwner(userId);
+      }
+    }
+
+    match /notifications/{notificationId} {
+      allow read, write: if signedIn();
+    }
+
     match /user_settings/{userId} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
+      allow read, write: if isOwner(userId);
     }
 
     // ─── TEAM COLLABORATION ──────────────────────────────────────────────────
-
     match /user_claims/{userId} {
-      allow read: if request.auth != null && request.auth.uid == userId;
+      allow read: if isOwner(userId);
       allow write: if false;
     }
 
     match /teams/{teamId} {
-      allow read, write: if request.auth != null;
+      allow read, write: if signedIn();
+      match /{subcollection}/{docId} {
+        allow read, write: if signedIn();
+      }
     }
 
     match /projects/{projectId} {
-      allow read, write: if request.auth != null;
+      allow read, write: if signedIn();
+      match /{subcollection}/{docId} {
+        allow read, write: if signedIn();
+      }
     }
 
     match /tasks/{taskId} {
-      allow read, write: if request.auth != null;
+      allow read, write: if signedIn();
     }
 
-    // Çizimler + alt koleksiyonlar (elements, changes, vb.)
     match /drawings/{drawingId} {
-      allow read, write: if request.auth != null;
+      allow read, write: if signedIn();
       match /{subcollection}/{docId} {
-        allow read, write: if request.auth != null;
+        allow read, write: if signedIn();
       }
     }
 
     match /messages/{messageId} {
-      allow read, write: if request.auth != null;
+      allow read, write: if signedIn();
     }
 
     match /channels/{channelId} {
-      allow read, write: if request.auth != null;
+      allow read, write: if signedIn();
+      match /{subcollection}/{docId} {
+        allow read, write: if signedIn();
+      }
     }
 
     match /audit_logs/{logId} {
-      allow read, write: if request.auth != null;
+      allow read, write: if signedIn();
     }
 
+    match /admin_notifications/{docId} {
+      allow read, write: if signedIn();
+    }
+
+    match /templates/{templateId} {
+      allow read, write: if signedIn();
+    }
+
+    match /template_categories/{categoryId} {
+      allow read, write: if signedIn();
+    }
+
+    match /files/{fileId} {
+      allow read, write: if signedIn();
+    }
+
+    // Geliştirme doğrulama (opsiyonel)
+    match /test/{docId} {
+      allow read, write: if signedIn();
+    }
   }
 }

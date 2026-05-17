@@ -3,6 +3,7 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:sunshine_life_hub/services/backup/backup_service.dart';
 import 'package:sunshine_life_hub/services/backup/offline_queue_manager.dart';
 import 'package:sunshine_life_hub/models/backup/backup_enums.dart';
+import 'package:sunshine_life_hub/services/backup/backup_logger.dart';
 
 /// Service to track connectivity status and process offline queue when online
 class ConnectivityService {
@@ -80,12 +81,12 @@ class ConnectivityService {
         } catch (e) {
           // Log error but continue processing other operations
           // In production, use proper logging
-          print('Error processing offline operation ${operation.id}: $e');
+          BackupLogger.error('Offline operation failed: ${operation.id}', e);
         }
       }
     } catch (e) {
       // Log error
-      print('Error processing offline queue: $e');
+      BackupLogger.error('Offline queue processing failed', e);
     } finally {
       _isProcessingQueue = false;
     }

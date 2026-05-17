@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:sunshine_life_hub/core/bootstrap/backup_bootstrap.dart';
 import 'package:sunshine_life_hub/core/config/app_bootstrap.dart';
 import 'package:sunshine_life_hub/core/router/app_router.dart';
 import 'package:sunshine_life_hub/core/theme/app_theme.dart';
@@ -22,6 +23,7 @@ void main() {
     try {
       await Firebase.initializeApp();
       AppBootstrap.firebaseReady = true;
+      await BackupBootstrap.initialize();
       // Kullanıcı zaten giriş yapmışsa Firestore'a kaydet (paylaşım için)
       ProjectShareService.registerCurrentUser().catchError((_) {});
     } catch (e) {
