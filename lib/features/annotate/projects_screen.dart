@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sunshine_life_hub/features/annotate/annotation_storage_service.dart';
 import 'package:sunshine_life_hub/features/annotate/annotate_screen.dart';
+import 'package:sunshine_life_hub/features/annotate/controllers/realtime_sync_controller.dart';
 
 import 'package:image_picker/image_picker.dart';
 import 'package:uuid/uuid.dart';
@@ -287,7 +288,7 @@ class ProjectDocument {
   });
 }
 
-class _ProjectCard extends StatelessWidget {
+class _ProjectCard extends ConsumerWidget {
   final ProjectItem project;
   final VoidCallback onTap;
   final VoidCallback onDelete;
@@ -299,7 +300,9 @@ class _ProjectCard extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final syncState = ref.watch(realtimeSyncControllerProvider);
+    final activeUserCount = syncState.getActiveUserCount(project.id);
     return Card(
       elevation: 2,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -378,10 +381,26 @@ class _ProjectCard extends StatelessWidget {
                         color: Colors.grey.shade500,
                       ),
                     ),
+                    if (activeUserCount > 0) ...[
+                      const SizedBox(height: 4),
+                      Row(
+                        children: [
+                          Container(
+                            width: 6,
+                            height: 6,
+                            decoration: const BoxDecoration(color: Colors.green, shape: BoxShape.circle),
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            '$activeUserCount aktif',
+                            style: TextStyle(fontSize: 11, color: Colors.green.shade700, fontWeight: FontWeight.w500),
+                          ),
+                        ],
+                      ),
+                    ],
                   ],
                 ),
               ),
-              // Delete button
               IconButton(
                 icon: Icon(Icons.delete_outline, color: Colors.grey.shade600),
                 onPressed: onDelete,

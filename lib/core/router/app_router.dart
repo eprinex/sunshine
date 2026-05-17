@@ -6,9 +6,7 @@ import 'package:sunshine_life_hub/features/annotate/screens/incoming_shares_scre
 import 'package:sunshine_life_hub/features/navigation_hub/navigation_hub_screen.dart';
 import 'package:sunshine_life_hub/features/settings/settings_screen.dart';
 import 'package:sunshine_life_hub/features/settings/error_report_screen.dart';
-import 'package:sunshine_life_hub/features/team_collaboration/screens/team_dashboard_screen.dart';
-import 'package:sunshine_life_hub/features/team_collaboration/screens/design_canvas_screen.dart';
-import 'package:sunshine_life_hub/features/team_collaboration/screens/notifications_screen.dart';
+import 'package:sunshine_life_hub/features/team_collab/screens/team_list_screen.dart';
 
 import 'package:sunshine_life_hub/features/work/work_screen.dart';
 import 'package:sunshine_life_hub/features/games/games_screen.dart';
@@ -46,19 +44,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/team-collaboration',
-        builder: (context, state) => const TeamDashboardScreen(),
-      ),
-      GoRoute(
-        path: '/design-canvas',
-        builder: (context, state) {
-          final drawingId = state.uri.queryParameters['drawingId'] ?? 'default';
-          final projectName = state.uri.queryParameters['projectName'] ?? 'Çizim Alanı';
-          return DesignCanvasScreen(drawingId: drawingId, projectName: projectName);
-        },
-      ),
-      GoRoute(
-        path: '/notifications',
-        builder: (context, state) => const NotificationsScreen(),
+        builder: (context, state) => const TeamListScreen(),
       ),
       GoRoute(path: '/auth', builder: (context, state) => const AuthScreen()),
       GoRoute(

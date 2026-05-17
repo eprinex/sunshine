@@ -5,6 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sunshine_life_hub/features/annotate/annotation_model.dart';
 import 'package:sunshine_life_hub/core/units/units.dart';
 import 'package:sunshine_life_hub/features/annotate/annotation_storage_service.dart';
+import 'package:sunshine_life_hub/features/annotate/controllers/realtime_sync_controller.dart';
+import 'package:sunshine_life_hub/features/annotate/models/drawing_change.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:uuid/uuid.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -163,12 +166,69 @@ class AnnotateController extends Notifier<AnnotateState> {
 
   @override
   AnnotateState build() {
-    // Load unit preference from SharedPreferences on initialization
     ref.onDispose(() {
       _autoSaveDebounce?.cancel();
     });
+    ref.listen(realtimeSyncControllerProvider, (prev, next) {
+      if (prev == null) return;
+      final prevChanges = prev.recentChanges;
+      final nextChanges = next.recentChanges;
+      for (final entry in nextChanges.entries) {
+        if (!prevChanges.containsKey(entry.key)) {
+          _applyIncomingChange(entry.value);
+        }
+      }
+    });
     _loadUnitPreference();
     return const AnnotateState();
+  }
+
+  void _broadcastChange(ChangeType type, Map<String, dynamic> data) {
+    if (_currentProject == null) return;
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+    final change = DrawingChange(
+      id: const Uuid().v4(),
+      drawingId: _currentProject!.id,
+      userId: user.uid,
+      type: type,
+      data: data,
+      timestamp: DateTime.now(),
+    );
+    try {
+      ref.read(realtimeSyncControllerProvider.notifier).broadcastDrawingChange(change.toMap());
+    } catch (_) {}
+  }
+
+  void _applyIncomingChange(DrawingChange change) {
+    switch (change.type) {
+      case ChangeType.add:
+        final annotation = Annotation.fromJson(change.data);
+        if (state.annotations.any((a) => a.id == annotation.id)) return;
+        state = state.copyWith(annotations: [...state.annotations, annotation]);
+        break;
+      case ChangeType.update:
+        final updatedAnnotation = Annotation.fromJson(change.data);
+        final newAnnotations = state.annotations.map((a) {
+          if (a.id == updatedAnnotation.id) return updatedAnnotation;
+          return a;
+        }).toList();
+        state = state.copyWith(annotations: newAnnotations);
+        break;
+      case ChangeType.delete:
+        final deletedId = change.data['id'] as String?;
+        if (deletedId == null) return;
+        final newAnnotations = state.annotations.map((a) {
+          if (a.id == deletedId) return a.copyWith(deletedAt: DateTime.now());
+          return a;
+        }).toList();
+        state = state.copyWith(annotations: newAnnotations);
+        break;
+      case ChangeType.freeze:
+      case ChangeType.unfreeze:
+        break;
+    }
+    _autoSave();
   }
 
   Future<void> _loadUnitPreference() async {
@@ -605,6 +665,23 @@ class AnnotateController extends Notifier<AnnotateState> {
     }
   }
 
+  void addExternalAnnotation(Annotation annotation) {
+    _pushUndoSnapshot();
+    state = state.copyWith(
+      annotations: [...state.annotations, annotation],
+    );
+    _autoSave();
+  }
+
+  void replaceAnnotation(Annotation updated) {
+    final newAnnotations = state.annotations.map((a) {
+      if (a.id == updated.id) return updated;
+      return a;
+    }).toList();
+    state = state.copyWith(annotations: newAnnotations);
+    _autoSave();
+  }
+
   void endStroke() {
     final ip = state.inProgress;
     if (ip == null) return;
@@ -622,10 +699,11 @@ class AnnotateController extends Notifier<AnnotateState> {
     state = state.copyWith(
       annotations: [...state.annotations, ip],
       clearInProgress: true,
-      tool: DrawTool.none, // One-shot mode: deactivate tool after drawing
-      toolbarExpanded: false, // Auto-collapse toolbar after drawing
+      tool: DrawTool.none,
+      toolbarExpanded: false,
     );
     _autoSave();
+    _broadcastChange(ChangeType.add, ip.toJson());
   }
 
   void cancelStroke() {
@@ -760,6 +838,7 @@ class AnnotateController extends Notifier<AnnotateState> {
     newAnnotations[index] = updated;
     state = state.copyWith(annotations: newAnnotations);
     _autoSave();
+    _broadcastChange(ChangeType.update, updated.toJson());
   }
 
   void setZoom(double z) {
@@ -797,6 +876,7 @@ class AnnotateController extends Notifier<AnnotateState> {
     newAnnotations[index] = updated;
     state = state.copyWith(annotations: newAnnotations);
     _autoSave();
+    _broadcastChange(ChangeType.update, updated.toJson());
   }
 
   void updateAnnotationPoint(String id, int pointIndex, Offset newPos) {
@@ -998,6 +1078,7 @@ class AnnotateController extends Notifier<AnnotateState> {
     }).toList();
     state = state.copyWith(annotations: updated);
     _autoSave();
+    _broadcastChange(ChangeType.delete, {'id': id});
   }
   
   // Restore soft-deleted annotation

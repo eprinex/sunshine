@@ -1,11 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:sunshine_life_hub/features/auth/google_auth_service.dart';
 import 'package:sunshine_life_hub/features/auth/secure_storage_service.dart';
 import 'package:sunshine_life_hub/features/auth/models/google_user_model.dart';
 import 'package:sunshine_life_hub/features/annotate/services/project_share_service.dart';
-import 'package:sunshine_life_hub/features/team_collaboration/services/auth_integration_service.dart';
 
 /// Auth State
 class AuthState {
@@ -39,17 +37,12 @@ class AuthState {
 class AuthNotifier extends Notifier<AuthState> {
   late final GoogleAuthService _authService;
   late final SecureStorageService _secureStorage;
-  late final AuthIntegrationService _teamAuthService;
   FirebaseAuth? _firebaseAuth;
 
   @override
   AuthState build() {
     _authService = GoogleAuthService();
     _secureStorage = SecureStorageService();
-    _teamAuthService = AuthIntegrationService(
-      FirebaseFirestore.instance,
-      FirebaseAuth.instance,
-    );
     
     // Initialize Firebase Auth if available
     try {
@@ -168,16 +161,7 @@ class AuthNotifier extends Notifier<AuthState> {
         
         state = AuthState(isAuthenticated: true, user: user);
         
-        // Kullanıcıyı Firestore'a kaydet (paylaşım sistemi için aranabilir olsun)
         ProjectShareService.registerCurrentUser().catchError((_) {});
-        
-        // Takım işbirliği sistemi için kullanıcıyı kaydet
-        try {
-          await _teamAuthService.registerUserForTeamCollaboration(user);
-          await _teamAuthService.startUserSession(user.id);
-        } catch (e) {
-          print('Takım işbirliği kaydı başarısız: $e');
-        }
       } else {
         state = const AuthState();
       }
@@ -190,16 +174,6 @@ class AuthNotifier extends Notifier<AuthState> {
     state = state.copyWith(isLoading: true);
     
     try {
-      // Takım işbirliği session'ını sonlandır
-      final userId = _teamAuthService.getCurrentUserId();
-      if (userId != null) {
-        try {
-          await _teamAuthService.endUserSession(userId);
-        } catch (e) {
-          print('Takım işbirliği session sonlandırılamadı: $e');
-        }
-      }
-      
       await _authService.signOut();
       await _secureStorage.clearAll();
       

@@ -10,7 +10,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sunshine_life_hub/services/backup/backup_service.dart';
 import 'package:sunshine_life_hub/services/backup/restore_service.dart';
 import 'package:sunshine_life_hub/services/diagnostics/app_error_reporter.dart';
-import 'package:sunshine_life_hub/features/team_collaboration/controllers/fcm_notification_controller.dart';
 
 
 class SettingsScreen extends ConsumerStatefulWidget {
@@ -211,8 +210,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                           },
                         ),
                         const Divider(height: 1),
-                        // Team Collaboration Settings
-                        _buildTeamCollaborationSettings(accentColor, isDark),
                       ]),
                     ],
                   ),
@@ -1356,141 +1353,4 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     }
   }
 
-  // ─── TEAM COLLABORATION SETTINGS ──────────────────────────────────────────
-
-  Widget _buildTeamCollaborationSettings(Color accentColor, bool isDark) {
-    return Consumer(
-      builder: (context, ref, child) {
-        final notificationState = ref.watch(fcmNotificationControllerProvider);
-        final controller = ref.read(fcmNotificationControllerProvider.notifier);
-        final settings = notificationState.settings;
-
-        if (settings == null) {
-          return ListTile(
-            leading: Container(
-              padding: const EdgeInsets.all(6),
-              decoration: BoxDecoration(
-                color: accentColor.withOpacity(0.1),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Icon(Icons.groups_rounded, color: accentColor, size: 20),
-            ),
-            title: const Text(
-              'Takım İşbirliği',
-              style: TextStyle(fontWeight: FontWeight.w500),
-            ),
-            subtitle: const Text('Ayarlar yükleniyor...'),
-            trailing: const SizedBox(
-              width: 20,
-              height: 20,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            ),
-          );
-        }
-
-        return ExpansionTile(
-          leading: Container(
-            padding: const EdgeInsets.all(6),
-            decoration: BoxDecoration(
-              color: accentColor.withOpacity(0.1),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Icon(Icons.groups_rounded, color: accentColor, size: 20),
-          ),
-          title: const Text(
-            'Takım İşbirliği',
-            style: TextStyle(fontWeight: FontWeight.w500),
-          ),
-          subtitle: Text(
-            settings.enablePushNotifications 
-                ? 'Bildirimler açık' 
-                : 'Bildirimler kapalı',
-            style: TextStyle(
-              fontSize: 12,
-              color: settings.enablePushNotifications 
-                  ? Colors.green 
-                  : Colors.orange,
-            ),
-          ),
-          children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              child: Column(
-                children: [
-                  // Push Notifications
-                  SwitchListTile(
-                    title: const Text('Push Bildirimleri'),
-                    subtitle: const Text('Takım etkinlikleri için bildirim al'),
-                    value: settings.enablePushNotifications,
-                    onChanged: (value) {
-                      final updatedSettings = settings.copyWith(
-                        enablePushNotifications: value,
-                        updatedAt: DateTime.now(),
-                      );
-                      controller.updateSettings(updatedSettings);
-                    },
-                  ),
-                  
-                  // In-App Notifications
-                  SwitchListTile(
-                    title: const Text('Uygulama İçi Bildirimler'),
-                    subtitle: const Text('Uygulama açıkken bildirim göster'),
-                    value: settings.enableInAppNotifications,
-                    onChanged: (value) {
-                      final updatedSettings = settings.copyWith(
-                        enableInAppNotifications: value,
-                        updatedAt: DateTime.now(),
-                      );
-                      controller.updateSettings(updatedSettings);
-                    },
-                  ),
-                  
-                  // Sound Notifications
-                  SwitchListTile(
-                    title: const Text('Ses Bildirimleri'),
-                    subtitle: const Text('Bildirim sesi çal'),
-                    value: settings.enableSoundNotifications,
-                    onChanged: (value) {
-                      final updatedSettings = settings.copyWith(
-                        enableSoundNotifications: value,
-                        updatedAt: DateTime.now(),
-                      );
-                      controller.updateSettings(updatedSettings);
-                    },
-                  ),
-                  
-                  // Vibration
-                  SwitchListTile(
-                    title: const Text('Titreşim'),
-                    subtitle: const Text('Bildirimde titreşim'),
-                    value: settings.enableVibrationNotifications,
-                    onChanged: (value) {
-                      final updatedSettings = settings.copyWith(
-                        enableVibrationNotifications: value,
-                        updatedAt: DateTime.now(),
-                      );
-                      controller.updateSettings(updatedSettings);
-                    },
-                  ),
-                  
-                  const Divider(),
-                  
-                  // Advanced Settings Button
-                  ListTile(
-                    leading: Icon(Icons.settings_rounded, color: accentColor),
-                    title: const Text('Gelişmiş Bildirim Ayarları'),
-                    subtitle: const Text('Detaylı bildirim kontrolü'),
-                    trailing: const Icon(Icons.arrow_forward_ios, size: 16),
-                    onTap: () {
-                      context.push('/notifications');
-                    },
-                  ),
-                ],
-              ),
-            ),
-          ],
-        );
-      },
-    );
-  }
 }

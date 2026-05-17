@@ -1,0 +1,239 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:sunshine_life_hub/features/team_collab/controllers/team_controller.dart';
+import 'package:sunshine_life_hub/features/team_collab/models/team_model.dart';
+import 'package:sunshine_life_hub/features/team_collab/widgets/role_badge.dart';
+
+class TeamMembersScreen extends ConsumerWidget {
+  final String teamId;
+  const TeamMembersScreen({super.key, required this.teamId});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final teamState = ref.watch(teamControllerProvider);
+    final team = teamState.activeTeam;
+    final currentUid = FirebaseAuth.instance.currentUser?.uid ?? '';
+    final myRole = team?.getRole(currentUid);
+    final isCaptain = myRole == TeamRole.captain;
+
+    if (team == null) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
+    final members = team.memberList
+      ..sort((a, b) {
+        const order = {TeamRole.captain: 0, TeamRole.senior: 1, TeamRole.member: 2};
+        return (order[a.role] ?? 3).compareTo(order[b.role] ?? 3);
+      });
+
+    return Column(
+      children: [
+        Expanded(
+          child: ListView.builder(
+            padding: const EdgeInsets.all(16),
+            itemCount: members.length,
+            itemBuilder: (context, index) {
+              final member = members[index];
+              final isMe = member.uid == currentUid;
+              return Card(
+                margin: const EdgeInsets.only(bottom: 8),
+                child: ListTile(
+                  leading: CircleAvatar(
+                    backgroundImage: member.photoUrl != null
+                        ? NetworkImage(member.photoUrl!)
+                        : null,
+                    child: member.photoUrl == null
+                        ? Text(member.displayName.isNotEmpty
+                            ? member.displayName[0].toUpperCase()
+                            : '?')
+                        : null,
+                  ),
+                  title: Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          member.displayName + (isMe ? ' (Ben)' : ''),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      RoleBadge(role: member.role),
+                    ],
+                  ),
+                  trailing: isCaptain && !isMe
+                      ? PopupMenuButton<String>(
+                          onSelected: (value) =>
+                              _handleAction(context, ref, member, value),
+                          itemBuilder: (_) => [
+                            if (member.role != TeamRole.captain)
+                              const PopupMenuItem(
+                                value: 'captain',
+                                child: Text('Kaptan Yap'),
+                              ),
+                            if (member.role != TeamRole.senior)
+                              const PopupMenuItem(
+                                value: 'senior',
+                                child: Text('Kıdemli Yap'),
+                              ),
+                            if (member.role != TeamRole.member)
+                              const PopupMenuItem(
+                                value: 'member',
+                                child: Text('Üye Yap'),
+                              ),
+                            const PopupMenuItem(
+                              value: 'remove',
+                              child: Text('Takımdan Çıkar',
+                                  style: TextStyle(color: Colors.red)),
+                            ),
+                          ],
+                        )
+                      : null,
+                ),
+              );
+            },
+          ),
+        ),
+        if (isCaptain)
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: FilledButton.icon(
+              onPressed: () => _showAddMemberDialog(context, ref),
+              icon: const Icon(Icons.person_add),
+              label: const Text('Üye Ekle'),
+            ),
+          ),
+      ],
+    );
+  }
+
+  void _handleAction(
+      BuildContext context, WidgetRef ref, TeamMember member, String action) {
+    final notifier = ref.read(teamControllerProvider.notifier);
+    switch (action) {
+      case 'captain':
+        notifier.updateRole(member.uid, TeamRole.captain);
+        break;
+      case 'senior':
+        notifier.updateRole(member.uid, TeamRole.senior);
+        break;
+      case 'member':
+        notifier.updateRole(member.uid, TeamRole.member);
+        break;
+      case 'remove':
+        showDialog(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Üyeyi Çıkar'),
+            content: Text('${member.displayName} takımdan çıkarılsın mı?'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('İptal'),
+              ),
+              FilledButton(
+                onPressed: () {
+                  notifier.removeMember(member.uid);
+                  Navigator.pop(ctx);
+                },
+                style: FilledButton.styleFrom(backgroundColor: Colors.red),
+                child: const Text('Çıkar'),
+              ),
+            ],
+          ),
+        );
+        break;
+    }
+  }
+
+  void _showAddMemberDialog(BuildContext context, WidgetRef ref) {
+    final searchController = TextEditingController();
+    List<Map<String, dynamic>> results = [];
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Üye Ekle'),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: searchController,
+                  decoration: InputDecoration(
+                    labelText: 'İsim ile ara',
+                    border: const OutlineInputBorder(),
+                    suffixIcon: IconButton(
+                      icon: const Icon(Icons.search),
+                      onPressed: () async {
+                        final r = await ref
+                            .read(teamControllerProvider.notifier)
+                            .searchUsers(searchController.text);
+                        setDialogState(() => results = r);
+                      },
+                    ),
+                  ),
+                  onSubmitted: (_) async {
+                    final r = await ref
+                        .read(teamControllerProvider.notifier)
+                        .searchUsers(searchController.text);
+                    setDialogState(() => results = r);
+                  },
+                ),
+                const SizedBox(height: 12),
+                if (results.isNotEmpty)
+                  SizedBox(
+                    height: 200,
+                    child: ListView.builder(
+                      shrinkWrap: true,
+                      itemCount: results.length,
+                      itemBuilder: (_, i) {
+                        final user = results[i];
+                        return ListTile(
+                          leading: CircleAvatar(
+                            backgroundImage: user['photoUrl'] != null
+                                ? NetworkImage(user['photoUrl'])
+                                : null,
+                            child: user['photoUrl'] == null
+                                ? Text((user['displayName'] as String?)
+                                        ?.isNotEmpty == true
+                                    ? user['displayName'][0]
+                                    : '?')
+                                : null,
+                          ),
+                          title: Text(user['displayName'] ?? ''),
+                          subtitle: Text(user['email'] ?? ''),
+                          onTap: () {
+                            ref.read(teamControllerProvider.notifier).addMember(
+                                  uid: user['uid'],
+                                  displayName: user['displayName'] ?? '',
+                                  photoUrl: user['photoUrl'],
+                                );
+                            Navigator.pop(ctx);
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                    '${user['displayName']} takıma eklendi'),
+                              ),
+                            );
+                          },
+                        );
+                      },
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Kapat'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

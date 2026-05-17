@@ -12,6 +12,10 @@ import 'package:sunshine_life_hub/features/annotate/grid_painter.dart';
 import 'package:sunshine_life_hub/features/annotate/annotation_settings_dialog.dart';
 import 'package:sunshine_life_hub/features/annotate/touch_magnifier.dart';
 import 'package:sunshine_life_hub/features/annotate/trash_screen.dart';
+import 'package:sunshine_life_hub/features/annotate/controllers/realtime_sync_controller.dart';
+import 'package:sunshine_life_hub/features/annotate/controllers/user_activity_controller.dart';
+import 'package:sunshine_life_hub/features/annotate/widgets/active_users_widget.dart';
+import 'package:sunshine_life_hub/features/annotate/widgets/video_call_screen.dart';
 
 class _MeasurementValue {
   final double value;
@@ -67,8 +71,10 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
       ref
           .read(annotateControllerProvider.notifier)
           .setProject(widget.projectItem);
-      // Load unit preference from settings
       ref.read(annotateControllerProvider.notifier).reloadUnitPreference();
+      ref.read(realtimeSyncControllerProvider.notifier).joinProject(widget.projectItem.id);
+      ref.read(realtimeSyncControllerProvider.notifier).startWatchingDrawing(widget.projectItem.id);
+      ref.read(userActivityControllerProvider.notifier).joinProject(widget.projectItem.id);
       _updateImageBounds();
     });
     // Load image if this is an image project
@@ -937,10 +943,37 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
         _promptCalibration(next);
       }
     });
+    final isConnected = ref.watch(connectionStatusProvider);
+
     return Scaffold(
       appBar: AppBar(
-        title: Text(widget.projectItem.name),
+        title: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 8,
+              height: 8,
+              margin: const EdgeInsets.only(right: 8),
+              decoration: BoxDecoration(
+                color: isConnected ? Colors.green : Colors.red,
+                shape: BoxShape.circle,
+              ),
+            ),
+            Flexible(
+              child: Text(widget.projectItem.name, overflow: TextOverflow.ellipsis),
+            ),
+          ],
+        ),
         actions: [
+          const ActiveUsersAvatarBar(),
+          const SizedBox(width: 4),
+          IconButton(
+            tooltip: 'Video Konferans',
+            onPressed: () {
+              Navigator.push(context, MaterialPageRoute(builder: (_) => const VideoCallScreen()));
+            },
+            icon: const Icon(Icons.videocam_outlined),
+          ),
           IconButton(
             tooltip: 'Geri Al',
             onPressed: state.undoStack.isNotEmpty ? ctrl.undo : null,
@@ -963,7 +996,6 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
             },
             icon: const Icon(Icons.delete_outline),
           ),
-          // Seçili ölçüm silme butonu - sadece seçili annotation varsa göster
           if (state.selectedAnnotationId != null)
             IconButton(
               tooltip: 'Seçili Ölçümü Sil',

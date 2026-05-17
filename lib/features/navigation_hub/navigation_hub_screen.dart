@@ -7,8 +7,6 @@ import 'package:sunshine_life_hub/core/widgets/app_drawer.dart';
 import 'package:sunshine_life_hub/features/annotate/services/project_share_service.dart';
 import 'package:sunshine_life_hub/features/auth/providers/auth_provider.dart';
 import 'package:sunshine_life_hub/features/cloud/widgets/sync_status_widget.dart';
-import 'package:sunshine_life_hub/features/team_collaboration/controllers/fcm_notification_controller.dart';
-import 'package:sunshine_life_hub/features/team_collaboration/widgets/notification_widgets.dart';
 
 class NavigationHubScreen extends ConsumerStatefulWidget {
   const NavigationHubScreen({super.key});
@@ -188,13 +186,10 @@ class _NavigationHubScreenState extends ConsumerState<NavigationHubScreen>
             color: isDark ? Colors.white : Colors.grey[800],
           ),
           actions: [
-            // Notification badge
-            NotificationBadge(
-              child: IconButton(
-                icon: const Icon(Icons.notifications_rounded),
-                tooltip: 'Bildirimler',
-                onPressed: () => context.push('/notifications'),
-              ),
+            IconButton(
+              icon: const Icon(Icons.notifications_rounded),
+              tooltip: 'Bildirimler',
+              onPressed: () {},
             ),
             
             // Gelen paylaşım bildirimi
