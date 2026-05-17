@@ -9,6 +9,8 @@ import 'package:sunshine_life_hub/features/team_collab/models/team_folder_item.d
 import 'package:sunshine_life_hub/features/team_collab/models/team_model.dart';
 import 'package:sunshine_life_hub/features/team_collab/services/team_storage_service.dart';
 import 'package:sunshine_life_hub/features/team_collab/screens/team_draw_screen.dart';
+import 'package:sunshine_life_hub/features/team_collab/screens/team_3d_draw_screen.dart';
+import 'package:sunshine_life_hub/features/team_collab/widgets/team_folder_dialogs.dart';
 
 class TeamFolderScreen extends ConsumerWidget {
   final String teamId;
@@ -22,12 +24,14 @@ class TeamFolderScreen extends ConsumerWidget {
       FirebaseAuth.instance.currentUser?.uid ?? '',
     );
     final canEdit = currentMember?.canEdit ?? false;
+    final uid = FirebaseAuth.instance.currentUser?.uid ?? '';
+    final isCaptain = currentMember?.isCaptain ?? false;
 
     if (folderState.isLoading) {
       return const Center(child: CircularProgressIndicator());
     }
 
-    final items = folderState.currentItems;
+    final items = folderState.visibleItems(uid, isCaptain: isCaptain);
 
     return Column(
       children: [
@@ -68,6 +72,8 @@ class TeamFolderScreen extends ConsumerWidget {
                       item: items[index],
                       teamId: teamId,
                       canEdit: canEdit,
+                      isCaptain: isCaptain,
+                      uid: uid,
                     );
                   },
                 ),
@@ -75,30 +81,29 @@ class TeamFolderScreen extends ConsumerWidget {
         if (canEdit)
           Padding(
             padding: const EdgeInsets.all(16),
-            child: Row(
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
               children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () => _showCreateFolderDialog(context, ref),
-                    icon: const Icon(Icons.create_new_folder),
-                    label: const Text('Klasör'),
-                  ),
+                OutlinedButton.icon(
+                  onPressed: () => _showCreateFolderDialog(context, ref),
+                  icon: const Icon(Icons.create_new_folder),
+                  label: const Text('Klasör'),
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () => _createCanvasProject(context, ref),
-                    icon: const Icon(Icons.draw),
-                    label: const Text('Kanvas'),
-                  ),
+                OutlinedButton.icon(
+                  onPressed: () => _createCanvas3dProject(context, ref),
+                  icon: const Icon(Icons.view_in_ar),
+                  label: const Text('3D Kanvas'),
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () => _pickImageProject(context, ref),
-                    icon: const Icon(Icons.image),
-                    label: const Text('Resim'),
-                  ),
+                OutlinedButton.icon(
+                  onPressed: () => _createCanvasProject(context, ref),
+                  icon: const Icon(Icons.draw),
+                  label: const Text('2D Kanvas'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () => _pickImageProject(context, ref),
+                  icon: const Icon(Icons.image),
+                  label: const Text('Resim'),
                 ),
               ],
             ),
@@ -130,70 +135,55 @@ class TeamFolderScreen extends ConsumerWidget {
     );
   }
 
-  void _showCreateFolderDialog(BuildContext context, WidgetRef ref) {
-    final controller = TextEditingController();
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Yeni Klasör'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: const InputDecoration(
-            labelText: 'Klasör adı',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('İptal'),
-          ),
-          FilledButton(
-            onPressed: () {
-              if (controller.text.trim().isNotEmpty) {
-                ref
-                    .read(teamFolderControllerProvider.notifier)
-                    .createFolder(teamId, controller.text.trim());
-                Navigator.pop(ctx);
-              }
-            },
-            child: const Text('Oluştur'),
-          ),
-        ],
-      ),
+  Future<void> _showCreateFolderDialog(BuildContext context, WidgetRef ref) async {
+    final team = ref.read(teamControllerProvider).activeTeam;
+    final uid = FirebaseAuth.instance.currentUser?.uid ?? '';
+    final members = team?.members.values.toList() ?? [];
+    final isCaptain = team?.getMember(uid)?.isCaptain ?? false;
+    final input = await showCreateTeamFolderDialog(
+      context,
+      members: members,
+      currentUid: uid,
+      isCaptain: isCaptain,
     );
+    if (input == null) return;
+    await ref.read(teamFolderControllerProvider.notifier).createFolder(
+          teamId,
+          name: input.name,
+          note: input.note,
+          colorValue: input.colorValue,
+          accessAll: input.accessAll,
+          viewerIds: input.viewerIds,
+          editorIds: input.editorIds,
+        );
+  }
+
+  Future<void> _createCanvas3dProject(BuildContext context, WidgetRef ref) async {
+    final input = await showCreateTeamProjectDialog(
+      context,
+      title: 'Yeni 3D Çizim Kanvası',
+    );
+    if (input == null) return;
+    await ref.read(teamFolderControllerProvider.notifier).createCanvas3dProject(
+          teamId,
+          input.name,
+          projectDate: input.date,
+          projectNote: input.note,
+        );
   }
 
   Future<void> _createCanvasProject(BuildContext context, WidgetRef ref) async {
-    final controller = TextEditingController();
-    final name = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Yeni Kanvas'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: const InputDecoration(
-            labelText: 'Proje adı',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('İptal'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, controller.text.trim()),
-            child: const Text('Oluştur'),
-          ),
-        ],
-      ),
+    final input = await showCreateTeamProjectDialog(
+      context,
+      title: 'Yeni Kanvas',
     );
-    if (name != null && name.isNotEmpty) {
-      ref.read(teamFolderControllerProvider.notifier).createCanvasProject(teamId, name);
-    }
+    if (input == null) return;
+    await ref.read(teamFolderControllerProvider.notifier).createCanvasProject(
+          teamId,
+          input.name,
+          projectDate: input.date,
+          projectNote: input.note,
+        );
   }
 
   Future<void> _pickImageProject(BuildContext context, WidgetRef ref) async {
@@ -201,13 +191,22 @@ class TeamFolderScreen extends ConsumerWidget {
     final xFile = await picker.pickImage(source: ImageSource.gallery);
     if (xFile == null) return;
 
+    final input = await showCreateTeamProjectDialog(
+      context,
+      title: 'Yeni Resim Projesi',
+    );
+    if (input == null) return;
+
     final storage = TeamStorageService();
     final url = await storage.uploadImage(teamId, File(xFile.path));
-    final name = xFile.name.split('.').first;
 
-    ref
-        .read(teamFolderControllerProvider.notifier)
-        .createImageProject(teamId, name, url);
+    await ref.read(teamFolderControllerProvider.notifier).createImageProject(
+          teamId,
+          input.name,
+          url,
+          projectDate: input.date,
+          projectNote: input.note,
+        );
   }
 }
 
@@ -215,25 +214,33 @@ class _FolderItemCard extends ConsumerWidget {
   final TeamFolderItem item;
   final String teamId;
   final bool canEdit;
+  final bool isCaptain;
+  final String uid;
 
   const _FolderItemCard({
     required this.item,
     required this.teamId,
     required this.canEdit,
+    required this.isCaptain,
+    required this.uid,
   });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final icon = item.isFolder
         ? Icons.folder_rounded
-        : item.isCanvas
-            ? Icons.draw_rounded
-            : Icons.image_rounded;
-    final iconColor = item.isFolder
-        ? const Color(0xFFF59E0B)
-        : item.isCanvas
-            ? const Color(0xFF6366F1)
-            : const Color(0xFF10B981);
+        : item.isCanvas3d
+            ? Icons.view_in_ar_rounded
+            : item.isCanvas
+                ? Icons.draw_rounded
+                : Icons.image_rounded;
+    final iconColor = item.isFolder && item.colorValue != null
+        ? Color(item.colorValue!)
+        : item.isCanvas3d
+            ? const Color(0xFF8B5CF6)
+            : item.isCanvas
+                ? const Color(0xFF6366F1)
+                : const Color(0xFF10B981);
 
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
@@ -249,14 +256,10 @@ class _FolderItemCard extends ConsumerWidget {
         ),
         title: Text(item.name),
         subtitle: Text(
-          item.isFolder
-              ? '${item.childIds.length} öğe'
-              : item.isCanvas
-                  ? 'Kanvas projesi'
-                  : 'Resim projesi',
+          _subtitle(item),
           style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
         ),
-        trailing: canEdit
+        trailing: (canEdit || (isCaptain && item.isFolder))
             ? PopupMenuButton<String>(
                 onSelected: (value) {
                   if (value == 'delete') {
@@ -265,18 +268,29 @@ class _FolderItemCard extends ConsumerWidget {
                         .deleteItem(teamId, item.id);
                   } else if (value == 'rename') {
                     _showRenameDialog(context, ref);
+                  } else if (value == 'access') {
+                    _showAccessDialog(context, ref);
                   }
                 },
                 itemBuilder: (_) => [
                   const PopupMenuItem(value: 'rename', child: Text('Yeniden Adlandır')),
-                  const PopupMenuItem(
-                    value: 'delete',
-                    child: Text('Sil', style: TextStyle(color: Colors.red)),
-                  ),
+                  if (isCaptain && item.isFolder)
+                    const PopupMenuItem(value: 'access', child: Text('Erişim Ayarları')),
+                  if (canEdit)
+                    const PopupMenuItem(
+                      value: 'delete',
+                      child: Text('Sil', style: TextStyle(color: Colors.red)),
+                    ),
                 ],
               )
             : null,
         onTap: () {
+          if (!item.canAccess(uid, isCaptain: isCaptain)) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Bu klasöre erişim yetkiniz yok')),
+            );
+            return;
+          }
           if (item.isFolder) {
             ref
                 .read(teamFolderControllerProvider.notifier)
@@ -285,20 +299,136 @@ class _FolderItemCard extends ConsumerWidget {
             final teamState = ref.read(teamControllerProvider);
             final uid = FirebaseAuth.instance.currentUser?.uid ?? '';
             final role = teamState.activeTeam?.getRole(uid) ?? TeamRole.member;
-            Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => TeamDrawScreen(
-                  teamId: teamId,
-                  projectId: item.projectId!,
-                  projectName: item.name,
-                  imagePath: item.imagePath,
-                  role: role,
+            if (item.isCanvas3d) {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => Team3dDrawScreen(
+                    teamId: teamId,
+                    projectId: item.projectId!,
+                    projectName: item.name,
+                    role: role,
+                  ),
                 ),
-              ),
-            );
+              );
+            } else {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => TeamDrawScreen(
+                    teamId: teamId,
+                    projectId: item.projectId!,
+                    projectName: item.name,
+                    imagePath: item.imagePath,
+                    role: role,
+                  ),
+                ),
+              );
+            }
           }
         },
+      ),
+    );
+  }
+
+  String _subtitle(TeamFolderItem item) {
+    if (item.isFolder) {
+      final parts = <String>['${item.childIds.length} öğe'];
+      if (item.note != null && item.note!.isNotEmpty) parts.add(item.note!);
+      return parts.join(' • ');
+    }
+    final parts = <String>[
+      if (item.isCanvas3d)
+        '3D çizim kanvası'
+      else if (item.isCanvas)
+        '2D kanvas'
+      else
+        'Resim projesi',
+    ];
+    if (item.projectDate != null) {
+      final d = item.projectDate!;
+      parts.add('${d.day}.${d.month}.${d.year}');
+    }
+    if (item.projectNote != null && item.projectNote!.isNotEmpty) {
+      parts.add(item.projectNote!);
+    }
+    return parts.join(' • ');
+  }
+
+  Future<void> _showAccessDialog(BuildContext context, WidgetRef ref) async {
+    final team = ref.read(teamControllerProvider).activeTeam;
+    final members = team?.members.values.toList() ?? [];
+    var accessAll = item.accessAll;
+    final viewers = item.viewerIds.toSet();
+    final editors = item.editorIds.toSet();
+
+    await showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setState) => AlertDialog(
+          title: const Text('Klasör Erişimi'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Tüm takım görebilsin'),
+                  value: accessAll,
+                  onChanged: (v) => setState(() => accessAll = v),
+                ),
+                if (!accessAll) ...[
+                  const Text('Görüntüleyebilir', style: TextStyle(fontWeight: FontWeight.w600)),
+                  ...members.where((m) => m.uid != uid).map(
+                        (m) => CheckboxListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(m.displayName),
+                          value: viewers.contains(m.uid),
+                          onChanged: (v) => setState(() {
+                            if (v == true) {
+                              viewers.add(m.uid);
+                            } else {
+                              viewers.remove(m.uid);
+                            }
+                          }),
+                        ),
+                      ),
+                  const Text('Düzenleyebilir', style: TextStyle(fontWeight: FontWeight.w600)),
+                  ...members.where((m) => m.uid != uid).map(
+                        (m) => CheckboxListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(m.displayName),
+                          value: editors.contains(m.uid),
+                          onChanged: (v) => setState(() {
+                            if (v == true) {
+                              editors.add(m.uid);
+                            } else {
+                              editors.remove(m.uid);
+                            }
+                          }),
+                        ),
+                      ),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('İptal')),
+            FilledButton(
+              onPressed: () async {
+                await ref.read(teamFolderControllerProvider.notifier).updateFolderAccess(
+                      teamId,
+                      item.id,
+                      accessAll: accessAll,
+                      viewerIds: viewers.toList(),
+                      editorIds: editors.toList(),
+                    );
+                if (ctx.mounted) Navigator.pop(ctx);
+              },
+              child: const Text('Kaydet'),
+            ),
+          ],
+        ),
       ),
     );
   }

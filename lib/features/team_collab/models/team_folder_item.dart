@@ -1,6 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
-enum TeamFolderItemType { folder, image, canvas }
+enum TeamFolderItemType { folder, image, canvas, canvas3d }
 
 class TeamFolderItem {
   final String id;
@@ -13,6 +13,13 @@ class TeamFolderItem {
   final String? imagePath;
   final String? projectId;
   final List<String> childIds;
+  final String? note;
+  final int? colorValue;
+  final bool accessAll;
+  final List<String> viewerIds;
+  final List<String> editorIds;
+  final DateTime? projectDate;
+  final String? projectNote;
 
   const TeamFolderItem({
     required this.id,
@@ -25,6 +32,13 @@ class TeamFolderItem {
     this.imagePath,
     this.projectId,
     this.childIds = const [],
+    this.note,
+    this.colorValue,
+    this.accessAll = true,
+    this.viewerIds = const [],
+    this.editorIds = const [],
+    this.projectDate,
+    this.projectNote,
   });
 
   factory TeamFolderItem.fromFirestore(DocumentSnapshot doc, String teamId) {
@@ -43,6 +57,13 @@ class TeamFolderItem {
       imagePath: data['imagePath'],
       projectId: data['projectId'],
       childIds: List<String>.from(data['childIds'] ?? []),
+      note: data['note'],
+      colorValue: data['colorValue'],
+      accessAll: data['accessAll'] ?? true,
+      viewerIds: List<String>.from(data['viewerIds'] ?? []),
+      editorIds: List<String>.from(data['editorIds'] ?? []),
+      projectDate: (data['projectDate'] as Timestamp?)?.toDate(),
+      projectNote: data['projectNote'],
     );
   }
 
@@ -55,6 +76,13 @@ class TeamFolderItem {
         'imagePath': imagePath,
         'projectId': projectId,
         'childIds': childIds,
+        'note': note,
+        'colorValue': colorValue,
+        'accessAll': accessAll,
+        'viewerIds': viewerIds,
+        'editorIds': editorIds,
+        'projectDate': projectDate != null ? Timestamp.fromDate(projectDate!) : null,
+        'projectNote': projectNote,
       };
 
   TeamFolderItem copyWith({
@@ -68,6 +96,13 @@ class TeamFolderItem {
     String? imagePath,
     String? projectId,
     List<String>? childIds,
+    String? note,
+    int? colorValue,
+    bool? accessAll,
+    List<String>? viewerIds,
+    List<String>? editorIds,
+    DateTime? projectDate,
+    String? projectNote,
   }) {
     return TeamFolderItem(
       id: id ?? this.id,
@@ -80,11 +115,33 @@ class TeamFolderItem {
       imagePath: imagePath ?? this.imagePath,
       projectId: projectId ?? this.projectId,
       childIds: childIds ?? this.childIds,
+      note: note ?? this.note,
+      colorValue: colorValue ?? this.colorValue,
+      accessAll: accessAll ?? this.accessAll,
+      viewerIds: viewerIds ?? this.viewerIds,
+      editorIds: editorIds ?? this.editorIds,
+      projectDate: projectDate ?? this.projectDate,
+      projectNote: projectNote ?? this.projectNote,
     );
+  }
+
+  bool canAccess(String uid, {required bool isCaptain}) {
+    if (isCaptain) return true;
+    if (accessAll) return true;
+    if (createdBy == uid) return true;
+    if (viewerIds.contains(uid) || editorIds.contains(uid)) return true;
+    return false;
+  }
+
+  bool canEditFolder(String uid, {required bool isCaptain}) {
+    if (isCaptain) return true;
+    if (createdBy == uid) return true;
+    return editorIds.contains(uid);
   }
 
   bool get isFolder => type == TeamFolderItemType.folder;
   bool get isImage => type == TeamFolderItemType.image;
   bool get isCanvas => type == TeamFolderItemType.canvas;
-  bool get isProject => isImage || isCanvas;
+  bool get isCanvas3d => type == TeamFolderItemType.canvas3d;
+  bool get isProject => isImage || isCanvas || isCanvas3d;
 }

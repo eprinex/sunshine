@@ -149,6 +149,36 @@ class TeamMembersScreen extends ConsumerWidget {
   void _showAddMemberDialog(BuildContext context, WidgetRef ref) {
     final searchController = TextEditingController();
     List<Map<String, dynamic>> results = [];
+    String? searchError;
+    bool searched = false;
+    bool searching = false;
+
+    Future<void> runSearch(void Function(void Function()) setDialogState) async {
+      final query = searchController.text.trim();
+      if (query.length < 2) {
+        setDialogState(() {
+          searchError = 'En az 2 karakter girin';
+          results = [];
+          searched = false;
+        });
+        return;
+      }
+      setDialogState(() {
+        searching = true;
+        searchError = null;
+      });
+      final r = await ref.read(teamControllerProvider.notifier).searchUsers(query);
+      final team = ref.read(teamControllerProvider).activeTeam;
+      final memberIds = team?.members.keys.toSet() ?? {};
+      setDialogState(() {
+        searching = false;
+        searched = true;
+        results = r.users
+            .where((u) => !memberIds.contains(u['uid']))
+            .toList();
+        searchError = r.error;
+      });
+    }
 
     showDialog(
       context: context,
@@ -159,30 +189,49 @@ class TeamMembersScreen extends ConsumerWidget {
             width: double.maxFinite,
             child: Column(
               mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 TextField(
                   controller: searchController,
                   decoration: InputDecoration(
-                    labelText: 'İsim ile ara',
+                    labelText: 'İsim veya e-posta ile ara',
+                    hintText: 'örn. ahmet veya mail@domain.com',
                     border: const OutlineInputBorder(),
-                    suffixIcon: IconButton(
-                      icon: const Icon(Icons.search),
-                      onPressed: () async {
-                        final r = await ref
-                            .read(teamControllerProvider.notifier)
-                            .searchUsers(searchController.text);
-                        setDialogState(() => results = r);
-                      },
-                    ),
+                    suffixIcon: searching
+                        ? const Padding(
+                            padding: EdgeInsets.all(12),
+                            child: SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            ),
+                          )
+                        : IconButton(
+                            icon: const Icon(Icons.search),
+                            onPressed: searching
+                                ? null
+                                : () => runSearch(setDialogState),
+                          ),
                   ),
-                  onSubmitted: (_) async {
-                    final r = await ref
-                        .read(teamControllerProvider.notifier)
-                        .searchUsers(searchController.text);
-                    setDialogState(() => results = r);
-                  },
+                  textInputAction: TextInputAction.search,
+                  onSubmitted: (_) => runSearch(setDialogState),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Davet edilecek kişinin uygulamaya en az bir kez giriş yapmış olması gerekir.',
+                  style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
                 ),
                 const SizedBox(height: 12),
+                if (searchError != null)
+                  Text(
+                    searchError!,
+                    style: TextStyle(fontSize: 13, color: Colors.red.shade700),
+                  ),
+                if (searched && searchError == null && results.isEmpty)
+                  Text(
+                    'Kullanıcı bulunamadı. İsim veya e-postayı kontrol edin.',
+                    style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
+                  ),
                 if (results.isNotEmpty)
                   SizedBox(
                     height: 200,
@@ -191,31 +240,35 @@ class TeamMembersScreen extends ConsumerWidget {
                       itemCount: results.length,
                       itemBuilder: (_, i) {
                         final user = results[i];
+                        final name = user['displayName'] as String? ?? '';
+                        final email = user['email'] as String? ?? '';
                         return ListTile(
                           leading: CircleAvatar(
                             backgroundImage: user['photoUrl'] != null
-                                ? NetworkImage(user['photoUrl'])
+                                ? NetworkImage(user['photoUrl'] as String)
                                 : null,
                             child: user['photoUrl'] == null
-                                ? Text((user['displayName'] as String?)
-                                        ?.isNotEmpty == true
-                                    ? user['displayName'][0]
-                                    : '?')
+                                ? Text(
+                                    name.isNotEmpty
+                                        ? name[0].toUpperCase()
+                                        : (email.isNotEmpty ? email[0].toUpperCase() : '?'),
+                                  )
                                 : null,
                           ),
-                          title: Text(user['displayName'] ?? ''),
-                          subtitle: Text(user['email'] ?? ''),
+                          title: Text(name.isNotEmpty ? name : email),
+                          subtitle: name.isNotEmpty ? Text(email) : null,
                           onTap: () {
                             ref.read(teamControllerProvider.notifier).addMember(
-                                  uid: user['uid'],
-                                  displayName: user['displayName'] ?? '',
-                                  photoUrl: user['photoUrl'],
+                                  uid: user['uid'] as String,
+                                  displayName: name.isNotEmpty ? name : email,
+                                  photoUrl: user['photoUrl'] as String?,
                                 );
                             Navigator.pop(ctx);
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(
                                 content: Text(
-                                    '${user['displayName']} takıma eklendi'),
+                                  '${name.isNotEmpty ? name : email} takıma eklendi',
+                                ),
                               ),
                             );
                           },

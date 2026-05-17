@@ -5,7 +5,9 @@ import 'package:sunshine_life_hub/features/annotate/controllers/webrtc_controlle
 import 'package:sunshine_life_hub/features/annotate/models/webrtc_model.dart';
 
 class VideoCallScreen extends ConsumerStatefulWidget {
-  const VideoCallScreen({super.key});
+  final String? teamId;
+
+  const VideoCallScreen({super.key, this.teamId});
 
   @override
   ConsumerState<VideoCallScreen> createState() => _VideoCallScreenState();
@@ -13,6 +15,24 @@ class VideoCallScreen extends ConsumerStatefulWidget {
 
 class _VideoCallScreenState extends ConsumerState<VideoCallScreen> {
   bool _isOverlay = false;
+  bool _started = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.teamId != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _joinTeamCall());
+    }
+  }
+
+  Future<void> _joinTeamCall() async {
+    if (_started || widget.teamId == null) return;
+    _started = true;
+    await ref.read(webrtcControllerProvider.notifier).joinTeamCall(
+          teamId: widget.teamId!,
+          type: CallType.video,
+        );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -37,7 +57,10 @@ class _VideoCallScreenState extends ConsumerState<VideoCallScreen> {
                   children: [
                     CircularProgressIndicator(color: Colors.green),
                     SizedBox(height: 16),
-                    Text('Toplantı oluşturuluyor...', style: TextStyle(color: Colors.white70)),
+                    Text(
+                      'Toplantıya bağlanılıyor...',
+                      style: TextStyle(color: Colors.white70),
+                    ),
                   ],
                 )
               : Column(
@@ -45,40 +68,57 @@ class _VideoCallScreenState extends ConsumerState<VideoCallScreen> {
                   children: [
                     const Icon(Icons.videocam_outlined, size: 80, color: Colors.white54),
                     const SizedBox(height: 16),
-                    const Text(
-                      'Konferans Odası',
-                      style: TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold),
+                    Text(
+                      widget.teamId != null ? 'Takım Konferansı' : 'Konferans Odası',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 24,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                     const SizedBox(height: 8),
-                    const Text(
-                      'Kamera ve mikrofon izinleriniz istenecektir.',
-                      style: TextStyle(color: Colors.white70),
+                    Text(
+                      widget.teamId != null
+                          ? 'Takım üyeleri aynı odaya katılabilir.'
+                          : 'Kamera ve mikrofon izinleriniz istenecektir.',
+                      style: const TextStyle(color: Colors.white70),
+                      textAlign: TextAlign.center,
                     ),
                     if (webrtcState.error != null) ...[
                       const SizedBox(height: 16),
-                      Text(
-                        webrtcState.error!,
-                        style: const TextStyle(color: Colors.red, fontSize: 14),
-                        textAlign: TextAlign.center,
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 24),
+                        child: Text(
+                          webrtcState.error!,
+                          style: const TextStyle(color: Colors.red, fontSize: 14),
+                          textAlign: TextAlign.center,
+                        ),
                       ),
                     ],
-                    const SizedBox(height: 32),
-                    ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.green,
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 16),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
+                    if (widget.teamId == null) ...[
+                      const SizedBox(height: 32),
+                      ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.green,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 32,
+                            vertical: 16,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(30),
+                          ),
+                        ),
+                        icon: const Icon(Icons.call),
+                        label: const Text('Toplantıyı Başlat', style: TextStyle(fontSize: 16)),
+                        onPressed: () {
+                          webrtcController.startCall(
+                            participantIds: const [],
+                            type: CallType.video,
+                          );
+                        },
                       ),
-                      icon: const Icon(Icons.call),
-                      label: const Text('Toplantıyı Başlat', style: TextStyle(fontSize: 16)),
-                      onPressed: () {
-                        webrtcController.startCall(
-                          participantIds: ['demo_user_1'],
-                          type: CallType.video,
-                        );
-                      },
-                    ),
+                    ],
                   ],
                 ),
         ),
@@ -87,6 +127,8 @@ class _VideoCallScreenState extends ConsumerState<VideoCallScreen> {
 
     final localRenderer = webrtcState.localRenderer;
     final remoteRenderer = webrtcState.remoteRenderer;
+    final hasRemote = remoteRenderer != null &&
+        webrtcState.remoteStreams.isNotEmpty;
 
     if (_isOverlay) {
       return Positioned(
@@ -101,10 +143,18 @@ class _VideoCallScreenState extends ConsumerState<VideoCallScreen> {
       body: SafeArea(
         child: Stack(
           children: [
-            if (remoteRenderer != null)
+            if (hasRemote)
               Positioned.fill(
                 child: RTCVideoView(
                   remoteRenderer,
+                  objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
+                ),
+              )
+            else if (localRenderer != null)
+              Positioned.fill(
+                child: RTCVideoView(
+                  localRenderer,
+                  mirror: true,
                   objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
                 ),
               ),
@@ -116,21 +166,32 @@ class _VideoCallScreenState extends ConsumerState<VideoCallScreen> {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   IconButton(
-                    icon: const Icon(Icons.picture_in_picture_alt, color: Colors.white),
-                    onPressed: () => setState(() => _isOverlay = true),
+                    icon: const Icon(Icons.arrow_back, color: Colors.white),
+                    onPressed: () async {
+                      await webrtcController.endCall();
+                      if (context.mounted) Navigator.pop(context);
+                    },
                   ),
                   Text(
-                    webrtcState.isConnected ? 'Görüşme Sürüyor' : 'Bağlanıyor...',
-                    style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
+                    hasRemote
+                        ? 'Görüşme sürüyor'
+                        : (webrtcState.isLoading
+                            ? 'Bağlanıyor...'
+                            : 'Davet bekleniyor'),
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                   IconButton(
-                    icon: const Icon(Icons.people, color: Colors.white),
-                    onPressed: () {},
+                    icon: const Icon(Icons.picture_in_picture_alt, color: Colors.white),
+                    onPressed: () => setState(() => _isOverlay = true),
                   ),
                 ],
               ),
             ),
-            if (localRenderer != null)
+            if (localRenderer != null && hasRemote)
               Positioned(
                 right: 16,
                 top: 70,
@@ -169,7 +230,10 @@ class _VideoCallScreenState extends ConsumerState<VideoCallScreen> {
                     icon: Icons.call_end,
                     color: Colors.red,
                     iconColor: Colors.white,
-                    onTap: () async => await webrtcController.endCall(),
+                    onTap: () async {
+                      await webrtcController.endCall();
+                      if (context.mounted) Navigator.pop(context);
+                    },
                   ),
                 ],
               ),
@@ -206,12 +270,22 @@ class _VideoCallScreenState extends ConsumerState<VideoCallScreen> {
                   state.remoteRenderer!,
                   objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
                 ),
+              )
+            else if (state.localRenderer != null)
+              Positioned.fill(
+                child: RTCVideoView(
+                  state.localRenderer!,
+                  mirror: true,
+                  objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
+                ),
               ),
             Positioned(
               top: 4,
               right: 4,
               child: GestureDetector(
-                onTap: () => controller.endCall(),
+                onTap: () async {
+                  await controller.endCall();
+                },
                 child: Container(
                   padding: const EdgeInsets.all(4),
                   decoration: const BoxDecoration(color: Colors.red, shape: BoxShape.circle),

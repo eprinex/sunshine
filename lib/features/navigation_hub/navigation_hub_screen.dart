@@ -6,6 +6,7 @@ import 'package:sunshine_life_hub/core/theme/app_theme.dart';
 import 'package:sunshine_life_hub/core/widgets/app_drawer.dart';
 import 'package:sunshine_life_hub/features/annotate/services/project_share_service.dart';
 import 'package:sunshine_life_hub/features/auth/providers/auth_provider.dart';
+import 'package:sunshine_life_hub/features/auth/services/post_login_backup_gate.dart';
 import 'package:sunshine_life_hub/features/cloud/widgets/sync_status_widget.dart';
 
 class NavigationHubScreen extends ConsumerStatefulWidget {
@@ -83,6 +84,11 @@ class _NavigationHubScreenState extends ConsumerState<NavigationHubScreen>
     });
 
     _animController.forward();
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      PostLoginBackupGate.maybePrompt(context);
+    });
   }
 
   @override

@@ -133,7 +133,9 @@ class TeamController extends Notifier<TeamState> {
     state = state.copyWith(clearActiveTeam: true);
   }
 
-  Future<List<Map<String, dynamic>>> searchUsers(String query) {
+  Future<({List<Map<String, dynamic>> users, String? error})> searchUsers(
+    String query,
+  ) {
     return _service.searchUsers(query);
   }
 }

@@ -83,10 +83,43 @@
     "teams": {
       "$teamId": {
         ".read": "auth != null",
+        ".write": "auth != null",
         "activeMembers": {
           "$userId": {
             ".read": "auth != null",
             ".write": "auth != null && auth.uid == $userId"
+          }
+        },
+        "drawings": {
+          "$projectId": {
+            ".read": "auth != null",
+            ".write": "auth != null",
+            "activeUsers": {
+              "$userId": {
+                ".read": "auth != null",
+                ".write": "auth != null && auth.uid == $userId"
+              }
+            },
+            "annotations": {
+              ".read": "auth != null",
+              ".write": "auth != null"
+            },
+            "deletions": {
+              ".read": "auth != null",
+              ".write": "auth != null"
+            },
+            "liveChanges": {
+              ".read": "auth != null",
+              ".write": "auth != null"
+            },
+            "frozen": {
+              ".read": "auth != null",
+              ".write": "auth != null"
+            },
+            "objects3d": {
+              ".read": "auth != null",
+              ".write": "auth != null"
+            }
           }
         }
       }

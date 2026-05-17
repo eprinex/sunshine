@@ -1,8 +1,12 @@
 import 'dart:async';
+import 'dart:math' as math;
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_database/firebase_database.dart';
 import 'package:sunshine_life_hub/features/annotate/annotate_controller.dart';
+import 'package:sunshine_life_hub/features/annotate/canvas_sheet_constants.dart';
+import 'package:sunshine_life_hub/features/annotate/config/firebase_schema.dart';
 import 'package:sunshine_life_hub/features/annotate/annotation_model.dart';
 import 'package:sunshine_life_hub/features/annotate/models/drawing_change.dart';
 import 'package:sunshine_life_hub/features/annotate/models/active_user.dart';
@@ -60,17 +64,19 @@ class TeamDrawState {
 }
 
 class TeamDrawController extends Notifier<TeamDrawState> {
-  final _rtdb = FirebaseDatabase.instance;
   final _folderService = TeamFolderService();
-  StreamSubscription? _changesSub;
+  StreamSubscription? _annAddedSub;
+  StreamSubscription? _annChangedSub;
+  StreamSubscription? _delAddedSub;
   StreamSubscription? _usersSub;
   StreamSubscription? _freezeSub;
   StreamSubscription? _connSub;
+  bool _initialLoadDone = false;
 
   @override
   TeamDrawState build() {
     ref.onDispose(() {
-      _leaveProject();
+      _leaveProject(resetState: false);
     });
     return const TeamDrawState();
   }
@@ -80,7 +86,8 @@ class TeamDrawController extends Notifier<TeamDrawState> {
     required String projectId,
     required TeamRole role,
   }) async {
-    _leaveProject();
+    _leaveProject(resetState: false);
+    _initialLoadDone = false;
 
     state = state.copyWith(
       teamId: teamId,
@@ -91,9 +98,23 @@ class TeamDrawController extends Notifier<TeamDrawState> {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
 
-    final basePath = 'teams/$teamId/drawings/$projectId';
+    final rtdb = firebaseRtdb;
+    final activeUsersPath =
+        RealtimeDbPaths.teamDrawingActiveUsers(teamId, projectId);
+    final annotationsPath =
+        RealtimeDbPaths.teamDrawingAnnotations(teamId, projectId);
+    final deletionsPath =
+        RealtimeDbPaths.teamDrawingDeletions(teamId, projectId);
+    final frozenPath = RealtimeDbPaths.teamDrawingFrozen(teamId, projectId);
+    final legacyLiveChangesPath =
+        RealtimeDbPaths.teamDrawingLiveChanges(teamId, projectId);
 
-    final presenceRef = _rtdb.ref('$basePath/activeUsers/${user.uid}');
+    // One-time cleanup: legacy append-only liveChanges path is obsolete and
+    // can hold thousands of stale entries from older clients, causing ANR.
+    unawaited(rtdb.ref(legacyLiveChangesPath).remove());
+
+    // Presence
+    final presenceRef = rtdb.ref('$activeUsersPath/${user.uid}');
     await presenceRef.set({
       'displayName': user.displayName ?? 'Bilinmeyen',
       'photoUrl': user.photoURL,
@@ -102,82 +123,175 @@ class TeamDrawController extends Notifier<TeamDrawState> {
     });
     presenceRef.onDisconnect().remove();
 
-    _connSub = _rtdb.ref('.info/connected').onValue.listen((event) {
+    _connSub = rtdb.ref('.info/connected').onValue.listen((event) {
       final connected = event.snapshot.value as bool? ?? false;
       state = state.copyWith(isConnected: connected);
     });
 
-    _usersSub = _rtdb.ref('$basePath/activeUsers').onValue.listen((event) {
+    _usersSub = rtdb.ref(activeUsersPath).onValue.listen((event) {
       final data = event.snapshot.value;
       if (data == null) {
         state = state.copyWith(activeUsers: []);
         return;
       }
-      final map = Map<String, dynamic>.from(data as Map);
+      final map = _deepConvert(data as Map);
       final users = map.entries.map((e) {
-        final v = Map<String, dynamic>.from(e.value);
+        final v = e.value is Map
+            ? Map<String, dynamic>.from(e.value as Map)
+            : <String, dynamic>{};
         return ActiveUser(
           userId: e.key,
-          displayName: v['displayName'] ?? '',
-          photoUrl: v['photoUrl'],
+          displayName: v['displayName']?.toString() ?? '',
+          photoUrl: v['photoUrl']?.toString(),
           status: UserPresenceStatus.online,
           lastSeen: DateTime.fromMillisecondsSinceEpoch(
-            v['joinedAt'] ?? DateTime.now().millisecondsSinceEpoch,
+            (v['joinedAt'] as num?)?.toInt() ??
+                DateTime.now().millisecondsSinceEpoch,
           ),
         );
       }).toList();
       state = state.copyWith(activeUsers: users);
     });
 
-    _freezeSub = _rtdb.ref('$basePath/frozen').onValue.listen((event) {
+    _freezeSub = rtdb.ref(frozenPath).onValue.listen((event) {
       final frozen = event.snapshot.value as bool? ?? false;
       state = state.copyWith(isFrozen: frozen);
     });
 
-    _changesSub = _rtdb
-        .ref('$basePath/liveChanges')
-        .orderByChild('timestamp')
-        .limitToLast(1)
-        .onChildAdded
-        .listen((event) {
-      final data = event.snapshot.value;
-      if (data == null) return;
-      final changeMap = Map<String, dynamic>.from(data as Map);
-      if (changeMap['userId'] == user.uid) return;
-      final change = DrawingChange.fromMap(changeMap);
-      _applyIncomingChange(change);
+    // ---- INITIAL ANNOTATION LOAD ----
+    // 1) Pull persisted annotations from Firestore
+    final firestoreAnnots =
+        await _folderService.loadProjectAnnotations(teamId, projectId);
+    final byId = <String, Annotation>{};
+    for (final m in firestoreAnnots) {
+      try {
+        final a = Annotation.fromJson(Map<String, dynamic>.from(m));
+        byId[a.id] = a;
+      } catch (_) {}
+    }
+
+    // 2) Overlay in-flight RTDB annotation snapshots (latest state per id)
+    try {
+      final annSnap = await rtdb.ref(annotationsPath).get();
+      if (annSnap.value is Map) {
+        final entries = _deepConvert(annSnap.value as Map);
+        for (final entry in entries.entries) {
+          if (entry.value is! Map) continue;
+          final m = Map<String, dynamic>.from(entry.value as Map);
+          m.removeWhere((k, _) => k.startsWith('_'));
+          try {
+            final a = Annotation.fromJson(m);
+            byId[a.id] = a;
+          } catch (_) {}
+        }
+      }
+    } catch (_) {}
+
+    // 3) Apply deletions
+    try {
+      final delSnap = await rtdb.ref(deletionsPath).get();
+      if (delSnap.value is Map) {
+        final delMap = _deepConvert(delSnap.value as Map);
+        for (final id in delMap.keys) {
+          final existing = byId[id];
+          if (existing != null && existing.deletedAt == null) {
+            byId[id] = existing.copyWith(deletedAt: DateTime.now());
+          }
+        }
+      }
+    } catch (_) {}
+
+    final initialAnnotations =
+        _migrateLegacyTeamCanvasCoords(byId.values.toList());
+    ref
+        .read(annotateControllerProvider.notifier)
+        .setExternalAnnotations(initialAnnotations);
+
+    _initialLoadDone = true;
+
+    // ---- LISTEN FOR LIVE CHANGES (per-annotation overwrite) ----
+    final annRef = rtdb.ref(annotationsPath);
+    _annAddedSub = annRef.onChildAdded.listen((event) {
+      if (!_initialLoadDone) return; // ignore initial replay
+      _applyAnnotationSnapshot(event.snapshot.key, event.snapshot.value);
+    });
+    _annChangedSub = annRef.onChildChanged.listen((event) {
+      _applyAnnotationSnapshot(event.snapshot.key, event.snapshot.value);
     });
 
-    final annots = await _folderService.loadProjectAnnotations(teamId, projectId);
-    if (annots.isNotEmpty) {
-      _loadAnnotationsToController(annots);
-    }
+    final delRef = rtdb.ref(deletionsPath);
+    _delAddedSub = delRef.onChildAdded.listen((event) {
+      final id = event.snapshot.key;
+      if (id == null) return;
+      _applyDeletion(id);
+    });
   }
 
-  void _loadAnnotationsToController(List<Map<String, dynamic>> data) {
-    final annotations = data.map((m) => Annotation.fromJson(m)).toList();
-    final notifier = ref.read(annotateControllerProvider.notifier);
-    for (final annotation in annotations) {
-      notifier.addExternalAnnotation(annotation);
-    }
-  }
-
-  void _applyIncomingChange(DrawingChange change) {
-    final notifier = ref.read(annotateControllerProvider.notifier);
-    final currentState = ref.read(annotateControllerProvider);
-    switch (change.type) {
-      case ChangeType.add:
-        final annotation = Annotation.fromJson(change.data);
-        if (currentState.annotations.any((a) => a.id == annotation.id)) return;
+  void _applyAnnotationSnapshot(String? id, Object? value) {
+    if (id == null || value is! Map) return;
+    final raw = _deepConvert(value);
+    final senderId = raw['_userId']?.toString();
+    final currentUid = FirebaseAuth.instance.currentUser?.uid;
+    if (senderId != null && senderId == currentUid) return; // skip echo
+    raw.removeWhere((k, _) => k.startsWith('_'));
+    try {
+      final annotation = Annotation.fromJson(raw);
+      final notifier = ref.read(annotateControllerProvider.notifier);
+      final state = ref.read(annotateControllerProvider);
+      if (state.annotations.any((a) => a.id == annotation.id)) {
+        notifier.replaceAnnotation(annotation);
+      } else {
         notifier.addExternalAnnotation(annotation);
-        break;
+      }
+    } catch (_) {}
+  }
+
+  void _applyDeletion(String annotationId) {
+    final notifier = ref.read(annotateControllerProvider.notifier);
+    final state = ref.read(annotateControllerProvider);
+    final target = state.annotations
+        .where((a) => a.id == annotationId && a.deletedAt == null)
+        .firstOrNull;
+    if (target == null) return;
+    notifier.softDeleteAnnotation(annotationId, broadcast: false);
+  }
+
+  /// Broadcast an annotation change. For ADD/UPDATE we use a per-annotation
+  /// path that gets overwritten (no append-only growth). For DELETE we write
+  /// to a deletions node.
+  Future<void> broadcastChange(
+      ChangeType type, Map<String, dynamic> data) async {
+    if (state.teamId == null || state.projectId == null) return;
+    if (!state.canEdit) return;
+
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+
+    final teamId = state.teamId!;
+    final projectId = state.projectId!;
+    final rtdb = firebaseRtdb;
+
+    switch (type) {
+      case ChangeType.add:
       case ChangeType.update:
-        final updated = Annotation.fromJson(change.data);
-        notifier.replaceAnnotation(updated);
+        final id = data['id']?.toString();
+        if (id == null || id.isEmpty) return;
+        final payload = Map<String, dynamic>.from(data);
+        payload['_userId'] = user.uid;
+        payload['_ts'] = ServerValue.timestamp;
+        await rtdb
+            .ref('${RealtimeDbPaths.teamDrawingAnnotations(teamId, projectId)}/$id')
+            .set(payload);
         break;
       case ChangeType.delete:
-        final id = change.data['id'] as String?;
-        if (id != null) notifier.softDeleteAnnotation(id);
+        final id = data['id']?.toString();
+        if (id == null || id.isEmpty) return;
+        await rtdb
+            .ref('${RealtimeDbPaths.teamDrawingDeletions(teamId, projectId)}/$id')
+            .set({
+          'userId': user.uid,
+          'ts': ServerValue.timestamp,
+        });
         break;
       case ChangeType.freeze:
       case ChangeType.unfreeze:
@@ -185,40 +299,21 @@ class TeamDrawController extends Notifier<TeamDrawState> {
     }
   }
 
-  Future<void> broadcastChange(ChangeType type, Map<String, dynamic> data) async {
-    if (state.teamId == null || state.projectId == null) return;
-    if (!state.canEdit) return;
-
-    final user = FirebaseAuth.instance.currentUser;
-    if (user == null) return;
-
-    final change = DrawingChange(
-      id: DateTime.now().millisecondsSinceEpoch.toString(),
-      drawingId: state.projectId ?? '',
-      type: type,
-      data: data,
-      userId: user.uid,
-      timestamp: DateTime.now(),
-    );
-
-    final path = 'teams/${state.teamId}/drawings/${state.projectId}/liveChanges';
-    await _rtdb.ref(path).push().set(change.toMap());
-  }
-
   Future<void> setDrawingStatus(bool isDrawing) async {
     if (state.teamId == null || state.projectId == null) return;
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
     final path =
-        'teams/${state.teamId}/drawings/${state.projectId}/activeUsers/${user.uid}/isDrawing';
-    await _rtdb.ref(path).set(isDrawing);
+        '${RealtimeDbPaths.teamDrawingActiveUsers(state.teamId!, state.projectId!)}/${user.uid}/isDrawing';
+    await firebaseRtdb.ref(path).set(isDrawing);
   }
 
   Future<void> toggleFreeze() async {
     if (!state.canFreeze) return;
     if (state.teamId == null || state.projectId == null) return;
-    final path = 'teams/${state.teamId}/drawings/${state.projectId}/frozen';
-    await _rtdb.ref(path).set(!state.isFrozen);
+    final path =
+        RealtimeDbPaths.teamDrawingFrozen(state.teamId!, state.projectId!);
+    await firebaseRtdb.ref(path).set(!state.isFrozen);
   }
 
   Future<void> saveAnnotations() async {
@@ -226,22 +321,75 @@ class TeamDrawController extends Notifier<TeamDrawState> {
     if (!state.canEdit) return;
     final annotations = ref.read(annotateControllerProvider).annotations;
     final data = annotations.map((a) => a.toJson()).toList();
-    await _folderService.saveProjectAnnotations(state.teamId!, state.projectId!, data);
+    await _folderService.saveProjectAnnotations(
+        state.teamId!, state.projectId!, data);
   }
 
-  void _leaveProject() {
-    _changesSub?.cancel();
+  void leaveProject() {
+    _leaveProject();
+  }
+
+  void _leaveProject({bool resetState = true}) {
+    _annAddedSub?.cancel();
+    _annChangedSub?.cancel();
+    _delAddedSub?.cancel();
     _usersSub?.cancel();
     _freezeSub?.cancel();
     _connSub?.cancel();
+    _annAddedSub = null;
+    _annChangedSub = null;
+    _delAddedSub = null;
+    _usersSub = null;
+    _freezeSub = null;
+    _connSub = null;
+    _initialLoadDone = false;
 
     final user = FirebaseAuth.instance.currentUser;
     if (user != null && state.teamId != null && state.projectId != null) {
       final path =
-          'teams/${state.teamId}/drawings/${state.projectId}/activeUsers/${user.uid}';
-      _rtdb.ref(path).remove();
+          '${RealtimeDbPaths.teamDrawingActiveUsers(state.teamId!, state.projectId!)}/${user.uid}';
+      firebaseRtdb.ref(path).remove();
+    }
+
+    if (resetState) {
+      state = const TeamDrawState();
     }
   }
+
+  static Map<String, dynamic> _deepConvert(Map src) {
+    return src.map((k, v) {
+      if (v is Map) return MapEntry(k.toString(), _deepConvert(v));
+      if (v is List) return MapEntry(k.toString(), _deepConvertList(v));
+      return MapEntry(k.toString(), v);
+    });
+  }
+
+  static List<dynamic> _deepConvertList(List src) {
+    return src.map((v) {
+      if (v is Map) return _deepConvert(v);
+      if (v is List) return _deepConvertList(v);
+      return v;
+    }).toList();
+  }
+}
+
+List<Annotation> _migrateLegacyTeamCanvasCoords(List<Annotation> list) {
+  if (list.isEmpty) return list;
+  var maxC = 0.0;
+  for (final a in list) {
+    for (final p in a.points) {
+      maxC = math.max(maxC, math.max(p.dx.abs(), p.dy.abs()));
+    }
+  }
+  if (maxC <= kTeamCanvasSheetSize * 1.01) return list;
+  final s = kTeamCanvasSheetSize / maxC;
+  return list
+      .map(
+        (a) => a.copyWith(
+          points: a.points.map((p) => Offset(p.dx * s, p.dy * s)).toList(),
+        ),
+      )
+      .toList();
 }
 
 final teamDrawControllerProvider =

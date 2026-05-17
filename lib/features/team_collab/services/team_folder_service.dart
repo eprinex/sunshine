@@ -23,6 +23,11 @@ class TeamFolderService {
     required String teamId,
     required String name,
     String? parentId,
+    String? note,
+    int? colorValue,
+    bool accessAll = true,
+    List<String> viewerIds = const [],
+    List<String> editorIds = const [],
   }) async {
     final uid = _currentUid;
     if (uid == null) throw Exception('Giriş yapılmamış');
@@ -36,6 +41,11 @@ class TeamFolderService {
       parentId: parentId,
       createdAt: DateTime.now(),
       createdBy: uid,
+      note: note,
+      colorValue: colorValue,
+      accessAll: accessAll,
+      viewerIds: viewerIds,
+      editorIds: editorIds,
     );
     await doc.set(item.toFirestore());
 
@@ -52,6 +62,8 @@ class TeamFolderService {
     required String name,
     required String imageUrl,
     String? parentId,
+    DateTime? projectDate,
+    String? projectNote,
   }) async {
     final uid = _currentUid;
     if (uid == null) throw Exception('Giriş yapılmamış');
@@ -64,6 +76,8 @@ class TeamFolderService {
       'createdAt': FieldValue.serverTimestamp(),
       'createdBy': uid,
       'annotations': [],
+      if (projectDate != null) 'projectDate': Timestamp.fromDate(projectDate),
+      if (projectNote != null) 'projectNote': projectNote,
     });
 
     final folderDoc = _foldersRef(teamId).doc();
@@ -77,6 +91,52 @@ class TeamFolderService {
       createdBy: uid,
       imagePath: imageUrl,
       projectId: projectDoc.id,
+      projectDate: projectDate,
+      projectNote: projectNote,
+    );
+    await folderDoc.set(item.toFirestore());
+
+    if (parentId != null) {
+      await _foldersRef(teamId).doc(parentId).update({
+        'childIds': FieldValue.arrayUnion([folderDoc.id]),
+      });
+    }
+    return item;
+  }
+
+  Future<TeamFolderItem> createCanvas3dProject({
+    required String teamId,
+    required String name,
+    String? parentId,
+    DateTime? projectDate,
+    String? projectNote,
+  }) async {
+    final uid = _currentUid;
+    if (uid == null) throw Exception('Giriş yapılmamış');
+
+    final projectDoc = _projectsRef(teamId).doc();
+    await projectDoc.set({
+      'name': name,
+      'type': 'canvas3d',
+      'createdAt': FieldValue.serverTimestamp(),
+      'createdBy': uid,
+      'annotations': [],
+      if (projectDate != null) 'projectDate': Timestamp.fromDate(projectDate),
+      if (projectNote != null) 'projectNote': projectNote,
+    });
+
+    final folderDoc = _foldersRef(teamId).doc();
+    final item = TeamFolderItem(
+      id: folderDoc.id,
+      teamId: teamId,
+      name: name,
+      type: TeamFolderItemType.canvas3d,
+      parentId: parentId,
+      createdAt: DateTime.now(),
+      createdBy: uid,
+      projectId: projectDoc.id,
+      projectDate: projectDate,
+      projectNote: projectNote,
     );
     await folderDoc.set(item.toFirestore());
 
@@ -92,6 +152,8 @@ class TeamFolderService {
     required String teamId,
     required String name,
     String? parentId,
+    DateTime? projectDate,
+    String? projectNote,
   }) async {
     final uid = _currentUid;
     if (uid == null) throw Exception('Giriş yapılmamış');
@@ -103,6 +165,8 @@ class TeamFolderService {
       'createdAt': FieldValue.serverTimestamp(),
       'createdBy': uid,
       'annotations': [],
+      if (projectDate != null) 'projectDate': Timestamp.fromDate(projectDate),
+      if (projectNote != null) 'projectNote': projectNote,
     });
 
     final folderDoc = _foldersRef(teamId).doc();
@@ -115,6 +179,8 @@ class TeamFolderService {
       createdAt: DateTime.now(),
       createdBy: uid,
       projectId: projectDoc.id,
+      projectDate: projectDate,
+      projectNote: projectNote,
     );
     await folderDoc.set(item.toFirestore());
 
@@ -152,6 +218,20 @@ class TeamFolderService {
 
   Future<void> renameItem(String teamId, String itemId, String name) async {
     await _foldersRef(teamId).doc(itemId).update({'name': name});
+  }
+
+  Future<void> updateFolderAccess(
+    String teamId,
+    String itemId, {
+    required bool accessAll,
+    required List<String> viewerIds,
+    required List<String> editorIds,
+  }) async {
+    await _foldersRef(teamId).doc(itemId).update({
+      'accessAll': accessAll,
+      'viewerIds': viewerIds,
+      'editorIds': editorIds,
+    });
   }
 
   Stream<Map<String, dynamic>?> watchProject(String teamId, String projectId) {

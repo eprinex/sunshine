@@ -89,6 +89,8 @@ class WebRTCController extends Notifier<WebRTCState> {
   RTCPeerConnection? _peerConnection;
   final Map<String, RTCPeerConnection> _peerConnections = {};
   final Map<String, StreamSubscription> _subscriptions = {};
+  final List<RTCIceCandidate> _pendingCandidates = [];
+  bool _remoteDescriptionSet = false;
 
   final Map<String, dynamic> _iceServers = {
     'iceServers': [
@@ -127,6 +129,63 @@ class WebRTCController extends Notifier<WebRTCState> {
         lastUpdated: DateTime.now(),
       );
     }
+  }
+
+  /// Takım odasına katıl (aynı teamId = aynı oda).
+  Future<void> joinTeamCall({
+    required String teamId,
+    CallType type = CallType.video,
+  }) async {
+    final roomId = 'team_$teamId';
+    try {
+      final user = _auth.currentUser;
+      if (user == null) throw Exception('Kullanıcı girişi yapılmamış');
+      state = state.copyWith(isLoading: true, error: null);
+
+      final callSession = CallSession(
+        id: roomId,
+        roomId: roomId,
+        type: type,
+        callerId: user.uid,
+        callerName: user.displayName ?? 'Bilinmeyen Kullanıcı',
+        callerPhotoUrl: user.photoURL,
+        participants: [user.uid],
+        state: CallState.connecting,
+        createdAt: DateTime.now(),
+        metadata: {'teamId': teamId},
+      );
+
+      await _getUserMedia(type == CallType.video);
+
+      final roomRef = _database.ref(RealtimeDbPaths.webrtcRooms(roomId));
+      final roomSnap = await roomRef.get();
+
+      if (roomSnap.exists) {
+        await _joinRoom(roomId);
+        await _connectToExistingParticipants(roomId);
+      } else {
+        await _createPeerConnection(roomId);
+        await _createRoom(roomId, callSession);
+      }
+
+      state = state.copyWith(
+        currentCall: callSession,
+        connectionState: CallState.connecting,
+        isLoading: false,
+        lastUpdated: DateTime.now(),
+      );
+    } catch (e) {
+      state = state.copyWith(
+        isLoading: false,
+        error: 'Toplantıya katılma hatası: ${e.toString()}',
+        lastUpdated: DateTime.now(),
+      );
+    }
+  }
+
+  Future<void> _connectToExistingParticipants(String roomId) async {
+    // _joinRoom already broadcasts a single SignalingType.join. Existing peers
+    // listen for it and will respond with an offer. No need to send again here.
   }
 
   Future<void> startCall({
@@ -281,14 +340,33 @@ class WebRTCController extends Notifier<WebRTCState> {
   }
 
   Future<void> _createPeerConnection(String roomId) async {
+    // Reset per-connection state when a new peer connection is created.
+    _pendingCandidates.clear();
+    _remoteDescriptionSet = false;
+    await _peerConnection?.close();
     _peerConnection = await createPeerConnection(_iceServers);
     _peerConnection!.onIceCandidate = (candidate) {
+      if (candidate.candidate == null) return;
       _sendSignalingMessage(roomId: roomId, type: SignalingType.iceCandidate, data: candidate.toMap());
     };
     _peerConnection!.onAddStream = (stream) {
       final updatedRemoteStreams = Map<String, MediaStream>.from(state.remoteStreams);
       updatedRemoteStreams[roomId] = stream;
       state = state.copyWith(remoteStreams: updatedRemoteStreams, lastUpdated: DateTime.now());
+      if (state.remoteRenderer != null) {
+        state.remoteRenderer!.srcObject = stream;
+      }
+    };
+    _peerConnection!.onTrack = (event) {
+      if (event.streams.isEmpty) return;
+      final stream = event.streams.first;
+      final updatedRemoteStreams = Map<String, MediaStream>.from(state.remoteStreams);
+      updatedRemoteStreams[roomId] = stream;
+      state = state.copyWith(
+        remoteStreams: updatedRemoteStreams,
+        connectionState: CallState.connected,
+        lastUpdated: DateTime.now(),
+      );
       if (state.remoteRenderer != null) {
         state.remoteRenderer!.srcObject = stream;
       }
@@ -306,7 +384,9 @@ class WebRTCController extends Notifier<WebRTCState> {
           newState = CallState.failed;
           break;
         default:
-          newState = CallState.connecting;
+          newState = state.connectionState == CallState.connected
+              ? CallState.connected
+              : CallState.connecting;
       }
       state = state.copyWith(connectionState: newState, lastUpdated: DateTime.now());
     };
@@ -318,12 +398,25 @@ class WebRTCController extends Notifier<WebRTCState> {
   }
 
   Future<void> _createRoom(String roomId, CallSession callSession) async {
+    final user = _auth.currentUser;
+    if (user == null) throw Exception('Kullanıcı girişi yapılmamış');
     final roomRef = _database.ref(RealtimeDbPaths.webrtcRooms(roomId));
     await roomRef.set({
       'callSession': callSession.toMap(),
       'participants': {},
       'createdAt': ServerValue.timestamp,
     });
+    final participantRef = roomRef.child('participants').child(user.uid);
+    await participantRef.set(
+          RealtimeDbStructures.webrtcParticipant(
+            displayName: user.displayName ?? 'Bilinmeyen Kullanıcı',
+            photoUrl: user.photoURL,
+            joinedAt: DateTime.now().millisecondsSinceEpoch,
+            isVideoEnabled: state.isVideoEnabled,
+            isAudioEnabled: state.isAudioEnabled,
+          ),
+        );
+    participantRef.onDisconnect().remove();
     await _startListeningToSignaling(roomId);
   }
 
@@ -340,6 +433,7 @@ class WebRTCController extends Notifier<WebRTCState> {
       isAudioEnabled: state.isAudioEnabled,
     );
     await participantRef.set(participantData);
+    participantRef.onDisconnect().remove();
     await _startListeningToSignaling(roomId);
     await _sendSignalingMessage(roomId: roomId, type: SignalingType.join, data: {'userId': user.uid});
   }
@@ -424,6 +518,8 @@ class WebRTCController extends Notifier<WebRTCState> {
         sdpData['type'] as String?,
       );
       await _peerConnection!.setRemoteDescription(description);
+      _remoteDescriptionSet = true;
+      await _flushPendingCandidates();
       final answer = await _peerConnection!.createAnswer();
       await _peerConnection!.setLocalDescription(answer);
       await _sendSignalingMessage(
@@ -448,6 +544,8 @@ class WebRTCController extends Notifier<WebRTCState> {
         sdpData['type'] as String?,
       );
       await _peerConnection!.setRemoteDescription(description);
+      _remoteDescriptionSet = true;
+      await _flushPendingCandidates();
       state = state.copyWith(
         connectionState: CallState.connected,
         lastUpdated: DateTime.now(),
@@ -467,14 +565,30 @@ class WebRTCController extends Notifier<WebRTCState> {
       final candidate = RTCIceCandidate(
         candidateData['candidate'] as String?,
         candidateData['sdpMid'] as String?,
-        candidateData['sdpMLineIndex'] as int?,
+        (candidateData['sdpMLineIndex'] as num?)?.toInt(),
       );
+      if (!_remoteDescriptionSet) {
+        // Remote description not yet set: queue and apply later.
+        _pendingCandidates.add(candidate);
+        return;
+      }
       await _peerConnection!.addCandidate(candidate);
     } catch (e) {
       state = state.copyWith(
         error: 'ICE candidate hatası: ${e.toString()}',
         lastUpdated: DateTime.now(),
       );
+    }
+  }
+
+  Future<void> _flushPendingCandidates() async {
+    if (_peerConnection == null) return;
+    final pending = List<RTCIceCandidate>.from(_pendingCandidates);
+    _pendingCandidates.clear();
+    for (final c in pending) {
+      try {
+        await _peerConnection!.addCandidate(c);
+      } catch (_) {}
     }
   }
 

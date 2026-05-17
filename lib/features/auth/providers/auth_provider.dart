@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sunshine_life_hub/features/auth/google_auth_service.dart';
 import 'package:sunshine_life_hub/features/auth/secure_storage_service.dart';
 import 'package:sunshine_life_hub/features/auth/models/google_user_model.dart';
@@ -94,6 +95,7 @@ class AuthNotifier extends Notifier<AuthState> {
           signInTime: DateTime.now(),
         );
         state = AuthState(isAuthenticated: true, user: userModel);
+        ProjectShareService.registerCurrentUser().catchError((_) {});
       }
     } catch (e) {
       // If sync fails, maintain current state but log error
@@ -186,6 +188,9 @@ class AuthNotifier extends Notifier<AuthState> {
         }
       }
       
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove('backup_restore_checked');
+
       state = const AuthState();
     } catch (e) {
       state = AuthState(error: e.toString());

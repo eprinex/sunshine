@@ -46,6 +46,10 @@ class TeamFolderState {
         return a.name.compareTo(b.name);
       });
   }
+
+  List<TeamFolderItem> visibleItems(String uid, {required bool isCaptain}) {
+    return currentItems.where((i) => i.canAccess(uid, isCaptain: isCaptain)).toList();
+  }
 }
 
 class TeamFolderController extends Notifier<TeamFolderState> {
@@ -93,28 +97,87 @@ class TeamFolderController extends Notifier<TeamFolderState> {
     state = state.copyWith(clearParent: true, breadcrumb: []);
   }
 
-  Future<void> createFolder(String teamId, String name) async {
+  Future<void> createFolder(
+    String teamId, {
+    required String name,
+    String? note,
+    int? colorValue,
+    bool accessAll = true,
+    List<String> viewerIds = const [],
+    List<String> editorIds = const [],
+  }) async {
     await _service.createFolder(
       teamId: teamId,
       name: name,
       parentId: state.currentParentId,
+      note: note,
+      colorValue: colorValue,
+      accessAll: accessAll,
+      viewerIds: viewerIds,
+      editorIds: editorIds,
     );
   }
 
-  Future<void> createImageProject(String teamId, String name, String imageUrl) async {
+  Future<void> createImageProject(
+    String teamId,
+    String name,
+    String imageUrl, {
+    DateTime? projectDate,
+    String? projectNote,
+  }) async {
     await _service.createImageProject(
       teamId: teamId,
       name: name,
       imageUrl: imageUrl,
       parentId: state.currentParentId,
+      projectDate: projectDate,
+      projectNote: projectNote,
     );
   }
 
-  Future<void> createCanvasProject(String teamId, String name) async {
+  Future<void> createCanvasProject(
+    String teamId,
+    String name, {
+    DateTime? projectDate,
+    String? projectNote,
+  }) async {
     await _service.createCanvasProject(
       teamId: teamId,
       name: name,
       parentId: state.currentParentId,
+      projectDate: projectDate,
+      projectNote: projectNote,
+    );
+  }
+
+  Future<void> createCanvas3dProject(
+    String teamId,
+    String name, {
+    DateTime? projectDate,
+    String? projectNote,
+  }) async {
+    await _service.createCanvas3dProject(
+      teamId: teamId,
+      name: name,
+      parentId: state.currentParentId,
+      projectDate: projectDate,
+      projectNote: projectNote,
+    );
+  }
+
+  Future<void> updateFolderAccess(
+    String teamId,
+    String itemId, {
+    required bool accessAll,
+    required List<String> viewerIds,
+    required List<String> editorIds,
+  }) async {
+    await _service.updateFolderAccess(
+      teamId,
+      itemId,
+      accessAll: accessAll,
+      viewerIds: viewerIds,
+      editorIds: editorIds,
     );
   }
 

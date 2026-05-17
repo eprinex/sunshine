@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:sunshine_life_hub/features/annotate/services/project_share_service.dart';
 import 'package:sunshine_life_hub/features/team_collab/models/team_model.dart';
 
 class TeamService {
@@ -112,22 +113,32 @@ class TeamService {
     await batch.commit();
   }
 
-  Future<List<Map<String, dynamic>>> searchUsers(String query) async {
-    if (query.length < 2) return [];
-    final snap = await _firestore
-        .collection('users')
-        .where('displayName', isGreaterThanOrEqualTo: query)
-        .where('displayName', isLessThanOrEqualTo: '$query\uf8ff')
-        .limit(10)
-        .get();
-    return snap.docs.map((d) {
-      final data = d.data();
-      return {
-        'uid': d.id,
-        'displayName': data['displayName'] ?? '',
-        'email': data['email'] ?? '',
-        'photoUrl': data['photoUrl'],
-      };
-    }).toList();
+  Future<({List<Map<String, dynamic>> users, String? error})> searchUsers(
+    String query,
+  ) async {
+    final trimmed = query.trim();
+    if (trimmed.length < 2) {
+      return (users: <Map<String, dynamic>>[], error: null);
+    }
+
+    await ProjectShareService.registerCurrentUser();
+
+    final result = await ProjectShareService.searchUsers(trimmed);
+    if (result.hasError) {
+      return (users: <Map<String, dynamic>>[], error: result.error);
+    }
+
+    final users = result.users
+        .map(
+          (u) => {
+            'uid': u.uid,
+            'displayName': u.displayName,
+            'email': u.email,
+            'photoUrl': u.photoUrl,
+          },
+        )
+        .toList();
+
+    return (users: users, error: null);
   }
 }

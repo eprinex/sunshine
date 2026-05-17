@@ -24,8 +24,19 @@ class _TeamHomeScreenState extends ConsumerState<TeamHomeScreen>
   void initState() {
     super.initState();
     _tabController = TabController(length: 3, vsync: this);
-    ref.read(teamFolderControllerProvider.notifier).watchTeamFolders(widget.teamId);
-    ref.read(teamChatControllerProvider.notifier).watchMessages(widget.teamId);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final teamState = ref.read(teamControllerProvider);
+      if (teamState.activeTeam?.id != widget.teamId) {
+        final team =
+            teamState.teams.where((t) => t.id == widget.teamId).firstOrNull;
+        if (team != null) {
+          ref.read(teamControllerProvider.notifier).selectTeam(team);
+        }
+      }
+      ref.read(teamFolderControllerProvider.notifier).watchTeamFolders(widget.teamId);
+      ref.read(teamChatControllerProvider.notifier).watchMessages(widget.teamId);
+    });
   }
 
   @override
@@ -56,7 +67,7 @@ class _TeamHomeScreenState extends ConsumerState<TeamHomeScreen>
               Navigator.push(
                 context,
                 MaterialPageRoute(
-                  builder: (_) => const VideoCallScreen(),
+                  builder: (_) => VideoCallScreen(teamId: widget.teamId),
                 ),
               );
             },

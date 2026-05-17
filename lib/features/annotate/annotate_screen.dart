@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/http.dart' as http;
 import 'package:sunshine_life_hub/features/annotate/annotate_controller.dart';
 import 'package:sunshine_life_hub/features/annotate/annotation_model.dart';
 import 'package:sunshine_life_hub/features/annotate/annotation_storage_service.dart';
@@ -16,6 +17,7 @@ import 'package:sunshine_life_hub/features/annotate/controllers/realtime_sync_co
 import 'package:sunshine_life_hub/features/annotate/controllers/user_activity_controller.dart';
 import 'package:sunshine_life_hub/features/annotate/widgets/active_users_widget.dart';
 import 'package:sunshine_life_hub/features/annotate/widgets/video_call_screen.dart';
+import 'package:sunshine_life_hub/features/annotate/canvas_sheet_constants.dart';
 
 class _MeasurementValue {
   final double value;
@@ -43,7 +45,12 @@ class _AnnotationSettings {
 
 class AnnotateScreen extends ConsumerStatefulWidget {
   final ProjectItem projectItem;
-  const AnnotateScreen({super.key, required this.projectItem});
+  final bool teamCollaborationMode;
+  const AnnotateScreen({
+    super.key,
+    required this.projectItem,
+    this.teamCollaborationMode = false,
+  });
 
   @override
   ConsumerState<AnnotateScreen> createState() => _AnnotateScreenState();
@@ -52,6 +59,7 @@ class AnnotateScreen extends ConsumerStatefulWidget {
 class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
     with SingleTickerProviderStateMixin {
   late File? _image;
+  String? _imageUrl;
   String? _draggingHandle;
   Offset? _lastDragPos;
   Offset? _handleDragStart; // To detect if center handle was dragged
@@ -62,6 +70,29 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
   Rect? _imageBounds;
   ui.Image? _uiImage;
   Offset? _currentTouchPosition;
+  String? _fittedTeamCanvasProjectId;
+
+  bool get _useTeamSharedSheet =>
+      widget.teamCollaborationMode &&
+      widget.projectItem.type == ProjectType.canvas;
+
+  Rect? get _coordImageBounds =>
+      _useTeamSharedSheet ? teamCanvasSheetRect : _imageBounds;
+
+  Size? get _coordImageSize =>
+      _useTeamSharedSheet
+          ? const Size(kTeamCanvasSheetSize, kTeamCanvasSheetSize)
+          : _imageSize;
+
+  @override
+  void didUpdateWidget(covariant AnnotateScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.projectItem.id != widget.projectItem.id ||
+        oldWidget.teamCollaborationMode != widget.teamCollaborationMode ||
+        oldWidget.projectItem.type != widget.projectItem.type) {
+      _fittedTeamCanvasProjectId = null;
+    }
+  }
 
   @override
   void initState() {
@@ -70,27 +101,50 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref
           .read(annotateControllerProvider.notifier)
-          .setProject(widget.projectItem);
+          .setProject(
+            widget.projectItem,
+            loadLocal: !widget.teamCollaborationMode,
+            teamSharedCanvas: widget.teamCollaborationMode &&
+                widget.projectItem.type == ProjectType.canvas,
+          );
       ref.read(annotateControllerProvider.notifier).reloadUnitPreference();
-      ref.read(realtimeSyncControllerProvider.notifier).joinProject(widget.projectItem.id);
-      ref.read(realtimeSyncControllerProvider.notifier).startWatchingDrawing(widget.projectItem.id);
-      ref.read(userActivityControllerProvider.notifier).joinProject(widget.projectItem.id);
+      if (!widget.teamCollaborationMode) {
+        ref
+            .read(realtimeSyncControllerProvider.notifier)
+            .joinProject(widget.projectItem.id);
+        ref
+            .read(realtimeSyncControllerProvider.notifier)
+            .startWatchingDrawing(widget.projectItem.id);
+        ref
+            .read(userActivityControllerProvider.notifier)
+            .joinProject(widget.projectItem.id);
+      }
       _updateImageBounds();
     });
     // Load image if this is an image project
     if (widget.projectItem.type == ProjectType.image &&
         widget.projectItem.imagePath != null) {
-      _image = File(widget.projectItem.imagePath!);
+      final path = widget.projectItem.imagePath!;
+      if (path.startsWith('http://') || path.startsWith('https://')) {
+        _image = null;
+        _imageUrl = path;
+      } else {
+        _image = File(path);
+        _imageUrl = null;
+      }
       _loadImageSize();
     } else {
       _image = null;
+      _imageUrl = null;
     }
   }
 
   Future<void> _loadImageSize() async {
-    if (_image == null) return;
+    if (_image == null && _imageUrl == null) return;
     try {
-      final bytes = await _image!.readAsBytes();
+      final bytes = _imageUrl != null
+          ? (await http.get(Uri.parse(_imageUrl!))).bodyBytes
+          : await _image!.readAsBytes();
       final codec = await ui.instantiateImageCodec(bytes);
       final frame = await codec.getNextFrame();
       final img = frame.image;
@@ -607,7 +661,8 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
   }
 
   Offset _screenToAnnotation(Offset screenPos, AnnotateState state) {
-    if (_imageBounds == null || _imageSize == null) {
+    final b = _coordImageBounds;
+    if (b == null) {
       return (screenPos - state.pan) / state.zoom;
     }
 
@@ -616,16 +671,17 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
 
     // Convert to normalized coordinates (0-1) relative to image bounds
     final normalizedX =
-        (transformedPos.dx - _imageBounds!.left) / _imageBounds!.width;
+        (transformedPos.dx - b.left) / b.width;
     final normalizedY =
-        (transformedPos.dy - _imageBounds!.top) / _imageBounds!.height;
+        (transformedPos.dy - b.top) / b.height;
 
     // Store as normalized coordinates (0-1000 for precision)
     return Offset(normalizedX * 1000, normalizedY * 1000);
   }
 
   Offset _annotationToScreen(Offset annotationPos, AnnotateState state) {
-    if (_imageBounds == null || _imageSize == null) {
+    final b = _coordImageBounds;
+    if (b == null) {
       return annotationPos * state.zoom + state.pan;
     }
 
@@ -634,8 +690,8 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
     final normalizedY = annotationPos.dy / 1000;
 
     // Map to current image bounds
-    final imageX = _imageBounds!.left + normalizedX * _imageBounds!.width;
-    final imageY = _imageBounds!.top + normalizedY * _imageBounds!.height;
+    final imageX = b.left + normalizedX * b.width;
+    final imageY = b.top + normalizedY * b.height;
 
     // Apply zoom and pan
     return Offset(imageX, imageY) * state.zoom + state.pan;
@@ -1020,11 +1076,23 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
     ];
     // Auto-hide toolbar when drawing - use state.toolbarExpanded
     final shouldShowToolbar = state.inProgress == null && state.toolbarExpanded;
-    return Stack(
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (_useTeamSharedSheet) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted) return;
+            if (_fittedTeamCanvasProjectId == widget.projectItem.id) return;
+            _fittedTeamCanvasProjectId = widget.projectItem.id;
+            ref.read(annotateControllerProvider.notifier).fitTeamCanvasToViewport(
+                  Size(constraints.maxWidth, constraints.maxHeight),
+                );
+          });
+        }
+        return Stack(
       fit: StackFit.expand,
       children: [
         // Background layer
-        if (_image != null)
+        if (_image != null || _imageUrl != null)
           Positioned.fill(
             key: _imageKey,
             child: Transform(
@@ -1036,10 +1104,7 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
                   WidgetsBinding.instance.addPostFrameCallback(
                     (_) => _updateImageBounds(),
                   );
-                  return Image.file(
-                    _image!,
-                    fit: BoxFit.contain,
-                    errorBuilder: (context, error, stackTrace) => Container(
+                  final errorWidget = Container(
                       color: Colors.grey.shade100,
                       child: Center(
                         child: Column(
@@ -1058,9 +1123,37 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
                           ],
                         ),
                       ),
-                    ),
+                    );
+                  if (_imageUrl != null) {
+                    return Image.network(
+                      _imageUrl!,
+                      fit: BoxFit.contain,
+                      errorBuilder: (context, error, stackTrace) => errorWidget,
+                    );
+                  }
+                  return Image.file(
+                    _image!,
+                    fit: BoxFit.contain,
+                    errorBuilder: (context, error, stackTrace) => errorWidget,
                   );
                 },
+              ),
+            ),
+          )
+        else if (_useTeamSharedSheet)
+          Positioned.fill(
+            child: Transform(
+              transform: Matrix4.identity()
+                ..translate(state.pan.dx, state.pan.dy)
+                ..scale(state.zoom),
+              child: CustomPaint(
+                painter: TeamSheetGridPainter(
+                  sheetW: kTeamCanvasSheetSize,
+                  sheetH: kTeamCanvasSheetSize,
+                  step: 32,
+                  isDark:
+                      Theme.of(context).brightness == Brightness.dark,
+                ),
               ),
             ),
           )
@@ -1094,8 +1187,8 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
                   unit: state.unit,
                   pan: state.pan,
                   zoom: state.zoom,
-                  imageBounds: _imageBounds,
-                  imageSize: _imageSize,
+                  imageBounds: _coordImageBounds,
+                  imageSize: _coordImageSize,
                 ),
               ),
             ),
@@ -1111,8 +1204,8 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
             canvasSize: MediaQuery.of(context).size,
             pan: state.pan,
             zoom: state.zoom,
-            imageBounds: _imageBounds,
-            imageSize: _imageSize,
+            imageBounds: _coordImageBounds,
+            imageSize: _coordImageSize,
           ),
         // Mini Toolbar - collapsed state with sun + last tool
         if (!state.toolbarExpanded && state.inProgress == null)
@@ -1482,6 +1575,8 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
             ),
           ),
       ],
+    );
+      },
     );
   }
 

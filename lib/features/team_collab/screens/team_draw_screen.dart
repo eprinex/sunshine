@@ -8,7 +8,6 @@ import 'package:sunshine_life_hub/features/team_collab/widgets/drawing_users_bar
 import 'package:sunshine_life_hub/features/team_collab/widgets/freeze_button.dart';
 import 'package:sunshine_life_hub/features/team_collab/widgets/role_badge.dart';
 import 'package:sunshine_life_hub/features/annotate/widgets/video_call_screen.dart';
-import 'package:sunshine_life_hub/features/team_collab/widgets/industrial_templates.dart';
 
 class TeamDrawScreen extends ConsumerStatefulWidget {
   final String teamId;
@@ -41,6 +40,14 @@ class _TeamDrawScreenState extends ConsumerState<TeamDrawScreen> {
             role: widget.role,
           );
     });
+  }
+
+  @override
+  void dispose() {
+    final notifier = ref.read(teamDrawControllerProvider.notifier);
+    notifier.saveAnnotations();
+    notifier.leaveProject();
+    super.dispose();
   }
 
   @override
@@ -96,12 +103,6 @@ class _TeamDrawScreenState extends ConsumerState<TeamDrawScreen> {
               ),
             ),
           if (drawState.canFreeze) FreezeButton(teamId: widget.teamId, projectId: widget.projectId),
-          if (drawState.canEdit)
-            IconButton(
-              icon: const Icon(Icons.architecture_rounded),
-              tooltip: 'Sanayi Şablonları',
-              onPressed: () => showIndustrialTemplatesSheet(context),
-            ),
           IconButton(
             icon: const Icon(Icons.video_call_rounded),
             tooltip: 'Video Konferans',
@@ -109,7 +110,7 @@ class _TeamDrawScreenState extends ConsumerState<TeamDrawScreen> {
               Navigator.push(
                 context,
                 MaterialPageRoute(
-                  builder: (_) => const VideoCallScreen(),
+                  builder: (_) => VideoCallScreen(teamId: widget.teamId),
                 ),
               );
             },
@@ -133,7 +134,10 @@ class _TeamDrawScreenState extends ConsumerState<TeamDrawScreen> {
           Expanded(
             child: AbsorbPointer(
               absorbing: drawState.isViewOnly,
-              child: AnnotateScreen(projectItem: projectItem),
+              child: AnnotateScreen(
+                projectItem: projectItem,
+                teamCollaborationMode: true,
+              ),
             ),
           ),
         ],

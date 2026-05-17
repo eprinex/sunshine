@@ -7,6 +7,7 @@ import 'package:sunshine_life_hub/core/units/units.dart';
 import 'package:sunshine_life_hub/features/annotate/annotation_storage_service.dart';
 import 'package:sunshine_life_hub/features/annotate/controllers/realtime_sync_controller.dart';
 import 'package:sunshine_life_hub/features/annotate/models/drawing_change.dart';
+import 'package:sunshine_life_hub/features/team_collab/controllers/team_draw_controller.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:uuid/uuid.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -160,14 +161,18 @@ final annotateControllerProvider = NotifierProvider<AnnotateController, Annotate
 class AnnotateController extends Notifier<AnnotateState> {
   final AnnotationStorageService _storage = AnnotationStorageService();
   ProjectItem? _currentProject;
+  bool _localPersistenceEnabled = true;
   Timer? _autoSaveDebounce;
   bool _isSaving = false;
   bool _saveQueued = false;
+  DateTime? _lastPointBroadcastAt;
+  Timer? _pointBroadcastSettleTimer;
 
   @override
   AnnotateState build() {
     ref.onDispose(() {
       _autoSaveDebounce?.cancel();
+      _pointBroadcastSettleTimer?.cancel();
     });
     ref.listen(realtimeSyncControllerProvider, (prev, next) {
       if (prev == null) return;
@@ -187,6 +192,13 @@ class AnnotateController extends Notifier<AnnotateState> {
     if (_currentProject == null) return;
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
+
+    final teamDraw = ref.read(teamDrawControllerProvider);
+    if (teamDraw.teamId != null && teamDraw.projectId != null) {
+      ref.read(teamDrawControllerProvider.notifier).broadcastChange(type, data);
+      return;
+    }
+
     final change = DrawingChange(
       id: const Uuid().v4(),
       drawingId: _currentProject!.id,
@@ -201,6 +213,9 @@ class AnnotateController extends Notifier<AnnotateState> {
   }
 
   void _applyIncomingChange(DrawingChange change) {
+    final teamDraw = ref.read(teamDrawControllerProvider);
+    if (teamDraw.teamId != null) return;
+
     switch (change.type) {
       case ChangeType.add:
         final annotation = Annotation.fromJson(change.data);
@@ -251,13 +266,41 @@ class AnnotateController extends Notifier<AnnotateState> {
     await _loadUnitPreference();
   }
 
-  void setProject(ProjectItem project) {
+  void setProject(ProjectItem project,
+      {bool loadLocal = true, bool teamSharedCanvas = false}) {
     _currentProject = project;
-    // Kanvas projelerinde 3x zoom ile başla, resimli projelerde 1x
-    final initialZoom = project.type == ProjectType.canvas ? 3.0 : 1.0;
+    _localPersistenceEnabled = loadLocal;
+    final initialZoom = teamSharedCanvas && project.type == ProjectType.canvas
+        ? 1.0
+        : (project.type == ProjectType.canvas ? 3.0 : 1.0);
     // Reset pan and zoom when switching projects so the canvas/image is always visible
-    state = state.copyWith(pan: Offset.zero, zoom: initialZoom);
-    _loadProject();
+    state = state.copyWith(
+      annotations: const [],
+      inProgress: null,
+      undoStack: const [],
+      redoStack: const [],
+      pan: Offset.zero,
+      zoom: initialZoom,
+      selectedAnnotationIds: const {},
+      clearSelection: true,
+      clearInProgress: true,
+    );
+    if (loadLocal) {
+      _loadProject();
+    }
+  }
+
+  void fitTeamCanvasToViewport(Size viewport, {double margin = 20}) {
+    const sheetW = 1000.0;
+    const sheetH = 1000.0;
+    final mw = viewport.width - margin * 2;
+    final mh = viewport.height - margin * 2;
+    if (mw <= 0 || mh <= 0) return;
+    final z = (mw / sheetW < mh / sheetH ? mw / sheetW : mh / sheetH)
+        .clamp(0.05, 50.0);
+    final panX = (viewport.width - sheetW * z) / 2;
+    final panY = (viewport.height - sheetH * z) / 2;
+    state = state.copyWith(pan: Offset(panX, panY), zoom: z);
   }
 
   Future<void> _loadProject() async {
@@ -274,11 +317,18 @@ class AnnotateController extends Notifier<AnnotateState> {
         undoStack: undoStack,
         redoStack: const [],
       );
+    } else {
+      state = state.copyWith(
+        annotations: const [],
+        undoStack: const [],
+        redoStack: const [],
+      );
     }
   }
 
   void _autoSave() {
     if (_currentProject == null) return;
+    if (!_localPersistenceEnabled) return;
 
     // Debounce frequent updates (e.g. drag/move) to avoid UI freezes.
     _autoSaveDebounce?.cancel();
@@ -673,6 +723,20 @@ class AnnotateController extends Notifier<AnnotateState> {
     _autoSave();
   }
 
+  void setExternalAnnotations(List<Annotation> annotations) {
+    final undoStack = <List<Annotation>>[];
+    for (int i = 0; i < annotations.length; i++) {
+      undoStack.add(annotations.sublist(0, i));
+    }
+    state = state.copyWith(
+      annotations: annotations,
+      undoStack: undoStack,
+      redoStack: const [],
+      clearInProgress: true,
+      clearSelection: true,
+    );
+  }
+
   void replaceAnnotation(Annotation updated) {
     final newAnnotations = state.annotations.map((a) {
       if (a.id == updated.id) return updated;
@@ -876,7 +940,7 @@ class AnnotateController extends Notifier<AnnotateState> {
     newAnnotations[index] = updated;
     state = state.copyWith(annotations: newAnnotations);
     _autoSave();
-    _broadcastChange(ChangeType.update, updated.toJson());
+    _throttledBroadcastPointUpdate(updated);
   }
 
   void updateAnnotationPoint(String id, int pointIndex, Offset newPos) {
@@ -894,6 +958,7 @@ class AnnotateController extends Notifier<AnnotateState> {
     newAnnotations[index] = updated;
     state = state.copyWith(annotations: newAnnotations);
     _autoSave();
+    _throttledBroadcastPointUpdate(updated);
   }
 
   void updateAnnotationPoints(String id, List<Offset> newPoints) {
@@ -904,6 +969,28 @@ class AnnotateController extends Notifier<AnnotateState> {
     newAnnotations[index] = updated;
     state = state.copyWith(annotations: newAnnotations);
     _autoSave();
+    _throttledBroadcastPointUpdate(updated);
+  }
+
+  // Throttle live drag broadcasts: send at most every 50 ms while dragging,
+  // and always send a final settle broadcast 120 ms after the last update.
+  void _throttledBroadcastPointUpdate(Annotation updated) {
+    final now = DateTime.now();
+    if (_lastPointBroadcastAt == null ||
+        now.difference(_lastPointBroadcastAt!).inMilliseconds >= 50) {
+      _lastPointBroadcastAt = now;
+      _broadcastChange(ChangeType.update, updated.toJson());
+    }
+    _pointBroadcastSettleTimer?.cancel();
+    _pointBroadcastSettleTimer = Timer(const Duration(milliseconds: 120), () {
+      _lastPointBroadcastAt = DateTime.now();
+      // Re-resolve latest annotation in case more updates landed.
+      final latest = state.annotations.firstWhere(
+        (a) => a.id == updated.id,
+        orElse: () => updated,
+      );
+      _broadcastChange(ChangeType.update, latest.toJson());
+    });
   }
 
   void deleteAnnotation(String id) {
@@ -1068,7 +1155,7 @@ class AnnotateController extends Notifier<AnnotateState> {
   }
   
   // Soft delete annotation (mark as deleted)
-  void softDeleteAnnotation(String id) {
+  void softDeleteAnnotation(String id, {bool broadcast = true}) {
     _pushUndoSnapshot();
     final updated = state.annotations.map((a) {
       if (a.id == id) {
@@ -1078,7 +1165,9 @@ class AnnotateController extends Notifier<AnnotateState> {
     }).toList();
     state = state.copyWith(annotations: updated);
     _autoSave();
-    _broadcastChange(ChangeType.delete, {'id': id});
+    if (broadcast) {
+      _broadcastChange(ChangeType.delete, {'id': id});
+    }
   }
   
   // Restore soft-deleted annotation

@@ -1,14 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:sunshine_life_hub/features/annotate/annotate_controller.dart';
+import 'package:sunshine_life_hub/features/team_collab/controllers/canvas_3d_controller.dart';
 import 'package:sunshine_life_hub/features/team_collab/templates/industrial_templates_data.dart';
+import 'package:sunshine_life_hub/features/team_collab/widgets/industrial_3d_viewer.dart';
 
 class IndustrialTemplatesSheet extends ConsumerWidget {
   const IndustrialTemplatesSheet({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final grouped = <TemplateCategory, List<IndustrialTemplate>>{};
+    final grouped = <Industrial3dCategory, List<IndustrialTemplate>>{};
     for (final t in industrialTemplates) {
       grouped.putIfAbsent(t.category, () => []).add(t);
     }
@@ -37,10 +38,10 @@ class IndustrialTemplatesSheet extends ConsumerWidget {
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               child: Row(
                 children: [
-                  const Icon(Icons.architecture, size: 24),
+                  const Icon(Icons.view_in_ar, size: 24),
                   const SizedBox(width: 8),
                   Text(
-                    '3D Sanayi Şablonları',
+                    '3D Mağaza',
                     style: Theme.of(context).textTheme.titleMedium?.copyWith(
                           fontWeight: FontWeight.w600,
                         ),
@@ -85,61 +86,56 @@ class _TemplateCard extends ConsumerWidget {
   final IndustrialTemplate template;
   const _TemplateCard({required this.template});
 
+  IconData _icon() {
+    switch (template.category) {
+      case Industrial3dCategory.primitive:
+        return Icons.view_in_ar;
+      case Industrial3dCategory.pipe:
+        return Icons.plumbing;
+      case Industrial3dCategory.profile:
+        return Icons.square_foot;
+      case Industrial3dCategory.flange:
+        return Icons.adjust;
+      case Industrial3dCategory.mill:
+        return Icons.straighten;
+      case Industrial3dCategory.elbow:
+        return Icons.turn_right;
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final iconMap = {
-      TemplateCategory.trailer: Icons.local_shipping_rounded,
-      TemplateCategory.tanker: Icons.water_drop_rounded,
-      TemplateCategory.productionFacility: Icons.factory_rounded,
-      TemplateCategory.pipeline: Icons.plumbing_rounded,
-      TemplateCategory.steelStructure: Icons.view_column_rounded,
-    };
-
-    final colorMap = {
-      TemplateCategory.trailer: const Color(0xFF3B82F6),
-      TemplateCategory.tanker: const Color(0xFF06B6D4),
-      TemplateCategory.productionFacility: const Color(0xFF10B981),
-      TemplateCategory.pipeline: const Color(0xFF6366F1),
-      TemplateCategory.steelStructure: const Color(0xFF374151),
-    };
-
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
       child: ListTile(
-        leading: Container(
-          width: 40,
-          height: 40,
-          decoration: BoxDecoration(
-            color: (colorMap[template.category] ?? Colors.grey).withAlpha(30),
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: Icon(
-            iconMap[template.category] ?? Icons.category,
-            color: colorMap[template.category],
-          ),
-        ),
+        leading: Icon(_icon(), color: Theme.of(context).colorScheme.primary),
         title: Text(template.name),
-        subtitle: Text(
-          template.description,
-          style: const TextStyle(fontSize: 12),
-        ),
-        trailing: FilledButton.tonal(
-          onPressed: () => _insertTemplate(context, ref),
-          child: const Text('Ekle'),
+        subtitle: Text(template.description, style: const TextStyle(fontSize: 12)),
+        trailing: Wrap(
+          spacing: 8,
+          children: [
+            OutlinedButton(
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => Industrial3DViewerScreen(template: template),
+                ),
+              ),
+              child: const Text('3D'),
+            ),
+            FilledButton.tonal(
+              onPressed: () {
+                ref.read(canvas3dControllerProvider.notifier).addObject(template.id);
+                Navigator.pop(context);
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text('${template.name} eklendi')),
+                );
+              },
+              child: const Text('Ekle'),
+            ),
+          ],
         ),
       ),
-    );
-  }
-
-  void _insertTemplate(BuildContext context, WidgetRef ref) {
-    final annotations = template.buildAnnotations(const Offset(300, 300));
-    final controller = ref.read(annotateControllerProvider.notifier);
-    for (final annotation in annotations) {
-      controller.addExternalAnnotation(annotation);
-    }
-    Navigator.pop(context);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('${template.name} eklendi')),
     );
   }
 }

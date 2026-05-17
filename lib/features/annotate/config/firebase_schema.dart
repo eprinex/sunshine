@@ -1,4 +1,27 @@
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_database/firebase_database.dart';
+
+const kFirebaseRtdbUrl =
+    'https://superapp-9d985-default-rtdb.europe-west1.firebasedatabase.app';
+
+FirebaseDatabase get firebaseRtdb => FirebaseDatabase.instanceFor(
+      app: Firebase.app(),
+      databaseURL: kFirebaseRtdbUrl,
+    );
+
 class RealtimeDbPaths {
+  static String teamDrawingLiveChanges(String teamId, String projectId) =>
+      'teams/$teamId/drawings/$projectId/liveChanges';
+  static String teamDrawingAnnotations(String teamId, String projectId) =>
+      'teams/$teamId/drawings/$projectId/annotations';
+  static String teamDrawingDeletions(String teamId, String projectId) =>
+      'teams/$teamId/drawings/$projectId/deletions';
+  static String teamDrawingActiveUsers(String teamId, String projectId) =>
+      'teams/$teamId/drawings/$projectId/activeUsers';
+  static String teamDrawingFrozen(String teamId, String projectId) =>
+      'teams/$teamId/drawings/$projectId/frozen';
+  static String teamDrawingObjects3d(String teamId, String projectId) =>
+      'teams/$teamId/drawings/$projectId/objects3d';
   static String userPresence(String userId) => 'presence/$userId';
   static String projectActiveUsers(String projectId) => 'projects/$projectId/activeUsers';
   static String drawingActiveUsers(String drawingId) => 'drawings/$drawingId/activeUsers';
