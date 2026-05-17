@@ -13,6 +13,7 @@ import 'package:sunshine_life_hub/services/diagnostics/app_error_reporter.dart';
 
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/services.dart';
+import 'package:sunshine_life_hub/firebase_options.dart';
 
 void main() {
   runZonedGuarded(() async {
@@ -21,7 +22,9 @@ void main() {
 
     // Firebase initialization
     try {
-      await Firebase.initializeApp();
+      await Firebase.initializeApp(
+        options: DefaultFirebaseOptions.currentPlatform,
+      );
       AppBootstrap.firebaseReady = true;
       await BackupBootstrap.initialize();
       // Kullanıcı zaten giriş yapmışsa Firestore'a kaydet (paylaşım için)

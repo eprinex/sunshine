@@ -49,16 +49,18 @@ class AuthRouteGuard {
 /// [FirebaseAuth.authStateChanges] ile router'ı yeniler (çıkışta anında yönlendirme).
 class AuthRouterRefresh extends ChangeNotifier {
   AuthRouterRefresh() {
-    _subscription = FirebaseAuth.instance.authStateChanges().listen((_) {
-      notifyListeners();
-    });
+    if (AppBootstrap.firebaseReady) {
+      _subscription = FirebaseAuth.instance.authStateChanges().listen((_) {
+        notifyListeners();
+      });
+    }
   }
 
-  late final StreamSubscription<User?> _subscription;
+  StreamSubscription<User?>? _subscription;
 
   @override
   void dispose() {
-    _subscription.cancel();
+    _subscription?.cancel();
     super.dispose();
   }
 }
