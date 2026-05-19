@@ -74,7 +74,7 @@ class ConnectivityService {
       for (final operation in queue) {
         try {
           // Schedule backup for the operation
-          await backupService.scheduleBackup(type: BackupType.delta);
+          await backupService.runBackupNow(type: BackupType.delta);
 
           // Remove from queue after successful processing
           await _offlineQueue.dequeue(operation.id);

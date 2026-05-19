@@ -6,6 +6,7 @@ import 'package:sunshine_life_hub/features/annotate/annotation_model.dart';
 import 'package:sunshine_life_hub/features/annotate/folder_storage_service.dart';
 import 'package:sunshine_life_hub/features/annotate/folder_model.dart';
 import 'package:sunshine_life_hub/models/backup/backup_metadata.dart';
+import 'package:sunshine_life_hub/models/backup/local_data_snapshot.dart';
 import 'package:sunshine_life_hub/models/backup/backup_enums.dart';
 import 'package:sunshine_life_hub/models/backup/project_metadata.dart';
 import 'package:sunshine_life_hub/models/backup/restore_result.dart';
@@ -77,6 +78,41 @@ class RestoreService {
     } catch (e) {
       return null;
     }
+  }
+
+  Future<LocalDataSnapshot> getLocalSnapshot() async {
+    final folders = await _folderStorage.loadAll();
+    var projectCount = 0;
+    var annotationCount = 0;
+
+    for (final item in folders.values) {
+      if (item.deletedAt != null) continue;
+      if (item.type == FolderItemType.image || item.type == FolderItemType.canvas) {
+        projectCount++;
+        if (item.projectId != null) {
+          final loaded = await _localStorage.loadProject(item.projectId!);
+          annotationCount += loaded?.annotations.length ?? 0;
+        }
+      }
+    }
+
+    return LocalDataSnapshot(
+      projectCount: projectCount,
+      annotationCount: annotationCount,
+    );
+  }
+
+  bool shouldOfferCloudRestore({
+    required BackupMetadata cloud,
+    required LocalDataSnapshot local,
+  }) {
+    if (cloud.projectCount <= 0) return false;
+
+    if (local.projectCount == 0 && cloud.projectCount > 0) return true;
+    if (cloud.projectCount != local.projectCount) return true;
+    if (cloud.annotationCount > local.annotationCount) return true;
+
+    return false;
   }
 
   /// Restore all data from cloud

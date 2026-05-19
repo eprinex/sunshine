@@ -87,48 +87,52 @@ class BackupService {
     required BackupType type,
     Duration debounceDelay = const Duration(seconds: 15),
   }) async {
-    // Skip auto-backup when user is not authenticated.
-    if (_userId == null) {
+    if (_userId == null) return;
+
+    BackupLogger.info('Scheduling backup: type=$type (debounce: ${debounceDelay.inSeconds}s)');
+    _debounceTimer.schedule(() => _executeBackup(type), delay: debounceDelay);
+  }
+
+  /// Uygulama arka plana geçince veya kapanırken beklemeden yedekler.
+  Future<void> runBackupNow({BackupType type = BackupType.delta}) async {
+    if (_userId == null) return;
+    _debounceTimer.cancel();
+    await _executeBackup(type);
+  }
+
+  Future<void> _executeBackup(BackupType type) async {
+    if (_userId == null) return;
+    if (_isBackupRunning) {
+      BackupLogger.info('Backup already running, skipping');
       return;
     }
 
-    BackupLogger.info('Scheduling backup: type=$type (debounce: ${debounceDelay.inSeconds}s)');
-    _debounceTimer.schedule(() async {
-      if (_isBackupRunning) {
-        BackupLogger.info('Backup already running, skipping scheduled run');
+    try {
+      _isBackupRunning = true;
+      final connectivityResult = await _connectivity.checkConnectivity();
+      final isOnline = connectivityResult.any((result) =>
+          result == ConnectivityResult.mobile ||
+          result == ConnectivityResult.wifi ||
+          result == ConnectivityResult.ethernet);
+
+      if (!isOnline) {
+        BackupLogger.warning('Device offline, adding backup to queue');
+        await _addToOfflineQueue(type);
         return;
       }
 
-      try {
-        _isBackupRunning = true;
-        // Check connectivity before attempting backup
-        final connectivityResult = await _connectivity.checkConnectivity();
-        final isOnline = connectivityResult.any((result) =>
-            result == ConnectivityResult.mobile ||
-            result == ConnectivityResult.wifi ||
-            result == ConnectivityResult.ethernet);
-
-        if (!isOnline) {
-          BackupLogger.warning('Device offline, adding backup to queue');
-          // Add to offline queue if offline
-          await _addToOfflineQueue(type);
-          return;
-        }
-
-        BackupLogger.info('Starting scheduled backup: type=$type');
-        // Perform backup if online
-        if (type == BackupType.delta) {
-          await backupDelta(onProgress: (_) {});
-        } else {
-          await backupAll(onProgress: (_) {});
-        }
-        BackupLogger.info('Scheduled backup completed successfully');
-      } catch (e, stackTrace) {
-        BackupLogger.error('Scheduled backup failed', e, stackTrace);
-      } finally {
-        _isBackupRunning = false;
+      BackupLogger.info('Starting backup: type=$type');
+      if (type == BackupType.delta) {
+        await backupDelta(onProgress: (_) {});
+      } else {
+        await backupAll(onProgress: (_) {});
       }
-    }, delay: debounceDelay);
+      BackupLogger.info('Backup completed: type=$type');
+    } catch (e, stackTrace) {
+      BackupLogger.error('Backup failed', e, stackTrace);
+    } finally {
+      _isBackupRunning = false;
+    }
   }
 
   /// Add backup operation to offline queue

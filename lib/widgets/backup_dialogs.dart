@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:sunshine_life_hub/models/backup/backup_metadata.dart';
+import 'package:sunshine_life_hub/models/backup/local_data_snapshot.dart';
 import 'package:intl/intl.dart';
 
 /// Geri yükleme onay dialog'u
@@ -346,5 +347,76 @@ class FirstTimeBackupFoundDialog extends StatelessWidget {
 
   String _formatDate(DateTime date) {
     return DateFormat('d MMMM yyyy, HH:mm', 'tr_TR').format(date);
+  }
+}
+
+class CloudBackupMismatchDialog extends StatelessWidget {
+  final BackupMetadata cloudInfo;
+  final LocalDataSnapshot localInfo;
+
+  const CloudBackupMismatchDialog({
+    super.key,
+    required this.cloudInfo,
+    required this.localInfo,
+  });
+
+  static Future<bool?> show(
+    BuildContext context,
+    BackupMetadata cloudInfo,
+    LocalDataSnapshot localInfo,
+  ) {
+    return showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => CloudBackupMismatchDialog(
+        cloudInfo: cloudInfo,
+        localInfo: localInfo,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Row(
+        children: [
+          Icon(Icons.sync_problem, color: Colors.orange, size: 32),
+          SizedBox(width: 12),
+          Expanded(child: Text('Veriler Uyuşmuyor')),
+        ],
+      ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Telefondaki veriler bulut yedeği ile aynı değil. Buluttan geri yüklemek ister misiniz?',
+            style: TextStyle(fontSize: 16),
+          ),
+          const SizedBox(height: 16),
+          Text('Telefon: ${localInfo.projectCount} proje, ${localInfo.annotationCount} ölçüm'),
+          Text(
+            'Bulut: ${cloudInfo.projectCount} proje, ${cloudInfo.annotationCount} ölçüm',
+            style: const TextStyle(fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            'Son yedek: ${DateFormat('d MMM yyyy, HH:mm', 'tr_TR').format(cloudInfo.timestamp)}',
+            style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, false),
+          child: const Text('Hayır, Telefonu Koru'),
+        ),
+        FilledButton.icon(
+          onPressed: () => Navigator.pop(context, true),
+          icon: const Icon(Icons.cloud_download),
+          label: const Text('Evet, Buluttan İndir'),
+        ),
+      ],
+    );
   }
 }

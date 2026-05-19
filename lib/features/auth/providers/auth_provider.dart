@@ -1,6 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sunshine_life_hub/features/auth/services/backup_sync_gate.dart';
 import 'package:sunshine_life_hub/features/auth/google_auth_service.dart';
 import 'package:sunshine_life_hub/features/auth/secure_storage_service.dart';
 import 'package:sunshine_life_hub/features/auth/models/google_user_model.dart';
@@ -105,28 +105,16 @@ class AuthNotifier extends Notifier<AuthState> {
 
   Future<void> _checkAuthStatus() async {
     state = state.copyWith(isLoading: true);
-    
+
     try {
-      // First check Firebase Auth state if available
       if (_firebaseAuth != null) {
         final firebaseUser = _firebaseAuth!.currentUser;
         if (firebaseUser != null) {
-          // Firebase user exists, try to sync with Google Sign-In
-          final googleUser = await _authService.signInSilently();
-          if (googleUser != null) {
-            // Both Firebase and Google are authenticated
-            state = AuthState(isAuthenticated: true, user: googleUser);
-            return;
-          } else {
-            // Firebase authenticated but Google Sign-In failed
-            // Create user from Firebase data and try to refresh Google tokens
-            await _syncWithFirebaseUser(firebaseUser);
-            return;
-          }
+          await _syncWithFirebaseUser(firebaseUser);
+          return;
         }
       }
-      
-      // No Firebase user or Firebase not available, try Google Sign-In
+
       final user = await _authService.signInSilently();
       if (user != null) {
         state = AuthState(isAuthenticated: true, user: user);
@@ -188,8 +176,10 @@ class AuthNotifier extends Notifier<AuthState> {
         }
       }
       
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.remove('backup_restore_checked');
+      final uid = _firebaseAuth?.currentUser?.uid;
+      if (uid != null) {
+        await BackupSyncGate.clearAck(uid);
+      }
 
       state = const AuthState();
     } catch (e) {

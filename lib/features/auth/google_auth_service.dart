@@ -181,132 +181,76 @@ class GoogleAuthService {
   /// Silent sign in (auto sign-in if previously signed in)
   Future<GoogleUserModel?> signInSilently() async {
     try {
-      // First check if we have stored tokens
-      final storedUserId = await _secureStorage.getUserId();
-      final storedAccessToken = await _secureStorage.getAuthToken();
-      final storedIdToken = await _secureStorage.getRefreshToken();
-      
-      // If we have stored tokens, try to use them
-      if (storedUserId != null && storedAccessToken != null && storedIdToken != null) {
-        // Try to restore Firebase Auth session if available
-        if (_firebaseAuth != null) {
-          final firebaseUser = _firebaseAuth!.currentUser;
-          if (firebaseUser == null) {
-            // Try to sign in to Firebase with stored tokens
-            try {
-              final credential = GoogleAuthProvider.credential(
-                accessToken: storedAccessToken,
-                idToken: storedIdToken,
-              );
-              await _firebaseAuth!.signInWithCredential(credential);
-            } catch (e) {
-              // Stored tokens might be expired, clear them and try Google silent sign-in
-              await _secureStorage.clearAll();
-              return await _tryGoogleSilentSignIn();
-            }
-          }
-        }
-        
-        // Try Google silent sign-in to get fresh user data
-        final account = await _googleSignIn.signInSilently();
-        if (account != null) {
-          // Refresh tokens if needed
-          final googleAuth = await account.authentication;
-          if (googleAuth.accessToken != null && googleAuth.accessToken != storedAccessToken) {
-            await _secureStorage.saveAuthToken(googleAuth.accessToken!);
-          }
-          if (googleAuth.idToken != null && googleAuth.idToken != storedIdToken) {
-            await _secureStorage.saveRefreshToken(googleAuth.idToken!);
-          }
-          
-          return GoogleUserModel(
-            id: account.id,
-            email: account.email,
-            displayName: account.displayName ?? '',
-            photoUrl: account.photoUrl,
-            signInTime: DateTime.now(),
-          );
-        } else {
-          // Google silent sign-in failed, but we have stored tokens
-          // Try to create user model from stored data
-          return await _createUserFromStoredData(storedUserId);
+      if (_firebaseAuth != null) {
+        final firebaseUser = _firebaseAuth!.currentUser;
+        if (firebaseUser != null) {
+          await _refreshGoogleTokensIfPossible();
+          return _userFromFirebase(firebaseUser);
         }
       }
-      
-      // No stored tokens, try Google silent sign-in
+
       return await _tryGoogleSilentSignIn();
-    } catch (e) {
-      // Silent sign-in failed, user needs to sign in manually
+    } catch (_) {
       return null;
     }
+  }
+
+  GoogleUserModel _userFromFirebase(User firebaseUser) {
+    return GoogleUserModel(
+      id: firebaseUser.uid,
+      email: firebaseUser.email ?? '',
+      displayName: firebaseUser.displayName ?? '',
+      photoUrl: firebaseUser.photoURL,
+      signInTime: DateTime.now(),
+    );
+  }
+
+  Future<void> _refreshGoogleTokensIfPossible() async {
+    try {
+      final account = await _googleSignIn.signInSilently();
+      if (account == null) return;
+      final googleAuth = await account.authentication;
+      if (googleAuth.accessToken != null) {
+        await _secureStorage.saveAuthToken(googleAuth.accessToken!);
+      }
+      if (googleAuth.idToken != null) {
+        await _secureStorage.saveRefreshToken(googleAuth.idToken!);
+      }
+      await _secureStorage.saveUserId(account.id);
+    } catch (_) {}
   }
   
   /// Helper method for Google silent sign-in
   Future<GoogleUserModel?> _tryGoogleSilentSignIn() async {
     try {
-      // First check if Firebase user exists
-      final firebaseUser = _firebaseAuth?.currentUser;
-      
-      // Try Google silent sign-in
       final account = await _googleSignIn.signInSilently();
-      
-      if (account != null) {
-        // Store tokens from successful sign-in
-        final googleAuth = await account.authentication;
-        if (googleAuth.accessToken != null) {
-          await _secureStorage.saveAuthToken(googleAuth.accessToken!);
-        }
-        if (googleAuth.idToken != null) {
-          await _secureStorage.saveRefreshToken(googleAuth.idToken!);
-        }
-        await _secureStorage.saveUserId(account.id);
-        
-        // If Google sign-in successful but no Firebase user, sync credentials
-        if (_firebaseAuth != null && firebaseUser == null) {
-          final credential = GoogleAuthProvider.credential(
-            accessToken: googleAuth.accessToken,
-            idToken: googleAuth.idToken,
-          );
-          await _firebaseAuth!.signInWithCredential(credential);
-        }
-        
-        return GoogleUserModel(
-          id: account.id,
-          email: account.email,
-          displayName: account.displayName ?? '',
-          photoUrl: account.photoUrl,
-          signInTime: DateTime.now(),
-        );
-      } else if (_firebaseAuth != null && firebaseUser != null) {
-        // Firebase user exists but Google sign-in failed
-        // This might happen if Google tokens expired
-        // Sign out from Firebase to maintain consistency
-        await _firebaseAuth!.signOut();
-        await _secureStorage.clearAll();
+      if (account == null) return null;
+
+      final googleAuth = await account.authentication;
+      if (googleAuth.accessToken != null) {
+        await _secureStorage.saveAuthToken(googleAuth.accessToken!);
       }
-      
-      return null;
-    } catch (e) {
-      return null;
-    }
-  }
-  
-  /// Helper method to create user model from stored data
-  Future<GoogleUserModel?> _createUserFromStoredData(String userId) async {
-    try {
-      // Check if Firebase user exists
-      final firebaseUser = _firebaseAuth?.currentUser;
-      if (firebaseUser != null) {
-        return GoogleUserModel(
-          id: userId,
-          email: firebaseUser.email ?? '',
-          displayName: firebaseUser.displayName ?? '',
-          photoUrl: firebaseUser.photoURL,
-          signInTime: DateTime.now(),
-        );
+      if (googleAuth.idToken != null) {
+        await _secureStorage.saveRefreshToken(googleAuth.idToken!);
       }
-      return null;
-    } catch (e) {
+      await _secureStorage.saveUserId(account.id);
+
+      if (_firebaseAuth != null && _firebaseAuth!.currentUser == null) {
+        final credential = GoogleAuthProvider.credential(
+          accessToken: googleAuth.accessToken,
+          idToken: googleAuth.idToken,
+        );
+        await _firebaseAuth!.signInWithCredential(credential);
+      }
+
+      return GoogleUserModel(
+        id: account.id,
+        email: account.email,
+        displayName: account.displayName ?? '',
+        photoUrl: account.photoUrl,
+        signInTime: DateTime.now(),
+      );
+    } catch (_) {
       return null;
     }
   }

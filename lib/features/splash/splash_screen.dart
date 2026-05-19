@@ -85,15 +85,32 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
 
     Future.delayed(const Duration(milliseconds: 2800), () async {
       if (!mounted) return;
-
-      if (!AppBootstrap.firebaseReady) {
-        context.go('/cloud-auth');
-        return;
-      }
-
-      final loggedIn = FirebaseAuth.instance.currentUser != null;
-      context.go(loggedIn ? '/' : '/cloud-auth');
+      await _navigateAfterSplash();
     });
+  }
+
+  Future<void> _navigateAfterSplash() async {
+    if (!mounted) return;
+
+    if (!AppBootstrap.firebaseReady) {
+      context.go('/cloud-auth');
+      return;
+    }
+
+    User? user = FirebaseAuth.instance.currentUser;
+    if (user == null) {
+      try {
+        user = await FirebaseAuth.instance
+            .authStateChanges()
+            .firstWhere((u) => u != null)
+            .timeout(const Duration(seconds: 4));
+      } catch (_) {
+        user = FirebaseAuth.instance.currentUser;
+      }
+    }
+
+    if (!mounted) return;
+    context.go(user != null ? '/' : '/cloud-auth');
   }
 
   @override

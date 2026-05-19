@@ -357,6 +357,15 @@ class AnnotateController extends Notifier<AnnotateState> {
     }
   }
 
+  Future<void> flushPendingSave() async {
+    _autoSaveDebounce?.cancel();
+    _autoSaveDebounce = null;
+    await _flushAutoSave();
+    if (_saveQueued) {
+      await _flushAutoSave();
+    }
+  }
+
   void selectTool(DrawTool tool) {
     state = state.copyWith(
       tool: tool,

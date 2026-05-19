@@ -4,6 +4,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sunshine_life_hub/core/bootstrap/backup_bootstrap.dart';
 import 'package:sunshine_life_hub/core/config/app_bootstrap.dart';
+import 'package:sunshine_life_hub/core/lifecycle/app_lifecycle_backup.dart';
 import 'package:sunshine_life_hub/core/router/app_router.dart';
 import 'package:sunshine_life_hub/core/theme/app_theme.dart';
 import 'package:sunshine_life_hub/core/theme/theme_controller.dart';
@@ -49,7 +50,13 @@ void main() {
       ),
     );
 
-    runApp(const ProviderScope(child: AppRoot()));
+    runApp(
+      const ProviderScope(
+        child: AppLifecycleBackup(
+          child: AppRoot(),
+        ),
+      ),
+    );
   }, (error, stackTrace) {
     AppErrorReporter.captureZoneError(error, stackTrace);
   });
