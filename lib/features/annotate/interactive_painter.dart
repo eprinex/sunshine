@@ -193,26 +193,67 @@ class InteractivePainter extends CustomPainter {
 
   void _drawArrow(Canvas canvas, Annotation ann, Paint p) {
     if (ann.points.length < 2) return;
-    canvas.drawLine(ann.points[0], ann.points[1], p);
-    _drawEndpoint(canvas, ann.points[0], ann.points[1], ann.arrowStartStyle, p);
-    _drawEndpoint(canvas, ann.points[1], ann.points[0], ann.arrowEndStyle, p);
+    final baseSize = (p.strokeWidth * 3.5).clamp(8.0, 20.0);
+    final sz = (baseSize / zoom).clamp(5.0, baseSize);
+
+    // Shorten the line at each end by the arrowhead depth so body doesn't poke through
+    var start = ann.points[0];
+    var end   = ann.points[1];
+    final lineLen = (end - start).distance;
+    if (lineLen > 0.001) {
+      final dir = (end - start) / lineLen; // unit vector start→end
+      final startSetback = _arrowSetback(ann.arrowStartStyle, sz);
+      final endSetback   = _arrowSetback(ann.arrowEndStyle,   sz);
+      final totalSetback = startSetback + endSetback;
+      if (totalSetback < lineLen) {
+        start = start + dir * startSetback;
+        end   = end   - dir * endSetback;
+      }
+    }
+
+    // Draw the body with butt caps so it stops exactly at the setback point
+    canvas.drawLine(start, end, p..strokeCap = StrokeCap.butt);
+    _drawEndpoint(canvas, ann.points[0], ann.points[1], ann.arrowStartStyle, p, sz);
+    _drawEndpoint(canvas, ann.points[1], ann.points[0], ann.arrowEndStyle,   p, sz);
   }
 
-  void _drawEndpoint(Canvas canvas, Offset pos, Offset dir, ArrowEndStyle style, Paint p) {
-    final sz = (p.strokeWidth * 4.0).clamp(10.0, 24.0);
+  /// How far back from the tip the line body should stop for each style
+  double _arrowSetback(ArrowEndStyle style, double sz) {
+    switch (style) {
+      case ArrowEndStyle.arrow:       return sz * 1.2; // triangle depth
+      case ArrowEndStyle.line:        return 0;
+      case ArrowEndStyle.circle:      return sz / 2;
+      case ArrowEndStyle.filledCircle:return sz / 2;
+      case ArrowEndStyle.none:        return 0;
+    }
+  }
+
+  void _drawEndpoint(Canvas canvas, Offset pos, Offset dir, ArrowEndStyle style, Paint p, [double? precomputedSz]) {
+    final baseSize = (p.strokeWidth * 3.5).clamp(8.0, 20.0);
+    final sz = precomputedSz ?? (baseSize / zoom).clamp(5.0, baseSize);
+    // ang points from tip (pos) back toward the line body (dir)
     final ang = (dir - pos).direction;
+    final semiColor = p.color.withValues(alpha: 0.85);
     switch (style) {
       case ArrowEndStyle.arrow:
-        final p1 = Offset(pos.dx + sz*1.6*cos(ang - pi/7), pos.dy + sz*1.6*sin(ang - pi/7));
-        final p2 = Offset(pos.dx + sz*1.6*cos(ang + pi/7), pos.dy + sz*1.6*sin(ang + pi/7));
-        canvas.drawPath(Path()..moveTo(pos.dx,pos.dy)..lineTo(p1.dx,p1.dy)..lineTo(p2.dx,p2.dy)..close(), Paint()..color=p.color..style=PaintingStyle.fill);
+        // Triangle: tip at pos, base going back along the line
+        final p1 = Offset(pos.dx + sz*1.4*cos(ang - pi/7), pos.dy + sz*1.4*sin(ang - pi/7));
+        final p2 = Offset(pos.dx + sz*1.4*cos(ang + pi/7), pos.dy + sz*1.4*sin(ang + pi/7));
+        canvas.drawPath(
+          Path()..moveTo(pos.dx,pos.dy)..lineTo(p1.dx,p1.dy)..lineTo(p2.dx,p2.dy)..close(),
+          Paint()..color = semiColor..style = PaintingStyle.fill,
+        );
       case ArrowEndStyle.line:
         final pp = ang + pi/2;
-        canvas.drawLine(Offset(pos.dx+sz*cos(pp),pos.dy+sz*sin(pp)), Offset(pos.dx-sz*cos(pp),pos.dy-sz*sin(pp)), p);
+        canvas.drawLine(
+          Offset(pos.dx+sz*cos(pp), pos.dy+sz*sin(pp)),
+          Offset(pos.dx-sz*cos(pp), pos.dy-sz*sin(pp)),
+          Paint()..color=semiColor..strokeWidth=p.strokeWidth..strokeCap=StrokeCap.round,
+        );
       case ArrowEndStyle.circle:
-        canvas.drawCircle(pos, sz/2, Paint()..color=p.color..style=PaintingStyle.stroke..strokeWidth=p.strokeWidth);
+        canvas.drawCircle(pos, sz/2, Paint()..color=semiColor..style=PaintingStyle.stroke..strokeWidth=p.strokeWidth);
       case ArrowEndStyle.filledCircle:
-        canvas.drawCircle(pos, sz/2, Paint()..color=p.color..style=PaintingStyle.fill);
+        canvas.drawCircle(pos, sz/2, Paint()..color=semiColor..style=PaintingStyle.fill);
       case ArrowEndStyle.none: break;
     }
   }
@@ -233,7 +274,7 @@ class InteractivePainter extends CustomPainter {
 
   void _drawHandles(Canvas canvas, Annotation ann) {
     if (!ann.showHandles) return;
-    final hs = 18.0 / zoom; // Increased from 14.0 to 18.0 for better visibility
+    final hs = 12.0 / zoom; // Smaller handles for better precision on small drawings
     final color = Color(ann.colorValue);
 
     Offset center;
@@ -284,38 +325,38 @@ class InteractivePainter extends CustomPainter {
 
   /// Numbered handle with a semi-transparent spinning gear ring around it
   void _drawPointHandle(Canvas canvas, Offset pos, double hs, String label, Color color, double spin) {
-    // Shadow (larger for better visibility)
-    canvas.drawCircle(pos, hs + 3/zoom, Paint()..color = Colors.black.withValues(alpha:0.25)..maskFilter = MaskFilter.blur(BlurStyle.normal, 5/zoom));
-    // Gear ring (semi-transparent, rotated, larger)
+    // Shadow (subtle)
+    canvas.drawCircle(pos, hs + 2/zoom, Paint()..color = Colors.black.withValues(alpha:0.15)..maskFilter = MaskFilter.blur(BlurStyle.normal, 3/zoom));
+    // Gear ring (semi-transparent, rotated)
     canvas.save();
     canvas.translate(pos.dx, pos.dy);
     canvas.rotate(spin);
-    _drawGearPath(canvas, hs * 1.7, hs * 1.2, 8, color.withValues(alpha: 0.4)); // Increased from 1.55 to 1.7
+    _drawGearPath(canvas, hs * 1.5, hs * 1.0, 8, color.withValues(alpha: 0.25));
     canvas.restore();
-    // Main circle (larger)
-    canvas.drawCircle(pos, hs, Paint()..color = color);
-    canvas.drawCircle(pos, hs, Paint()..color = Colors.white.withValues(alpha:0.85)..style = PaintingStyle.stroke..strokeWidth = 2.5/zoom); // Thicker border
-    // Label (larger font)
-    final tp = TextPainter(text: TextSpan(text: label, style: TextStyle(color: Colors.white, fontSize: hs * 1.2, fontWeight: FontWeight.bold)), textDirection: TextDirection.ltr)..layout(); // Increased from 1.1 to 1.2
+    // Main circle (semi-transparent)
+    canvas.drawCircle(pos, hs, Paint()..color = color.withValues(alpha: 0.6));
+    canvas.drawCircle(pos, hs, Paint()..color = Colors.white.withValues(alpha:0.7)..style = PaintingStyle.stroke..strokeWidth = 1.5/zoom);
+    // Label
+    final tp = TextPainter(text: TextSpan(text: label, style: TextStyle(color: Colors.white.withValues(alpha: 0.9), fontSize: hs * 1.1, fontWeight: FontWeight.bold)), textDirection: TextDirection.ltr)..layout();
     tp.paint(canvas, Offset(pos.dx - tp.width/2, pos.dy - tp.height/2));
   }
 
   /// Center handle: a full gear icon that spins
   void _drawCenterGear(Canvas canvas, Offset pos, double hs, Color color) {
-    // Outer glow (larger)
-    canvas.drawCircle(pos, hs + 5/zoom, Paint()..color = color.withValues(alpha:0.18)); // Increased from 4 to 5
-    // Spinning gear
+    // Outer glow (subtle, semi-transparent)
+    canvas.drawCircle(pos, hs + 3/zoom, Paint()..color = color.withValues(alpha:0.12));
+    // Spinning gear (semi-transparent)
     canvas.save();
     canvas.translate(pos.dx, pos.dy);
     canvas.rotate(gearAngle);
-    _drawGearPath(canvas, hs, hs * 0.62, 8, color.withValues(alpha: 0.9));
-    // Inner circle cutout (white)
-    canvas.drawCircle(Offset.zero, hs * 0.4, Paint()..color = Colors.white);
-    // Inner dot (larger)
-    canvas.drawCircle(Offset.zero, hs * 0.2, Paint()..color = color); // Increased from 0.18 to 0.2
+    _drawGearPath(canvas, hs, hs * 0.62, 8, color.withValues(alpha: 0.55));
+    // Inner circle cutout (semi-transparent white)
+    canvas.drawCircle(Offset.zero, hs * 0.4, Paint()..color = Colors.white.withValues(alpha: 0.7));
+    // Inner dot
+    canvas.drawCircle(Offset.zero, hs * 0.18, Paint()..color = color.withValues(alpha: 0.7));
     canvas.restore();
-    // White border (thicker)
-    canvas.drawCircle(pos, hs * 0.42, Paint()..color = Colors.white.withValues(alpha:0.9)..style = PaintingStyle.stroke..strokeWidth = 2/zoom); // Increased from 1.5 to 2
+    // White border
+    canvas.drawCircle(pos, hs * 0.42, Paint()..color = Colors.white.withValues(alpha:0.6)..style = PaintingStyle.stroke..strokeWidth = 1.5/zoom);
   }
 
   /// Draws a gear shape (teeth + body) centered at origin
@@ -419,7 +460,9 @@ class InteractivePainter extends CustomPainter {
 
   static String? getTappedHandle(Offset tapPos, Annotation ann, double zoom) {
     if (ann.points.isEmpty) return null;
-    final tr = 35.0 / zoom; // Increased touch radius from 28.0 to 35.0 for easier tapping
+    // Touch radius: scales with zoom but clamped so it doesn't grow too large
+    // and cause overlapping issues with nearby annotations
+    final tr = (20.0 / zoom).clamp(8.0, 32.0);
 
     Offset center;
     List<Offset> pts;
@@ -455,8 +498,8 @@ class InteractivePainter extends CustomPainter {
     }
 
     // ── 2. Center gear handle ─────────────────────────────────────────────
-    // Use a smaller radius so it doesn't overlap nearby point handles
-    final centerTr = tr * 0.7; // Slightly reduced from 0.75 to 0.7 to avoid conflicts
+    // Extra generous touch radius for easy center handle interaction
+    final centerTr = tr * 1.8;
     if ((tapPos - center).distance < centerTr) return 'center';
 
     // ── 3. Rotation handle (single handle at top) ────────────────────────

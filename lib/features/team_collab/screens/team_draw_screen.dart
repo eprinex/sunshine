@@ -126,18 +126,27 @@ class _TeamDrawScreenState extends ConsumerState<TeamDrawScreen> {
               padding: const EdgeInsets.symmetric(vertical: 6),
               color: Colors.orange.shade100,
               child: const Text(
-                'Salt okunur mod – düzenleme yetkiniz yok',
+                'Salt okunur mod – gezinebilir ve ölçüm detaylarını görebilirsiniz',
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 12, color: Colors.orange),
               ),
             ),
-          Expanded(
-            child: AbsorbPointer(
-              absorbing: drawState.isViewOnly,
-              child: AnnotateScreen(
-                projectItem: projectItem,
-                teamCollaborationMode: true,
+          if (drawState.isFrozen && !drawState.canFreeze)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              color: Colors.red.shade50,
+              child: const Text(
+                'Proje donduruldu – salt okunur görüntüleme modu',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12, color: Colors.red),
               ),
+            ),
+          Expanded(
+            child: AnnotateScreen(
+              projectItem: projectItem,
+              teamCollaborationMode: true,
+              readOnly: drawState.isViewOnly,
             ),
           ),
         ],
@@ -145,3 +154,4 @@ class _TeamDrawScreenState extends ConsumerState<TeamDrawScreen> {
     );
   }
 }
+

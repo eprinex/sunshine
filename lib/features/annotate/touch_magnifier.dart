@@ -2,8 +2,9 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:sunshine_life_hub/features/annotate/annotation_model.dart';
 
-/// A magnifying glass widget that follows touch position and shows
-/// magnified content — including the image AND all existing annotation lines.
+/// A magnifying glass widget fixed at the top-left corner of the screen.
+/// Shows a magnified view of the area around the user's finger position,
+/// including the image, grid lines, and all existing annotations.
 class TouchMagnifier extends StatelessWidget {
   final Offset touchPosition;
   final ui.Image? image;
@@ -14,9 +15,9 @@ class TouchMagnifier extends StatelessWidget {
   final Size? imageSize;
   final double magnification;
   final double size;
-  /// Completed annotations drawn into the magnifier so the user can snap to
-  /// existing endpoints precisely.
   final List<Annotation> annotations;
+  final bool showGrid;
+  final double gridStep;
 
   const TouchMagnifier({
     super.key,
@@ -28,36 +29,37 @@ class TouchMagnifier extends StatelessWidget {
     this.imageBounds,
     this.imageSize,
     this.magnification = 2.5,
-    this.size = 130,
+    this.size = 140,
     this.annotations = const [],
+    this.showGrid = true,
+    this.gridStep = 30,
   });
 
   @override
   Widget build(BuildContext context) {
-    final magnifierOffset = Offset(
-      touchPosition.dx.clamp(size / 2, canvasSize.width - size / 2),
-      (touchPosition.dy - size - 24).clamp(size / 2, canvasSize.height - size / 2),
-    );
-
     return Positioned(
-      left: magnifierOffset.dx - size / 2,
-      top: magnifierOffset.dy - size / 2,
+      left: 12,
+      top: 56,
       child: IgnorePointer(
         child: Container(
           width: size,
           height: size,
           decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            border: Border.all(color: const Color(0xFFF59E0B), width: 3),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: const Color(0xFFF59E0B).withValues(alpha: 0.7),
+              width: 2,
+            ),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withValues(alpha: 0.35),
-                blurRadius: 14,
-                spreadRadius: 2,
+                color: Colors.black.withValues(alpha: 0.25),
+                blurRadius: 12,
+                offset: const Offset(0, 3),
               ),
             ],
           ),
-          child: ClipOval(
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(16),
             child: CustomPaint(
               painter: _MagnifierPainter(
                 image: image,
@@ -69,6 +71,8 @@ class TouchMagnifier extends StatelessWidget {
                 magnification: magnification,
                 canvasSize: canvasSize,
                 annotations: annotations,
+                showGrid: showGrid,
+                gridStep: gridStep,
               ),
             ),
           ),
@@ -88,6 +92,8 @@ class _MagnifierPainter extends CustomPainter {
   final double magnification;
   final Size canvasSize;
   final List<Annotation> annotations;
+  final bool showGrid;
+  final double gridStep;
 
   _MagnifierPainter({
     required this.image,
@@ -99,44 +105,86 @@ class _MagnifierPainter extends CustomPainter {
     required this.magnification,
     required this.canvasSize,
     this.annotations = const [],
+    this.showGrid = true,
+    this.gridStep = 30,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
-    // Checkerboard background (shows when outside image)
-    _drawCheckerboard(canvas, size);
+    // Solid background
+    canvas.drawRect(
+      Rect.fromLTWH(0, 0, size.width, size.height),
+      Paint()..color = const Color(0xFFF0F0F0),
+    );
 
-    // Compute the world-space point under the touch
+    // World-space point under the touch
     final wx = (touchPosition.dx - pan.dx) / zoom;
     final wy = (touchPosition.dy - pan.dy) / zoom;
     final worldTouch = Offset(wx, wy);
 
-    // ── Image layer ──────────────────────────────────────────────────────────
-    if (image != null && imageBounds != null && imageSize != null &&
-        imageBounds!.contains(worldTouch)) {
-      final nx = (wx - imageBounds!.left) / imageBounds!.width;
-      final ny = (wy - imageBounds!.top) / imageBounds!.height;
-      final ipx = nx * image!.width;
-      final ipy = ny * image!.height;
-      final magR = (size.width / 2) / magnification;
-      final src = Rect.fromCenter(center: Offset(ipx, ipy), width: magR * 2, height: magR * 2);
-      final dst = Rect.fromCenter(center: Offset(size.width/2, size.height/2), width: size.width, height: size.height);
-      canvas.drawImageRect(image!, src, dst, Paint()..filterQuality = FilterQuality.high);
-    }
-
-    // ── Annotation layer ─────────────────────────────────────────────────────
-    // Scale so the magnifier's world maps to the circular viewport
-    final magScale = magnification;
     final halfW = size.width / 2;
     final halfH = size.height / 2;
 
+    // ── Image layer (safe: only render the small visible portion) ──────────
+    if (image != null && imageBounds != null && imageSize != null) {
+      // Calculate the ratio from image pixels to imageBounds (world space)
+      final imgScaleX = image!.width / imageBounds!.width;
+      final imgScaleY = image!.height / imageBounds!.height;
+
+      // The visible radius in world space
+      final visRadiusW = halfW / magnification;
+      final visRadiusH = halfH / magnification;
+
+      // Source rect in image pixel coordinates
+      final srcCenterX = (wx - imageBounds!.left) * imgScaleX;
+      final srcCenterY = (wy - imageBounds!.top) * imgScaleY;
+      final srcHalfW = visRadiusW * imgScaleX;
+      final srcHalfH = visRadiusH * imgScaleY;
+
+      final src = Rect.fromCenter(
+        center: Offset(srcCenterX, srcCenterY),
+        width: srcHalfW * 2,
+        height: srcHalfH * 2,
+      );
+      final dst = Rect.fromLTWH(0, 0, size.width, size.height);
+      canvas.drawImageRect(image!, src, dst, Paint()..filterQuality = FilterQuality.medium);
+    }
+
+    // ── Grid layer (in world space via transform) ─────────────────────────
+    if (showGrid) {
+      canvas.save();
+      canvas.translate(halfW, halfH);
+      canvas.scale(magnification);
+      canvas.translate(-worldTouch.dx, -worldTouch.dy);
+
+      final visR = halfW / magnification;
+      final left = worldTouch.dx - visR;
+      final top = worldTouch.dy - visR;
+      final right = worldTouch.dx + visR;
+      final bottom = worldTouch.dy + visR;
+
+      final gridPaint = Paint()
+        ..color = Colors.indigo.withValues(alpha: 0.18)
+        ..strokeWidth = 0.4 / magnification;
+
+      final startX = (left / gridStep).floor() * gridStep;
+      for (double x = startX; x <= right; x += gridStep) {
+        canvas.drawLine(Offset(x, top), Offset(x, bottom), gridPaint);
+      }
+      final startY = (top / gridStep).floor() * gridStep;
+      for (double y = startY; y <= bottom; y += gridStep) {
+        canvas.drawLine(Offset(left, y), Offset(right, y), gridPaint);
+      }
+      canvas.restore();
+    }
+
+    // ── Annotation layer (in world space via transform) ───────────────────
     canvas.save();
     canvas.translate(halfW, halfH);
-    canvas.scale(magScale);
+    canvas.scale(magnification);
     canvas.translate(-worldTouch.dx, -worldTouch.dy);
 
     for (final ann in annotations.where((a) => a.deletedAt == null)) {
-      // Transform annotation points from normalized to world space
       List<Offset> worldPts;
       if (imageBounds != null && imageSize != null) {
         worldPts = ann.points.map((p) => Offset(
@@ -171,35 +219,30 @@ class _MagnifierPainter extends CustomPainter {
           default:
             canvas.drawLine(worldPts.first, worldPts.last, paint);
         }
-        // Draw endpoint dots to make snapping obvious
-        for (final pt in [worldPts.first, worldPts.last]) {
-          canvas.drawCircle(pt, 3 / magnification, Paint()..color = Color(ann.colorValue)..style = PaintingStyle.fill);
-        }
+        // Endpoint dots
+        final dotR = 2.0 / magnification;
+        final dotPaint = Paint()..color = Color(ann.colorValue);
+        canvas.drawCircle(worldPts.first, dotR, dotPaint);
+        canvas.drawCircle(worldPts.last, dotR, dotPaint);
       }
     }
     canvas.restore();
 
-    // ── Crosshair ────────────────────────────────────────────────────────────
-    final cx = size.width / 2;
-    final cy = size.height / 2;
-    final cp = Paint()..color = const Color(0xFFF59E0B)..strokeWidth = 1.5;
-    canvas.drawLine(Offset(cx - 10, cy), Offset(cx + 10, cy), cp);
-    canvas.drawLine(Offset(cx, cy - 10), Offset(cx, cy + 10), cp);
-    // Center gap
-    canvas.drawCircle(Offset(cx, cy), 2.5, Paint()..color = Colors.white);
-    canvas.drawCircle(Offset(cx, cy), 2.5, Paint()..color = const Color(0xFFF59E0B)..style = PaintingStyle.stroke..strokeWidth = 1.2);
-  }
-
-  void _drawCheckerboard(Canvas canvas, Size size) {
-    const sq = 8.0;
-    final p1 = Paint()..color = const Color(0xFFE8E8E8);
-    final p2 = Paint()..color = const Color(0xFFCCCCCC);
-    for (double x = 0; x < size.width; x += sq) {
-      for (double y = 0; y < size.height; y += sq) {
-        final even = ((x / sq).floor() + (y / sq).floor()) % 2 == 0;
-        canvas.drawRect(Rect.fromLTWH(x, y, sq, sq), even ? p1 : p2);
-      }
-    }
+    // ── Crosshair (widget space, always at exact center) ──────────────────
+    final cx = halfW;
+    final cy = halfH;
+    final cp = Paint()
+      ..color = const Color(0xFFF59E0B).withValues(alpha: 0.85)
+      ..strokeWidth = 1.0;
+    canvas.drawLine(Offset(cx - 12, cy), Offset(cx - 3, cy), cp);
+    canvas.drawLine(Offset(cx + 3, cy), Offset(cx + 12, cy), cp);
+    canvas.drawLine(Offset(cx, cy - 12), Offset(cx, cy - 3), cp);
+    canvas.drawLine(Offset(cx, cy + 3), Offset(cx, cy + 12), cp);
+    canvas.drawCircle(Offset(cx, cy), 1.5, Paint()..color = Colors.white);
+    canvas.drawCircle(Offset(cx, cy), 1.5, Paint()
+      ..color = const Color(0xFFF59E0B)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.8);
   }
 
   @override

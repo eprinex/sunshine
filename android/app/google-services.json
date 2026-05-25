@@ -1,6 +1,7 @@
 {
   "project_info": {
     "project_number": "869609126212",
+    "firebase_url": "https://superapp-9d985-default-rtdb.europe-west1.firebasedatabase.app",
     "project_id": "superapp-9d985",
     "storage_bucket": "superapp-9d985.firebasestorage.app"
   },
@@ -14,11 +15,11 @@
       },
       "oauth_client": [
         {
-          "client_id": "869609126212-6p622ot7j43odgu52hka4r0feg51a994.apps.googleusercontent.com",
+          "client_id": "869609126212-epjnsa2j3ia9lm2lffgvj9b6ae00k79b.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {
             "package_name": "com.superapp",
-            "certificate_hash": "53aeffc0a8830b745f5bac661b7d99d82241f527"
+            "certificate_hash": "0540b53088784039124138f98fad6c40021f0444"
           }
         },
         {

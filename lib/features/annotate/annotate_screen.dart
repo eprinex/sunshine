@@ -46,10 +46,14 @@ class _AnnotationSettings {
 class AnnotateScreen extends ConsumerStatefulWidget {
   final ProjectItem projectItem;
   final bool teamCollaborationMode;
+  /// When true, the canvas is view-only: pan/zoom allowed, settings openable
+  /// to read notes, but no edits can be made. Lock button is hidden.
+  final bool readOnly;
   const AnnotateScreen({
     super.key,
     required this.projectItem,
     this.teamCollaborationMode = false,
+    this.readOnly = false,
   });
 
   @override
@@ -62,10 +66,13 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
   String? _imageUrl;
   String? _draggingHandle;
   Offset? _lastDragPos;
-  Offset? _handleDragStart; // To detect if center handle was dragged
-  bool _centerHandleMoved =
-      false; // Flag to prevent opening settings if dragged
+  DateTime? _lastCenterTapTime; // For double-tap detection on center handle
+  String? _lastCenterTapAnnotationId; // Track which annotation was tapped
+  Offset? _rotationCenter; // Center of annotation being rotated
+  double? _lastRotationAngle; // Last angle during rotation drag
+  bool _isEditLocked = false; // Global edit lock — when true, only zoom/pan and read settings
   final GlobalKey _imageKey = GlobalKey();
+
   Size? _imageSize;
   Rect? _imageBounds;
   ui.Image? _uiImage;
@@ -97,6 +104,8 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
   @override
   void initState() {
     super.initState();
+    // If readOnly mode (e.g. team freeze/view-only), start locked and disable toggle
+    _isEditLocked = widget.readOnly;
     // Set project in controller for auto-save
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref
@@ -224,26 +233,33 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
     // Transform to annotation space
     final annotationPos = _screenToAnnotation(details.localFocalPoint, state);
 
-    // Check for handle interaction on any active annotation
-    final activeAnnotations = state.annotations
-        .where((a) => a.deletedAt == null)
-        .toList();
-    for (final a in activeAnnotations.reversed) {
-      final handle = InteractivePainter.getTappedHandle(
-        annotationPos,
-        a,
-        state.zoom,
-      );
-      if (handle != null) {
-        ref.read(annotateControllerProvider.notifier).selectAnnotation(a.id);
-        _draggingHandle = handle;
-        _lastDragPos = annotationPos;
-        _handleDragStart = annotationPos;
-        _centerHandleMoved = false; // Reset flag
-        setState(
-          () => _currentTouchPosition = details.localFocalPoint,
-        ); // Show magnifier for handle dragging
-        return;
+    // Check for handle interaction — only on ALREADY SELECTED annotation (unless locked)
+    // If locked: no dragging at all. If unlocked: must select first, then drag.
+    if (!_isEditLocked) {
+      final activeAnnotations = state.annotations
+          .where((a) => a.deletedAt == null)
+          .toList();
+      for (final a in activeAnnotations.reversed) {
+        // Only allow handle interaction on already-selected annotation
+        if (!a.selected) continue;
+        final handle = InteractivePainter.getTappedHandle(
+          annotationPos,
+          a,
+          state.zoom,
+        );
+        if (handle != null) {
+          _draggingHandle = handle;
+          _lastDragPos = annotationPos;
+          // Store rotation center for rotation handle
+          if (handle.startsWith('rotate_')) {
+            _rotationCenter = a.center;
+            _lastRotationAngle = (annotationPos - a.center).direction;
+          }
+          setState(
+            () => _currentTouchPosition = details.localFocalPoint,
+          ); // Show magnifier for handle dragging
+          return;
+        }
       }
     }
 
@@ -300,16 +316,7 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
     if (_draggingHandle != null && _lastDragPos != null) {
       final currentPos = _screenToAnnotation(details.localFocalPoint, state);
 
-      // Check if center handle moved enough to be considered a drag
-      if (_draggingHandle == 'center' &&
-          _handleDragStart != null &&
-          !_centerHandleMoved) {
-        final dragDistance = (currentPos - _handleDragStart!).distance;
-        if (dragDistance > 10.0 / state.zoom) {
-          // 10px threshold in annotation space
-          _centerHandleMoved = true;
-        }
-      }
+      // Center handle — drag starts immediately, no threshold
 
       final selected = state.annotations.firstWhere(
         (a) => a.selected,
@@ -422,6 +429,15 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
             ctrl.updateAnnotationPoint(selected.id, 0, currentPos);
             break;
         }
+      } else if (_draggingHandle!.startsWith('rotate_') && _rotationCenter != null && _lastRotationAngle != null) {
+        // Rotation handle drag — compute angle delta and rotate annotation
+        final currentAngle = (currentPos - _rotationCenter!).direction;
+        final deltaAngle = currentAngle - _lastRotationAngle!;
+        if (deltaAngle.abs() > 0.001) {
+          ctrl.rotateAnnotation(selected.id, deltaAngle);
+          // Update rotation center after rotation (center doesn't change for symmetric rotation)
+          _lastRotationAngle = currentAngle;
+        }
       }
 
       _lastDragPos = currentPos;
@@ -450,28 +466,16 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
   }
 
   void _onScaleEnd(ScaleEndDetails details) async {
-    final wasCenterHandle = _draggingHandle == 'center';
-    final centerWasMoved = _centerHandleMoved;
 
     _draggingHandle = null;
     _lastDragPos = null;
-    _handleDragStart = null;
-    _centerHandleMoved = false;
+    _rotationCenter = null;
+    _lastRotationAngle = null;
     setState(() => _currentTouchPosition = null); // Hide magnifier
 
     final state = ref.read(annotateControllerProvider);
 
-    // If center handle was tapped (no significant movement), show settings
-    if (wasCenterHandle && !centerWasMoved) {
-      final selected = state.annotations.firstWhere(
-        (a) => a.selected,
-        orElse: () => state.annotations.first,
-      );
-      if (selected.id.isNotEmpty) {
-        _showAnnotationSettings(selected);
-      }
-      return;
-    }
+    // Center handle tap no longer opens settings — double-tap in _onTapDown does that
 
     if (state.tool != DrawTool.none && state.inProgress != null) {
       final ctrl = ref.read(annotateControllerProvider.notifier);
@@ -514,19 +518,41 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
     final state = ref.read(annotateControllerProvider);
     final annotationPos = _screenToAnnotation(details.localPosition, state);
 
-    // Check if tapping a center handle on any active annotation => open settings always
     final activeAnnotations = state.annotations
         .where((a) => a.deletedAt == null)
         .toList();
+
+    // Check if tapping a handle on any annotation
     for (final a in activeAnnotations.reversed) {
       final handle = InteractivePainter.getTappedHandle(
         annotationPos,
         a,
         state.zoom,
       );
-      if (handle == 'center') {
-        ctrl.selectAnnotation(a.id);
-        _showAnnotationSettings(a);
+      if (handle != null) {
+        if (!a.selected) {
+          // First tap on unselected annotation: select it only, no action
+          ctrl.selectAnnotation(a.id);
+          _lastCenterTapTime = null;
+          _lastCenterTapAnnotationId = null;
+          return;
+        }
+        // Already selected — handle center double-tap for settings
+        if (handle == 'center') {
+          final now = DateTime.now();
+          if (_lastCenterTapTime != null &&
+              _lastCenterTapAnnotationId == a.id &&
+              now.difference(_lastCenterTapTime!).inMilliseconds < 500) {
+            // Double-tap on already-selected annotation center => open settings
+            _lastCenterTapTime = null;
+            _lastCenterTapAnnotationId = null;
+            _showAnnotationSettings(a);
+          } else {
+            _lastCenterTapTime = now;
+            _lastCenterTapAnnotationId = a.id;
+          }
+          return;
+        }
         return;
       }
     }
@@ -819,69 +845,74 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
         padding: EdgeInsets.only(
           bottom: MediaQuery.viewInsetsOf(ctx).bottom,
         ),
-        child: AnnotationSettingsDialog(annotation: annotation),
+        child: AnnotationSettingsDialog(
+          annotation: annotation,
+          readOnly: _isEditLocked, // view-only when locked (team freeze or manual lock)
+        ),
       ),
     );
 
-    if (result != null && mounted) {
-      final ctrl = ref.read(annotateControllerProvider.notifier);
+    // If readOnly or locked, ignore any result (no save)
+    if (result == null || !mounted || _isEditLocked) return;
 
-      // Prepare label text based on type
-      String? labelText;
-      if (annotation.type == AnnotationType.text) {
-        labelText = null; // Text annotations don't have measurement labels
-      } else if (result.value > 0) {
-        labelText =
-            '${result.value.toStringAsFixed(result.value < 10 ? 2 : 1)} ${result.unit.label}';
-      }
+    final ctrl = ref.read(annotateControllerProvider.notifier);
 
-      ctrl.updateAnnotation(
-        id: annotation.id,
-        name: result.name.trim().isEmpty ? null : result.name.trim(),
-        description: result.description.trim().isEmpty
-            ? null
-            : result.description.trim(),
-        label: labelText,
-        unit: result.unit,
-        colorValue: result.color.value,
-        strokeWidth: result.strokeWidth,
-        showHandles: result.showHandles,
-        labelPlacement: result.placement,
-        rotation: annotation.type == AnnotationType.text
-            ? result.rotation
-            : null,
-        labelColor: result.labelColor.value,
-        labelFontSize: result.labelFontSize,
-        labelBoxOpacity: result.labelBoxOpacity,
-        labelBoxColor: result.labelBoxColor.value,
-        labelBoxPadding: result.labelBoxPadding,
-        labelSeparate: result.labelSeparate,
-        measurementPlacement: result.measurementPlacement,
-        arrowStartStyle: result.arrowStartStyle,
-        arrowEndStyle: result.arrowEndStyle,
-        triangleSubtype: result.triangleSubtype,
-        quadrilateralSubtype: result.quadrilateralSubtype,
-        polygonSubtype: result.polygonSubtype,
-        angle1Measurement: result.angle1Measurement,
-        angle2Measurement: result.angle2Measurement,
-        angle3Measurement: result.angle3Measurement,
-        side1Measurement: result.side1Measurement,
-        side2Measurement: result.side2Measurement,
-        side3Measurement: result.side3Measurement,
-        side4Measurement: result.side4Measurement,
-        radiusMeasurement: result.radiusMeasurement,
-        diameterMeasurement: result.diameterMeasurement,
-        showRadius: result.showRadius,
-        showCircumference: result.showCircumference,
-        showArea: result.showArea,
-      );
+    // Prepare label text based on type
+    String? labelText;
+    if (annotation.type == AnnotationType.text) {
+      labelText = null; // Text annotations don't have measurement labels
+    } else if (result.value > 0) {
+      labelText =
+          '${result.value.toStringAsFixed(result.value < 10 ? 2 : 1)} ${result.unit.label}';
+    }
 
-      // Hide handles after save if showHandles is false
-      if (!result.showHandles) {
-        ref.read(annotateControllerProvider.notifier).deselectAll();
-      }
+    ctrl.updateAnnotation(
+      id: annotation.id,
+      name: result.name.trim().isEmpty ? null : result.name.trim(),
+      description: result.description.trim().isEmpty
+          ? null
+          : result.description.trim(),
+      label: labelText,
+      unit: result.unit,
+      colorValue: result.color.value,
+      strokeWidth: result.strokeWidth,
+      showHandles: result.showHandles,
+      labelPlacement: result.placement,
+      rotation: annotation.type == AnnotationType.text
+          ? result.rotation
+          : null,
+      labelColor: result.labelColor.value,
+      labelFontSize: result.labelFontSize,
+      labelBoxOpacity: result.labelBoxOpacity,
+      labelBoxColor: result.labelBoxColor.value,
+      labelBoxPadding: result.labelBoxPadding,
+      labelSeparate: result.labelSeparate,
+      measurementPlacement: result.measurementPlacement,
+      arrowStartStyle: result.arrowStartStyle,
+      arrowEndStyle: result.arrowEndStyle,
+      triangleSubtype: result.triangleSubtype,
+      quadrilateralSubtype: result.quadrilateralSubtype,
+      polygonSubtype: result.polygonSubtype,
+      angle1Measurement: result.angle1Measurement,
+      angle2Measurement: result.angle2Measurement,
+      angle3Measurement: result.angle3Measurement,
+      side1Measurement: result.side1Measurement,
+      side2Measurement: result.side2Measurement,
+      side3Measurement: result.side3Measurement,
+      side4Measurement: result.side4Measurement,
+      radiusMeasurement: result.radiusMeasurement,
+      diameterMeasurement: result.diameterMeasurement,
+      showRadius: result.showRadius,
+      showCircumference: result.showCircumference,
+      showArea: result.showArea,
+    );
+
+    // Hide handles after save if showHandles is false
+    if (!result.showHandles) {
+      ref.read(annotateControllerProvider.notifier).deselectAll();
     }
   }
+
 
   Future<void> _promptManualValueForAnnotation(Annotation annotation) async {
     final valueController = TextEditingController(
@@ -1021,6 +1052,21 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
           ],
         ),
         actions: [
+          // Lock button: hidden in readOnly mode (replaced by info icon), toggleable in normal mode
+          if (widget.readOnly)
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 4),
+              child: Icon(Icons.lock, color: Colors.red, size: 20),
+            )
+          else
+            IconButton(
+              tooltip: _isEditLocked ? 'Kilitli — dokunş/kaydırma yapılabilir, düzenleme kapalı' : 'Kilitsiz — düzenleme açık',
+              onPressed: () => setState(() => _isEditLocked = !_isEditLocked),
+              icon: Icon(
+                _isEditLocked ? Icons.lock : Icons.lock_open,
+                color: _isEditLocked ? Colors.orange : null,
+              ),
+            ),
           const ActiveUsersAvatarBar(),
           const SizedBox(width: 4),
           IconButton(
@@ -1206,6 +1252,8 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
             zoom: state.zoom,
             imageBounds: _coordImageBounds,
             imageSize: _coordImageSize,
+            annotations: state.annotations,
+            showGrid: state.showGrid,
           ),
         // Mini Toolbar - collapsed state with sun + last tool
         if (!state.toolbarExpanded && state.inProgress == null)

@@ -7,8 +7,14 @@ import 'package:sunshine_life_hub/features/annotate/annotate_controller.dart';
 
 class AnnotationSettingsDialog extends ConsumerStatefulWidget {
   final Annotation annotation;
+  /// When true, all fields are read-only (view only — no edits allowed)
+  final bool readOnly;
 
-  const AnnotationSettingsDialog({super.key, required this.annotation});
+  const AnnotationSettingsDialog({
+    super.key,
+    required this.annotation,
+    this.readOnly = false,
+  });
 
   @override
   ConsumerState<AnnotationSettingsDialog> createState() => _AnnotationSettingsDialogState();
@@ -200,10 +206,14 @@ class _AnnotationSettingsDialogState extends ConsumerState<AnnotationSettingsDia
                   Container(
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
-                      color: accentColor,
+                      color: widget.readOnly ? Colors.red : accentColor,
                       borderRadius: BorderRadius.circular(12),
                     ),
-                    child: const Icon(Icons.tune, color: Colors.white, size: 22),
+                    child: Icon(
+                      widget.readOnly ? Icons.lock : Icons.tune,
+                      color: Colors.white,
+                      size: 22,
+                    ),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
@@ -211,13 +221,18 @@ class _AnnotationSettingsDialogState extends ConsumerState<AnnotationSettingsDia
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Ölçüm Ayarları',
+                          widget.readOnly ? 'Ölçüm Detayları' : 'Ölçüm Ayarları',
                           style: TextStyle(
                             fontSize: 18,
                             fontWeight: FontWeight.bold,
                             color: Theme.of(context).textTheme.titleLarge?.color,
                           ),
                         ),
+                        if (widget.readOnly)
+                          Text(
+                            'Salt okunur — değişiklik yapılamaz',
+                            style: TextStyle(fontSize: 11, color: Colors.red.shade400),
+                          ),
                       ],
                     ),
                   ),
@@ -248,8 +263,9 @@ class _AnnotationSettingsDialogState extends ConsumerState<AnnotationSettingsDia
                       ),
                       child: TextField(
                         controller: _nameController,
-                        autofocus: widget.annotation.type == AnnotationType.text,
+                        autofocus: widget.annotation.type == AnnotationType.text && !widget.readOnly,
                         enableInteractiveSelection: true,
+                        enabled: !widget.readOnly,
                         decoration: InputDecoration(
                           labelText: widget.annotation.type == AnnotationType.text ? 'Metin İçeriği' : 'Etiket',
                           hintText: 'Örn: Duvar uzunluğu',
@@ -306,6 +322,7 @@ class _AnnotationSettingsDialogState extends ConsumerState<AnnotationSettingsDia
                         controller: _descriptionController,
                         autofocus: false,
                         maxLines: 3,
+                        enabled: !widget.readOnly,
                         decoration: const InputDecoration(
                           hintText: 'Açıklama ekleyin...',
                           border: InputBorder.none,
@@ -799,15 +816,23 @@ class _AnnotationSettingsDialogState extends ConsumerState<AnnotationSettingsDia
                       style: OutlinedButton.styleFrom(
                         padding: const EdgeInsets.symmetric(vertical: 16),
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                        side: BorderSide(color: accentColor, width: 2),
+                        side: BorderSide(color: widget.readOnly ? Colors.red : accentColor, width: 2),
                       ),
-                      child: Text('İptal', style: TextStyle(color: accentColor, fontWeight: FontWeight.w600)),
+                      child: Text(
+                        widget.readOnly ? 'Kapat' : 'İptal',
+                        style: TextStyle(
+                          color: widget.readOnly ? Colors.red : accentColor,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
                     ),
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    flex: 2,
-                    child: ElevatedButton(
+                   const SizedBox(width: 12),
+                   if (!widget.readOnly)
+                   Expanded(
+                     flex: 2,
+                     child: ElevatedButton(
+
                       onPressed: () {
                         final val = double.tryParse(_valueController.text) ?? 0;
                         Navigator.pop(

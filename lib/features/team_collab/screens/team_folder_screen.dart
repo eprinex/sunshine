@@ -9,7 +9,7 @@ import 'package:sunshine_life_hub/features/team_collab/models/team_folder_item.d
 import 'package:sunshine_life_hub/features/team_collab/models/team_model.dart';
 import 'package:sunshine_life_hub/features/team_collab/services/team_storage_service.dart';
 import 'package:sunshine_life_hub/features/team_collab/screens/team_draw_screen.dart';
-import 'package:sunshine_life_hub/features/team_collab/screens/team_3d_draw_screen.dart';
+
 import 'package:sunshine_life_hub/features/team_collab/widgets/team_folder_dialogs.dart';
 
 class TeamFolderScreen extends ConsumerWidget {
@@ -89,11 +89,6 @@ class TeamFolderScreen extends ConsumerWidget {
                   onPressed: () => _showCreateFolderDialog(context, ref),
                   icon: const Icon(Icons.create_new_folder),
                   label: const Text('Klasör'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: () => _createCanvas3dProject(context, ref),
-                  icon: const Icon(Icons.view_in_ar),
-                  label: const Text('3D Kanvas'),
                 ),
                 OutlinedButton.icon(
                   onPressed: () => _createCanvasProject(context, ref),
@@ -229,18 +224,14 @@ class _FolderItemCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final icon = item.isFolder
         ? Icons.folder_rounded
-        : item.isCanvas3d
-            ? Icons.view_in_ar_rounded
-            : item.isCanvas
-                ? Icons.draw_rounded
-                : Icons.image_rounded;
+        : item.isCanvas
+            ? Icons.draw_rounded
+            : Icons.image_rounded;
     final iconColor = item.isFolder && item.colorValue != null
         ? Color(item.colorValue!)
-        : item.isCanvas3d
-            ? const Color(0xFF8B5CF6)
-            : item.isCanvas
-                ? const Color(0xFF6366F1)
-                : const Color(0xFF10B981);
+        : item.isCanvas
+            ? const Color(0xFF6366F1)
+            : const Color(0xFF10B981);
 
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
@@ -299,32 +290,18 @@ class _FolderItemCard extends ConsumerWidget {
             final teamState = ref.read(teamControllerProvider);
             final uid = FirebaseAuth.instance.currentUser?.uid ?? '';
             final role = teamState.activeTeam?.getRole(uid) ?? TeamRole.member;
-            if (item.isCanvas3d) {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => Team3dDrawScreen(
-                    teamId: teamId,
-                    projectId: item.projectId!,
-                    projectName: item.name,
-                    role: role,
-                  ),
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => TeamDrawScreen(
+                  teamId: teamId,
+                  projectId: item.projectId!,
+                  projectName: item.name,
+                  imagePath: item.imagePath,
+                  role: role,
                 ),
-              );
-            } else {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => TeamDrawScreen(
-                    teamId: teamId,
-                    projectId: item.projectId!,
-                    projectName: item.name,
-                    imagePath: item.imagePath,
-                    role: role,
-                  ),
-                ),
-              );
-            }
+              ),
+            );
           }
         },
       ),
@@ -338,9 +315,7 @@ class _FolderItemCard extends ConsumerWidget {
       return parts.join(' • ');
     }
     final parts = <String>[
-      if (item.isCanvas3d)
-        '3D çizim kanvası'
-      else if (item.isCanvas)
+      if (item.isCanvas)
         '2D kanvas'
       else
         'Resim projesi',
