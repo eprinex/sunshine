@@ -61,7 +61,7 @@ class _SpinningDiscState extends State<SpinningDisc> with SingleTickerProviderSt
           ),
           boxShadow: [
             BoxShadow(
-              color: Theme.of(context).colorScheme.primary.withOpacity(0.5),
+              color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.5),
               blurRadius: 12,
               spreadRadius: 2,
             ),

@@ -155,7 +155,7 @@ class _TaskDialogState extends ConsumerState<TaskDialog> {
             if (folders.isNotEmpty) ...[
               const SizedBox(height: 12),
               DropdownButtonFormField<String?>(
-                value: _folder,
+                initialValue: _folder,
                 decoration: const InputDecoration(labelText: 'Klasör', border: OutlineInputBorder()),
                 items: [
                   const DropdownMenuItem(value: null, child: Text('(Klasörsüz)')),

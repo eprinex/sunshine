@@ -43,8 +43,8 @@ class _MemoryGameState extends State<MemoryGame> with TickerProviderStateMixin {
   Timer? _timer;
   int seconds = 0;
   String difficulty = 'Kolay';
-  Map<int, AnimationController> _flipControllers = {};
-  Map<int, AnimationController> _matchControllers = {};
+  final Map<int, AnimationController> _flipControllers = {};
+  final Map<int, AnimationController> _matchControllers = {};
   
   final Map<String, int> difficultySettings = {
     'Kolay': 8,    // 4x4 grid, 8 pairs

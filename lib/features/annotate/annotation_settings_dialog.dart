@@ -1,13 +1,16 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sunshine_life_hub/features/annotate/annotation_model.dart';
 import 'package:sunshine_life_hub/core/units/units.dart';
 import 'package:sunshine_life_hub/core/theme/accent_controller.dart';
-import 'package:sunshine_life_hub/features/annotate/annotate_controller.dart';
+import 'package:sunshine_life_hub/core/utils/geometry_calculator.dart';
+
+/// Hangi slider şu an aktif — diğerleri soluklaşır
+enum _ActiveSlider { none, stroke, fontSize, boxOpacity }
 
 class AnnotationSettingsDialog extends ConsumerStatefulWidget {
   final Annotation annotation;
-  /// When true, all fields are read-only (view only — no edits allowed)
   final bool readOnly;
 
   const AnnotationSettingsDialog({
@@ -17,30 +20,32 @@ class AnnotationSettingsDialog extends ConsumerStatefulWidget {
   });
 
   @override
-  ConsumerState<AnnotationSettingsDialog> createState() => _AnnotationSettingsDialogState();
+  ConsumerState<AnnotationSettingsDialog> createState() =>
+      _AnnotationSettingsDialogState();
 }
 
-class _AnnotationSettingsDialogState extends ConsumerState<AnnotationSettingsDialog> {
-  late TextEditingController _nameController;
-  late TextEditingController _descriptionController;
-  late TextEditingController _valueController;
-  // Measurement controllers — initState'de oluşturulur, build'de yeni controller yaratılmaz
-  late TextEditingController _radiusController;
-  late TextEditingController _diameterController;
-  late TextEditingController _side1Controller;
-  late TextEditingController _side2Controller;
-  late TextEditingController _side3Controller;
-  late TextEditingController _angle1Controller;
-  late TextEditingController _angle2Controller;
-  late TextEditingController _angle3Controller;
-  late UnitType _selectedUnit;
-  late Color _selectedColor;
+class _AnnotationSettingsDialogState
+    extends ConsumerState<AnnotationSettingsDialog> {
+  // controllers
+  late TextEditingController _nameCtrl;
+  late TextEditingController _descCtrl;
+  late TextEditingController _valueCtrl;  // genel ölçüm değeri (line, arrow, vb.)
+  late TextEditingController _radiusCtrl;
+  late TextEditingController _diameterCtrl;
+  late TextEditingController _side1Ctrl;
+  late TextEditingController _side2Ctrl;
+  late TextEditingController _side3Ctrl;
+  late TextEditingController _angle1Ctrl;
+  late TextEditingController _angle2Ctrl;
+  late TextEditingController _angle3Ctrl;
+
+  // state
+  late UnitType _unit;
+  late Color _color;
   late double _strokeWidth;
   late bool _showHandles;
   late LabelPlacement _placement;
-  double _rotation = 0;
-  
-  // Label customization
+  late double _rotation;
   late Color _labelColor;
   late double _labelFontSize;
   late double _labelBoxOpacity;
@@ -48,43 +53,27 @@ class _AnnotationSettingsDialogState extends ConsumerState<AnnotationSettingsDia
   late double _labelBoxPadding;
   late bool _labelSeparate;
   late LabelPlacement _measurementPlacement;
-  
-  // Arrow styles
   late ArrowEndStyle _arrowStartStyle;
   late ArrowEndStyle _arrowEndStyle;
-  
-  // Shape subtypes
   late TriangleSubtype? _triangleSubtype;
-  late QuadrilateralSubtype? _quadrilateralSubtype;
+  late QuadrilateralSubtype? _quadSubtype;
   late PolygonSubtype? _polygonSubtype;
-  
-  // Triangle angle measurements
-  late double _angle1Measurement;
-  late double _angle2Measurement;
-  late double _angle3Measurement;
-  
-  // Rectangle/Square side measurements
-  late double _side1Measurement;
-  late double _side2Measurement;
-  late double _side3Measurement;
-  late double _side4Measurement;
-  
-  // Circle measurements
-  late double _radiusMeasurement;
-  late double _diameterMeasurement;
-  
-  // Circle display options
-  late bool _showRadius;
-  late bool _showCircumference;
-  late bool _showArea;
+  late double _angle1, _angle2, _angle3;
+  late double _side1, _side2, _side3;
+  late double _radius, _diameter;
+  late bool _showRadius, _showCircumference, _showArea;
 
-  final List<Color> _colors = [
-    const Color(0xFF2196F3), // Blue
-    const Color(0xFF4CAF50), // Green
-    const Color(0xFFF44336), // Red
-    const Color(0xFFFF9800), // Orange
-    const Color(0xFF9C27B0), // Purple
-    const Color(0xFFFFEB3B), // Yellow
+  _ActiveSlider _activeSlider = _ActiveSlider.none;
+  bool _isDragging = false; // slider sürüklenirken dialog saydam olur
+  int _colorMode = 0; // 0=çizim rengi, 1=etiket rengi
+
+  static const List<Color> _palette = [
+    Color(0xFFF59E0B),
+    Color(0xFF3B82F6),
+    Color(0xFF10B981),
+    Color(0xFFEF4444),
+    Color(0xFF8B5CF6),
+    Color(0xFFFF8F00),
     Colors.white,
     Colors.black,
   ];
@@ -92,955 +81,902 @@ class _AnnotationSettingsDialogState extends ConsumerState<AnnotationSettingsDia
   @override
   void initState() {
     super.initState();
-    _nameController = TextEditingController(text: widget.annotation.name ?? '');
-    _descriptionController = TextEditingController(text: widget.annotation.description ?? '');
-    _valueController = TextEditingController(text: widget.annotation.label?.split(' ').firstOrNull ?? '');
-    _selectedUnit = widget.annotation.unit ?? UnitType.mm;
-    _selectedColor = Color(widget.annotation.colorValue);
-    _strokeWidth = widget.annotation.strokeWidth;
-    _showHandles = widget.annotation.showHandles;
-    _placement = widget.annotation.labelPlacement;
-    _rotation = widget.annotation.rotation ?? 0;
-    
-    // Label customization
-    _labelColor = widget.annotation.labelColor != null 
-        ? Color(widget.annotation.labelColor!) 
-        : _selectedColor;
-    _labelFontSize = widget.annotation.labelFontSize;
-    _labelBoxOpacity = widget.annotation.labelBoxOpacity;
-    _labelBoxColor = widget.annotation.labelBoxColor != null
-        ? Color(widget.annotation.labelBoxColor!)
-        : Colors.white;
-    _labelBoxPadding = widget.annotation.labelBoxPadding;
-    _labelSeparate = widget.annotation.labelSeparate;
-    _measurementPlacement = widget.annotation.measurementPlacement ?? LabelPlacement.center;
-    
-    // Arrow styles
-    _arrowStartStyle = widget.annotation.arrowStartStyle;
-    _arrowEndStyle = widget.annotation.arrowEndStyle;
-    
-    // Shape subtypes
-    _triangleSubtype = widget.annotation.triangleSubtype;
-    _quadrilateralSubtype = widget.annotation.quadrilateralSubtype;
-    _polygonSubtype = widget.annotation.polygonSubtype;
-    
-    // Triangle angle measurements
-    _angle1Measurement = widget.annotation.angle1Measurement ?? 0.0;
-    _angle2Measurement = widget.annotation.angle2Measurement ?? 0.0;
-    _angle3Measurement = widget.annotation.angle3Measurement ?? 0.0;
-    
-    // Rectangle/Square side measurements
-    _side1Measurement = widget.annotation.side1Measurement ?? 0.0;
-    _side2Measurement = widget.annotation.side2Measurement ?? 0.0;
-    _side3Measurement = widget.annotation.side3Measurement ?? 0.0;
-    _side4Measurement = widget.annotation.side4Measurement ?? 0.0;
-    
-    // Circle measurements
-    _radiusMeasurement = widget.annotation.radiusMeasurement ?? 0.0;
-    _diameterMeasurement = widget.annotation.diameterMeasurement ?? 0.0;
-    
-    // Circle display options
-    _showRadius = widget.annotation.showRadius;
-    _showCircumference = widget.annotation.showCircumference;
-    _showArea = widget.annotation.showArea;
+    final a = widget.annotation;
+    _nameCtrl = TextEditingController(text: a.name ?? '');
+    _descCtrl = TextEditingController(text: a.description ?? '');
+    // Genel değer: label'dan ilk sayıyı al
+    final existingVal = a.label?.split(' ').firstOrNull ?? '';
+    _valueCtrl = TextEditingController(text: existingVal);
+    _unit = a.unit ?? UnitType.cm;
+    _color = Color(a.colorValue);
+    _strokeWidth = a.strokeWidth;
+    _showHandles = a.showHandles;
+    _placement = a.labelPlacement;
+    _rotation = a.rotation ?? 0;
+    _labelColor = a.labelColor != null ? Color(a.labelColor!) : _color;
+    _labelFontSize = a.labelFontSize;
+    _labelBoxOpacity = a.labelBoxOpacity;
+    _labelBoxColor = a.labelBoxColor != null ? Color(a.labelBoxColor!) : Colors.white;
+    _labelBoxPadding = a.labelBoxPadding;
+    _labelSeparate = a.labelSeparate;
+    _measurementPlacement = a.measurementPlacement ?? LabelPlacement.center;
+    _arrowStartStyle = a.arrowStartStyle;
+    _arrowEndStyle = a.arrowEndStyle;
+    _triangleSubtype = a.triangleSubtype;
+    _quadSubtype = a.quadrilateralSubtype;
+    _polygonSubtype = a.polygonSubtype;
+    _angle1 = a.angle1Measurement ?? 0;
+    _angle2 = a.angle2Measurement ?? 0;
+    _angle3 = a.angle3Measurement ?? 0;
+    _side1 = a.side1Measurement ?? 0;
+    _side2 = a.side2Measurement ?? 0;
+    _side3 = a.side3Measurement ?? 0;
+    _radius = a.radiusMeasurement ?? 0;
+    _diameter = a.diameterMeasurement ?? 0;
+    _showRadius = a.showRadius;
+    _showCircumference = a.showCircumference;
+    _showArea = a.showArea;
 
-    // Measurement TextEditingController'ları — build'de yeni controller yaratmamak için burada oluştur
-    _radiusController = TextEditingController(text: _radiusMeasurement > 0 ? _radiusMeasurement.toString() : '');
-    _diameterController = TextEditingController(text: _diameterMeasurement > 0 ? _diameterMeasurement.toString() : '');
-    _side1Controller = TextEditingController(text: _side1Measurement > 0 ? _side1Measurement.toString() : '');
-    _side2Controller = TextEditingController(text: _side2Measurement > 0 ? _side2Measurement.toString() : '');
-    _side3Controller = TextEditingController(text: _side3Measurement > 0 ? _side3Measurement.toString() : '');
-    _angle1Controller = TextEditingController(text: _angle1Measurement > 0 ? _angle1Measurement.toString() : '');
-    _angle2Controller = TextEditingController(text: _angle2Measurement > 0 ? _angle2Measurement.toString() : '');
-    _angle3Controller = TextEditingController(text: _angle3Measurement > 0 ? _angle3Measurement.toString() : '');
+    _radiusCtrl = TextEditingController(text: _radius > 0 ? _radius.toStringAsFixed(2) : '');
+    _diameterCtrl = TextEditingController(text: _diameter > 0 ? _diameter.toStringAsFixed(2) : '');
+    _side1Ctrl = TextEditingController(text: _side1 > 0 ? _side1.toStringAsFixed(2) : '');
+    _side2Ctrl = TextEditingController(text: _side2 > 0 ? _side2.toStringAsFixed(2) : '');
+    _side3Ctrl = TextEditingController(text: _side3 > 0 ? _side3.toStringAsFixed(2) : '');
+    _angle1Ctrl = TextEditingController(text: _angle1 > 0 ? _angle1.toStringAsFixed(1) : '');
+    _angle2Ctrl = TextEditingController(text: _angle2 > 0 ? _angle2.toStringAsFixed(1) : '');
+    _angle3Ctrl = TextEditingController(text: _angle3 > 0 ? _angle3.toStringAsFixed(1) : '');
   }
 
   @override
   void dispose() {
-    _nameController.dispose();
-    _descriptionController.dispose();
-    _valueController.dispose();
-    _radiusController.dispose();
-    _diameterController.dispose();
-    _side1Controller.dispose();
-    _side2Controller.dispose();
-    _side3Controller.dispose();
-    _angle1Controller.dispose();
-    _angle2Controller.dispose();
-    _angle3Controller.dispose();
+    _nameCtrl.dispose(); _descCtrl.dispose(); _valueCtrl.dispose();
+    _radiusCtrl.dispose(); _diameterCtrl.dispose();
+    _side1Ctrl.dispose(); _side2Ctrl.dispose(); _side3Ctrl.dispose();
+    _angle1Ctrl.dispose(); _angle2Ctrl.dispose(); _angle3Ctrl.dispose();
     super.dispose();
   }
 
+  // ---------------------------------------------------------------------------
+  // Helpers
+  // ---------------------------------------------------------------------------
+  AnnotationType get _type => widget.annotation.type;
+  bool get _isCircle    => _type == AnnotationType.circle;
+  bool get _isTriangle  => _type == AnnotationType.triangle;
+  bool get _isRect      => _type == AnnotationType.rectangle;
+  bool get _isArrow     => _type == AnnotationType.arrow;
+  bool get _isText      => _type == AnnotationType.text;
+
+  void _save() {
+    Navigator.pop(
+      context,
+      AnnotationSettingsResult(
+        name: _nameCtrl.text,
+        description: _descCtrl.text,
+        value: double.tryParse(_valueCtrl.text) ?? 0,
+        unit: _unit,
+        color: _color,
+        strokeWidth: _strokeWidth,
+        showHandles: _showHandles,
+        placement: _placement,
+        rotation: _rotation,
+        labelColor: _labelColor,
+        labelFontSize: _labelFontSize,
+        labelBoxOpacity: _labelBoxOpacity,
+        labelBoxColor: _labelBoxColor,
+        labelBoxPadding: _labelBoxPadding,
+        labelSeparate: _labelSeparate,
+        measurementPlacement: _measurementPlacement,
+        arrowStartStyle: _arrowStartStyle,
+        arrowEndStyle: _arrowEndStyle,
+        triangleSubtype: _triangleSubtype,
+        quadrilateralSubtype: _quadSubtype,
+        polygonSubtype: _polygonSubtype,
+        angle1Measurement: _angle1,
+        angle2Measurement: _angle2,
+        angle3Measurement: _angle3,
+        side1Measurement: _side1,
+        side2Measurement: _side2,
+        side3Measurement: _side3,
+        side4Measurement: 0,
+        radiusMeasurement: _radius,
+        diameterMeasurement: _diameter,
+        showRadius: _showRadius,
+        showCircumference: _showCircumference,
+        showArea: _showArea,
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Build
+  // ---------------------------------------------------------------------------
   @override
   Widget build(BuildContext context) {
-    final accentColor = ref.watch(accentControllerProvider);
+    final accent = ref.watch(accentControllerProvider);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bg = isDark ? const Color(0xFF1E1E2E) : Colors.white;
 
-    return Container(
-      constraints: BoxConstraints(
-        maxHeight: MediaQuery.sizeOf(context).height * 0.85,
-      ),
-        decoration: BoxDecoration(
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-          color: Theme.of(context).cardColor,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Sürükleme çubuğu
-            Center(
-              child: Container(
-                margin: const EdgeInsets.only(top: 12, bottom: 4),
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: Colors.grey.withValues(alpha: 0.4),
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: widget.readOnly ? Colors.red : accentColor,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Icon(
-                      widget.readOnly ? Icons.lock : Icons.tune,
-                      color: Colors.white,
-                      size: 22,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          widget.readOnly ? 'Ölçüm Detayları' : 'Ölçüm Ayarları',
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.bold,
-                            color: Theme.of(context).textTheme.titleLarge?.color,
-                          ),
-                        ),
-                        if (widget.readOnly)
-                          Text(
-                            'Salt okunur — değişiklik yapılamaz',
-                            style: TextStyle(fontSize: 11, color: Colors.red.shade400),
-                          ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    onPressed: () => Navigator.pop(context),
-                    icon: const Icon(Icons.close),
-                  ),
-                ],
-              ),
-            ),
-            const Divider(height: 16),
-            
-            Flexible(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // STİL Section
-                    _SectionHeader(icon: Icons.edit, title: 'STİL', color: accentColor),
-                    const SizedBox(height: 12),
-                    Container(
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: Theme.of(context).colorScheme.surface.withOpacity(0.6),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: accentColor.withOpacity(0.3), width: 2),
-                      ),
-                      child: TextField(
-                        controller: _nameController,
-                        autofocus: widget.annotation.type == AnnotationType.text && !widget.readOnly,
-                        enableInteractiveSelection: true,
-                        enabled: !widget.readOnly,
-                        decoration: InputDecoration(
-                          labelText: widget.annotation.type == AnnotationType.text ? 'Metin İçeriği' : 'Etiket',
-                          hintText: 'Örn: Duvar uzunluğu',
-                          border: InputBorder.none,
-                          labelStyle: TextStyle(color: accentColor, fontWeight: FontWeight.w600),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    _buildStrokeWidthSlider(),
-                    const SizedBox(height: 12),
-                    
-                    // Show Handles Switch
-                    Container(
-                      decoration: BoxDecoration(
-                        color: Theme.of(context).colorScheme.surface.withOpacity(0.5),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: accentColor.withOpacity(0.3), width: 2),
-                      ),
-                      child: SwitchListTile(
-                        title: Text(
-                          'Handle\'ları Göster',
-                          style: TextStyle(
-                            fontSize: 14,
-                            color: Theme.of(context).textTheme.bodyMedium?.color,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                        subtitle: Text(
-                          'Kapalıysa sadece çizimi gösterir',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: Theme.of(context).textTheme.bodySmall?.color,
-                          ),
-                        ),
-                        value: _showHandles,
-                        onChanged: (value) => setState(() => _showHandles = value),
-                        activeColor: accentColor,
-                      ),
-                    ),
-                    const SizedBox(height: 20),
-
-                    // AÇIKLAMA Section
-                    _SectionHeader(icon: Icons.description, title: 'AÇIKLAMA', color: accentColor),
-                    const SizedBox(height: 12),
-                    Container(
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: Theme.of(context).colorScheme.surface.withOpacity(0.6),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: accentColor.withOpacity(0.3), width: 2),
-                      ),
-                      child: TextField(
-                        controller: _descriptionController,
-                        autofocus: false,
-                        maxLines: 3,
-                        enabled: !widget.readOnly,
-                        decoration: const InputDecoration(
-                          hintText: 'Açıklama ekleyin...',
-                          border: InputBorder.none,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 20),
-
-                    // RENK Section
-                    _SectionHeader(icon: Icons.palette, title: 'RENK', color: accentColor),
-                    const SizedBox(height: 12),
-                    Wrap(
-                      spacing: 12,
-                      runSpacing: 12,
-                      children: _colors.map((color) => _buildColorButton(color)).toList(),
-                    ),
-                    const SizedBox(height: 20),
-
-                    // ETİKET KONUMU Section
-                    _SectionHeader(icon: Icons.label_important_outline, title: 'ETİKET KONUMU', color: accentColor),
-                    const SizedBox(height: 12),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        _placementChip('Ortada', Icons.my_location, LabelPlacement.center),
-                        _placementChip('Başta', Icons.keyboard_arrow_left, LabelPlacement.start),
-                        _placementChip('Sonda', Icons.keyboard_arrow_right, LabelPlacement.end),
-                        _placementChip('Üstte', Icons.keyboard_arrow_up, LabelPlacement.above),
-                        _placementChip('Altta', Icons.keyboard_arrow_down, LabelPlacement.below),
-                        _placementChip('Solda', Icons.keyboard_double_arrow_left, LabelPlacement.left),
-                        _placementChip('Sağda', Icons.keyboard_double_arrow_right, LabelPlacement.right),
-                      ],
-                    ),
-                    const SizedBox(height: 20),
-
-                    // BİRİM Section
-                    _SectionHeader(icon: Icons.straighten, title: 'BİRİM', color: accentColor),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Container(
-                            padding: const EdgeInsets.all(16),
-                            decoration: BoxDecoration(
-                              color: Theme.of(context).colorScheme.surface.withOpacity(0.6),
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(color: accentColor.withOpacity(0.3), width: 2),
-                            ),
-                            child: TextField(
-                              controller: _valueController,
-                              autofocus: false,
-                              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                              decoration: const InputDecoration(
-                                hintText: 'Değer',
-                                border: InputBorder.none,
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 16),
-                          decoration: BoxDecoration(
-                            color: Theme.of(context).colorScheme.surface.withOpacity(0.6),
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: accentColor.withOpacity(0.3), width: 2),
-                          ),
-                          child: DropdownButton<UnitType>(
-                            value: _selectedUnit,
-                            underline: const SizedBox(),
-                            items: UnitType.values
-                                .map((u) => DropdownMenuItem(
-                                      value: u,
-                                      child: Text(u.label),
-                                    ))
-                                .toList(),
-                            onChanged: (v) {
-                              if (v != null) setState(() => _selectedUnit = v);
-                            },
-                          ),
-                        ),
-                      ],
-                    ),
-
-                    if (widget.annotation.type == AnnotationType.text) ...[
-                      const SizedBox(height: 20),
-                      _SectionHeader(icon: Icons.rotate_right, title: 'YAZI DÖNDÜR', color: accentColor),
-                      const SizedBox(height: 12),
-                      SliderTheme(
-                        data: SliderThemeData(
-                          activeTrackColor: accentColor,
-                          inactiveTrackColor: accentColor.withOpacity(0.3),
-                          thumbColor: accentColor,
-                          overlayColor: accentColor.withOpacity(0.2),
-                        ),
-                        child: Slider(
-                          value: _rotation,
-                          min: -3.14159,
-                          max: 3.14159,
-                          onChanged: (v) => setState(() => _rotation = v),
-                        ),
-                      ),
-                    ],
-                    
-                    // ETİKET ÖZELLEŞTİRME Section
-                    const SizedBox(height: 20),
-                    _SectionHeader(icon: Icons.text_fields, title: 'ETİKET ÖZELLEŞTİRME', color: accentColor),
-                    const SizedBox(height: 12),
-                    
-                    Text('Etiket Yazı Rengi', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Theme.of(context).textTheme.bodyMedium?.color)),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 12,
-                      runSpacing: 12,
-                      children: _colors.map((color) => _buildColorButton(color, isForLabel: true)).toList(),
-                    ),
-                    
-                    const SizedBox(height: 12),
-                    Text('Etiket Yazı Boyutu: ${_labelFontSize.toStringAsFixed(0)}px', 
-                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Theme.of(context).textTheme.bodyMedium?.color)),
-                    SliderTheme(
-                      data: SliderThemeData(
-                        activeTrackColor: accentColor,
-                        inactiveTrackColor: accentColor.withOpacity(0.3),
-                        thumbColor: accentColor,
-                        overlayColor: accentColor.withOpacity(0.2),
-                      ),
-                      child: Slider(
-                        value: _labelFontSize,
-                        min: 10.0,
-                        max: 24.0,
-                        divisions: 14,
-                        onChanged: (v) => setState(() => _labelFontSize = v),
-                      ),
-                    ),
-                    
-                    const SizedBox(height: 12),
-                    Text('Etiket Kutusu Rengi', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Theme.of(context).textTheme.bodyMedium?.color)),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 12,
-                      runSpacing: 12,
-                      children: _colors.map((color) => _buildColorButton(color, isForLabelBox: true)).toList(),
-                    ),
-                    
-                    const SizedBox(height: 12),
-                    Text('Etiket Kutusu Şeffaflık: ${(_labelBoxOpacity * 100).toStringAsFixed(0)}%', 
-                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Theme.of(context).textTheme.bodyMedium?.color)),
-                    SliderTheme(
-                      data: SliderThemeData(
-                        activeTrackColor: accentColor,
-                        inactiveTrackColor: accentColor.withOpacity(0.3),
-                        thumbColor: accentColor,
-                        overlayColor: accentColor.withOpacity(0.2),
-                      ),
-                      child: Slider(
-                        value: _labelBoxOpacity,
-                        min: 0.0,
-                        max: 1.0,
-                        divisions: 20,
-                        onChanged: (v) => setState(() => _labelBoxOpacity = v),
-                      ),
-                    ),
-                    
-                    const SizedBox(height: 12),
-                    Text('Etiket Kutusu İç Boşluk: ${_labelBoxPadding.toStringAsFixed(0)}px', 
-                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Theme.of(context).textTheme.bodyMedium?.color)),
-                    SliderTheme(
-                      data: SliderThemeData(
-                        activeTrackColor: accentColor,
-                        inactiveTrackColor: accentColor.withOpacity(0.3),
-                        thumbColor: accentColor,
-                        overlayColor: accentColor.withOpacity(0.2),
-                      ),
-                      child: Slider(
-                        value: _labelBoxPadding,
-                        min: 4.0,
-                        max: 16.0,
-                        divisions: 12,
-                        onChanged: (v) => setState(() => _labelBoxPadding = v),
-                      ),
-                    ),
-                    
-                    // AYRI ETİKET/ÖLÇÜM Section
-                    const SizedBox(height: 20),
-                    _SectionHeader(icon: Icons.splitscreen, title: 'ETİKET VE ÖLÇÜM AYIRIMI', color: accentColor),
-                    const SizedBox(height: 12),
-                    Container(
-                      decoration: BoxDecoration(
-                        color: Theme.of(context).colorScheme.surface.withOpacity(0.5),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: accentColor.withOpacity(0.3), width: 2),
-                      ),
-                      child: SwitchListTile(
-                        title: Text('Etiket ve Ölçümü Ayrı Göster', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
-                        subtitle: Text('Açıksa etiket ve ölçüm değerini farklı yerlere koyabilirsiniz', style: TextStyle(fontSize: 12)),
-                        value: _labelSeparate,
-                        onChanged: (value) => setState(() => _labelSeparate = value),
-                        activeColor: accentColor,
-                      ),
-                    ),
-                    
-                    if (_labelSeparate) ...[
-                      const SizedBox(height: 12),
-                      Text('Ölçüm Değeri Konumu', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Theme.of(context).textTheme.bodyMedium?.color)),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          _placementChip('Ortada', Icons.my_location, LabelPlacement.center, isForMeasurement: true),
-                          _placementChip('Başta', Icons.keyboard_arrow_left, LabelPlacement.start, isForMeasurement: true),
-                          _placementChip('Sonda', Icons.keyboard_arrow_right, LabelPlacement.end, isForMeasurement: true),
-                          _placementChip('Üstte', Icons.keyboard_arrow_up, LabelPlacement.above, isForMeasurement: true),
-                          _placementChip('Altta', Icons.keyboard_arrow_down, LabelPlacement.below, isForMeasurement: true),
-                          _placementChip('Solda', Icons.keyboard_double_arrow_left, LabelPlacement.left, isForMeasurement: true),
-                          _placementChip('Sağda', Icons.keyboard_double_arrow_right, LabelPlacement.right, isForMeasurement: true),
-                        ],
-                      ),
-                    ],
-                    
-                    // OK UÇLARI Section (sadece arrow tipi için)
-                    if (widget.annotation.type == AnnotationType.arrow) ...[
-                      const SizedBox(height: 20),
-                      _SectionHeader(icon: Icons.arrow_forward, title: 'OK UÇLARI', color: accentColor),
-                      const SizedBox(height: 12),
-                      
-                      Text('Başlangıç Ucu', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Theme.of(context).textTheme.bodyMedium?.color)),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          _arrowStyleChip('Ok', Icons.arrow_back, ArrowEndStyle.arrow, isStart: true),
-                          _arrowStyleChip('Çizgi', Icons.remove, ArrowEndStyle.line, isStart: true),
-                          _arrowStyleChip('Daire', Icons.radio_button_unchecked, ArrowEndStyle.circle, isStart: true),
-                          _arrowStyleChip('Dolu Daire', Icons.circle, ArrowEndStyle.filledCircle, isStart: true),
-                          _arrowStyleChip('Yok', Icons.close, ArrowEndStyle.none, isStart: true),
-                        ],
-                      ),
-                      
-                      const SizedBox(height: 12),
-                      Text('Bitiş Ucu', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Theme.of(context).textTheme.bodyMedium?.color)),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          _arrowStyleChip('Ok', Icons.arrow_forward, ArrowEndStyle.arrow, isStart: false),
-                          _arrowStyleChip('Çizgi', Icons.remove, ArrowEndStyle.line, isStart: false),
-                          _arrowStyleChip('Daire', Icons.radio_button_unchecked, ArrowEndStyle.circle, isStart: false),
-                          _arrowStyleChip('Dolu Daire', Icons.circle, ArrowEndStyle.filledCircle, isStart: false),
-                          _arrowStyleChip('Yok', Icons.close, ArrowEndStyle.none, isStart: false),
-                        ],
-                      ),
-                    ],
-                    
-                    // DAİRE ÖLÇÜMLER Section (sadece circle tipi için)
-                    if (widget.annotation.type == AnnotationType.circle) ...[
-                      const SizedBox(height: 20),
-                      _SectionHeader(icon: Icons.circle_outlined, title: 'DAİRE ÖLÇÜMLER', color: accentColor),
-                      const SizedBox(height: 12),
-                      
-                      CheckboxListTile(
-                        title: const Text('Yarıçap Göster'),
-                        subtitle: const Text('Merkez noktasından kenara çizgi ve yarıçap değeri'),
-                        value: _showRadius,
-                        onChanged: (val) => setState(() => _showRadius = val ?? false),
-                        activeColor: accentColor,
-                      ),
-                      
-                      CheckboxListTile(
-                        title: const Text('Çevre Göster'),
-                        subtitle: const Text('Dairenin çevre uzunluğu'),
-                        value: _showCircumference,
-                        onChanged: (val) => setState(() => _showCircumference = val ?? false),
-                        activeColor: accentColor,
-                      ),
-                      
-                      CheckboxListTile(
-                        title: const Text('Alan Göster'),
-                        subtitle: const Text('Dairenin alanı'),
-                        value: _showArea,
-                        onChanged: (val) => setState(() => _showArea = val ?? false),
-                        activeColor: accentColor,
-                      ),
-                      
-                      // Daire özel ölçümler
-                      const SizedBox(height: 12),
-                      Text('Özel Ölçümler', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Theme.of(context).textTheme.bodyMedium?.color)),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          Flexible(
-                            child: TextField(
-                              decoration: InputDecoration(
-                                labelText: 'Yarıçap',
-                                hintText: '0.0',
-                                border: OutlineInputBorder(),
-                                suffixText: _selectedUnit.label,
-                              ),
-                              keyboardType: TextInputType.numberWithOptions(decimal: true),
-                              controller: _radiusController,
-                              onChanged: (val) => _radiusMeasurement = double.tryParse(val) ?? 0.0,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Flexible(
-                            child: TextField(
-                              decoration: InputDecoration(
-                                labelText: 'Çap',
-                                hintText: '0.0',
-                                border: OutlineInputBorder(),
-                                suffixText: _selectedUnit.label,
-                              ),
-                              keyboardType: TextInputType.numberWithOptions(decimal: true),
-                              controller: _diameterController,
-                              onChanged: (val) => _diameterMeasurement = double.tryParse(val) ?? 0.0,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                    
-                    // ÜÇGEN ÖLÇÜMLER Section (sadece triangle tipi için)
-                    if (widget.annotation.type == AnnotationType.triangle) ...[
-                      const SizedBox(height: 20),
-                      _SectionHeader(icon: Icons.change_history, title: 'ÜÇGEN ÖLÇÜMLER', color: accentColor),
-                      const SizedBox(height: 12),
-                      
-                      Text('Kenar Uzunlukları', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Theme.of(context).textTheme.bodyMedium?.color)),
-                      const SizedBox(height: 8),
-                      Column(
-                        children: [
-                          Row(
-                            children: [
-                              Flexible(
-                                child: TextField(
-                                  decoration: InputDecoration(
-                                    labelText: '1. Kenar',
-                                    hintText: '0.0',
-                                    border: OutlineInputBorder(),
-                                    suffixText: _selectedUnit.label,
-                                  ),
-                                  keyboardType: TextInputType.numberWithOptions(decimal: true),
-                                  controller: _side1Controller,
-                                  onChanged: (val) => _side1Measurement = double.tryParse(val) ?? 0.0,
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Flexible(
-                                child: TextField(
-                                  decoration: InputDecoration(
-                                    labelText: '2. Kenar',
-                                    hintText: '0.0',
-                                    border: OutlineInputBorder(),
-                                    suffixText: _selectedUnit.label,
-                                  ),
-                                  keyboardType: TextInputType.numberWithOptions(decimal: true),
-                                  controller: _side2Controller,
-                                  onChanged: (val) => _side2Measurement = double.tryParse(val) ?? 0.0,
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                          TextField(
-                            decoration: InputDecoration(
-                              labelText: '3. Kenar',
-                              hintText: '0.0',
-                              border: OutlineInputBorder(),
-                              suffixText: _selectedUnit.label,
-                            ),
-                            keyboardType: TextInputType.numberWithOptions(decimal: true),
-                            controller: _side3Controller,
-                            onChanged: (val) => _side3Measurement = double.tryParse(val) ?? 0.0,
-                          ),
-                        ],
-                      ),
-                      
-                      const SizedBox(height: 12),
-                      Text('Açı Ölçümleri', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Theme.of(context).textTheme.bodyMedium?.color)),
-                      const SizedBox(height: 8),
-                      Column(
-                        children: [
-                          Row(
-                            children: [
-                              Flexible(
-                                child: TextField(
-                                  decoration: InputDecoration(
-                                    labelText: '1. Açı',
-                                    hintText: '0.0',
-                                    border: OutlineInputBorder(),
-                                    suffixText: '°',
-                                  ),
-                                  keyboardType: TextInputType.numberWithOptions(decimal: true),
-                                  controller: _angle1Controller,
-                                  onChanged: (val) => _angle1Measurement = double.tryParse(val) ?? 0.0,
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Flexible(
-                                child: TextField(
-                                  decoration: InputDecoration(
-                                    labelText: '2. Açı',
-                                    hintText: '0.0',
-                                    border: OutlineInputBorder(),
-                                    suffixText: '°',
-                                  ),
-                                  keyboardType: TextInputType.numberWithOptions(decimal: true),
-                                  controller: _angle2Controller,
-                                  onChanged: (val) => _angle2Measurement = double.tryParse(val) ?? 0.0,
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                          TextField(
-                            decoration: InputDecoration(
-                              labelText: '3. Açı',
-                              hintText: '0.0',
-                              border: OutlineInputBorder(),
-                              suffixText: '°',
-                            ),
-                            keyboardType: TextInputType.numberWithOptions(decimal: true),
-                            onChanged: (val) => _angle3Measurement = double.tryParse(val) ?? 0.0,
-                            controller: _angle3Controller,
-                          ),
-                        ],
-                      ),
-                    ],
-                    
-                    // KARE/DİKDÖRTGEN ÖLÇÜMLER Section (sadece rectangle tipi için)
-                    if (widget.annotation.type == AnnotationType.rectangle) ...[
-                      const SizedBox(height: 20),
-                      _SectionHeader(icon: Icons.crop_square, title: 'KARE/DİKDÖRTGEN ÖLÇÜMLER', color: accentColor),
-                      const SizedBox(height: 12),
-                      
-                      Text('Kenar Uzunlukları', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Theme.of(context).textTheme.bodyMedium?.color)),
-                      const SizedBox(height: 8),
-                      Column(
-                        children: [
-                          Row(
-                            children: [
-                              Flexible(
-                                child: TextField(
-                                  decoration: InputDecoration(
-                                    labelText: 'Genişlik',
-                                    hintText: '0.0',
-                                    border: OutlineInputBorder(),
-                                    suffixText: _selectedUnit.label,
-                                  ),
-                                  keyboardType: TextInputType.numberWithOptions(decimal: true),
-                                  onChanged: (val) => _side1Measurement = double.tryParse(val) ?? 0.0,
-                                  controller: _side1Controller,
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Flexible(
-                                child: TextField(
-                                  decoration: InputDecoration(
-                                    labelText: 'Yükseklik',
-                                    hintText: '0.0',
-                                    border: OutlineInputBorder(),
-                                    suffixText: _selectedUnit.label,
-                                  ),
-                                  keyboardType: TextInputType.numberWithOptions(decimal: true),
-                                  onChanged: (val) => _side2Measurement = double.tryParse(val) ?? 0.0,
-                                  controller: _side2Controller,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-            // Action Buttons
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () => Navigator.pop(context),
-                      style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 16),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                        side: BorderSide(color: widget.readOnly ? Colors.red : accentColor, width: 2),
-                      ),
-                      child: Text(
-                        widget.readOnly ? 'Kapat' : 'İptal',
-                        style: TextStyle(
-                          color: widget.readOnly ? Colors.red : accentColor,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ),
-                   const SizedBox(width: 12),
-                   if (!widget.readOnly)
-                   Expanded(
-                     flex: 2,
-                     child: ElevatedButton(
-
-                      onPressed: () {
-                        final val = double.tryParse(_valueController.text) ?? 0;
-                        Navigator.pop(
-                          context,
-                          AnnotationSettingsResult(
-                            name: _nameController.text,
-                            description: _descriptionController.text,
-                            value: val,
-                            unit: _selectedUnit,
-                            color: _selectedColor,
-                            strokeWidth: _strokeWidth,
-                            showHandles: _showHandles,
-                            placement: _placement,
-                            rotation: _rotation,
-                            labelColor: _labelColor,
-                            labelFontSize: _labelFontSize,
-                            labelBoxOpacity: _labelBoxOpacity,
-                            labelBoxColor: _labelBoxColor,
-                            labelBoxPadding: _labelBoxPadding,
-                            labelSeparate: _labelSeparate,
-                            measurementPlacement: _measurementPlacement,
-                            arrowStartStyle: _arrowStartStyle,
-                            arrowEndStyle: _arrowEndStyle,
-                            triangleSubtype: _triangleSubtype,
-                            quadrilateralSubtype: _quadrilateralSubtype,
-                            polygonSubtype: _polygonSubtype,
-                            angle1Measurement: _angle1Measurement,
-                            angle2Measurement: _angle2Measurement,
-                            angle3Measurement: _angle3Measurement,
-                            side1Measurement: _side1Measurement,
-                            side2Measurement: _side2Measurement,
-                            side3Measurement: _side3Measurement,
-                            side4Measurement: _side4Measurement,
-                            radiusMeasurement: _radiusMeasurement,
-                            diameterMeasurement: _diameterMeasurement,
-                            showRadius: _showRadius,
-                            showCircumference: _showCircumference,
-                            showArea: _showArea,
-                          ),
-                        );
-                      },
-                      style: ElevatedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 16),
-                        backgroundColor: accentColor,
-                        foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                      ),
-                      child: const Text('Kaydet', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white)),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-    );
-  }
-
-  Widget _buildStrokeWidthSlider() {
-    final accentColor = ref.watch(accentControllerProvider);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Kalınlık: ${_strokeWidth.toStringAsFixed(1)}px',
-          style: TextStyle(
-            fontSize: 13,
-            color: Theme.of(context).textTheme.bodySmall?.color,
-          ),
-        ),
-        SliderTheme(
-          data: SliderThemeData(
-            activeTrackColor: accentColor,
-            inactiveTrackColor: accentColor.withOpacity(0.3),
-            thumbColor: accentColor,
-            overlayColor: accentColor.withOpacity(0.2),
-          ),
-          child: Slider(
-            value: _strokeWidth,
-            min: 1.0,
-            max: 10.0,
-            divisions: 18,
-            onChanged: (v) => setState(() => _strokeWidth = v),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildColorButton(Color color, {bool isForLabel = false, bool isForLabelBox = false}) {
-    final isSelected = isForLabel 
-        ? _labelColor == color 
-        : isForLabelBox 
-            ? _labelBoxColor == color 
-            : _selectedColor == color;
-    return GestureDetector(
-      onTap: () => setState(() {
-        if (isForLabel) {
-          _labelColor = color;
-        } else if (isForLabelBox) {
-          _labelBoxColor = color;
-        } else {
-          _selectedColor = color;
-        }
-      }),
+    return AnimatedOpacity(
+      duration: const Duration(milliseconds: 180),
+      opacity: _isDragging ? 0.15 : 1.0,
       child: Container(
-        width: 48,
-        height: 48,
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.92),
         decoration: BoxDecoration(
-          color: color,
-          shape: BoxShape.circle,
-          border: Border.all(
-            color: isSelected
-                ? ref.watch(accentControllerProvider)
-                : (Theme.of(context).brightness == Brightness.dark
-                    ? Colors.grey.shade700
-                    : Colors.grey.shade300),
-            width: isSelected ? 4 : 2,
-          ),
-          boxShadow: isSelected
-              ? [BoxShadow(color: color.withOpacity(0.5), blurRadius: 8, spreadRadius: 2)]
-              : null,
+          color: bg,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
         ),
-        child: isSelected
-            ? const Icon(Icons.check, color: Colors.white, size: 24)
-            : null,
-      ),
-    );
-  }
-
-  Widget _placementChip(String label, IconData icon, LabelPlacement placement, {bool isForMeasurement = false}) {
-    final isSelected = isForMeasurement ? _measurementPlacement == placement : _placement == placement;
-    final accentColor = ref.watch(accentControllerProvider);
-    return ChoiceChip(
-      selected: isSelected,
-      onSelected: (_) => setState(() {
-        if (isForMeasurement) {
-          _measurementPlacement = placement;
-        } else {
-          _placement = placement;
-        }
-      }),
-      label: Row(
+      child: Column(
         mainAxisSize: MainAxisSize.min,
-        children: [Icon(icon, size: 16), const SizedBox(width: 4), Text(label)],
+        children: [
+          // drag handle
+          Container(
+            margin: const EdgeInsets.only(top: 12, bottom: 0),
+            width: 36, height: 4,
+            decoration: BoxDecoration(
+              color: Colors.grey.withValues(alpha: 0.4),
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+          // header
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 10, 12, 0),
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(9),
+                  decoration: BoxDecoration(
+                    color: widget.readOnly ? Colors.red : accent,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(
+                    widget.readOnly ? Icons.lock : Icons.tune,
+                    color: Colors.white, size: 20,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(child: Text(
+                  widget.readOnly ? 'Ölçüm Detayları' : 'Ayarlar',
+                  style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+                )),
+                IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close)),
+              ],
+            ),
+          ),
+          const Divider(height: 14),
+          // scrollable body
+          Flexible(
+            child: SingleChildScrollView(
+              padding: EdgeInsets.fromLTRB(16, 0, 16, 8 + MediaQuery.viewInsetsOf(context).bottom),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // ── ÖNIZLEME + HIZLI SLIDERLAR ──────────────────────────
+                  _buildQuickPanel(accent, isDark),
+                  const SizedBox(height: 16),
+                  // ── LABEL / TEXT ─────────────────────────────────────────
+                  _buildLabelField(accent),
+                  const SizedBox(height: 10),
+                  // ── AÇIKLAMA ─────────────────────────────────────────────
+                  _buildDescField(accent),
+                  const SizedBox(height: 16),
+                  // ── ETİKET KONUMU ─────────────────────────────────────────
+                  if (!_isText) ...[
+                    _sectionLabel('Etiket Konumu', Icons.label_outline, accent),
+                    const SizedBox(height: 8),
+                    _buildPlacementWrap(accent),
+                    const SizedBox(height: 16),
+                  ],
+                  // ── YAZI DÖNDÜR (text only) ───────────────────────────────
+                  if (_isText) ...[
+                    _sectionLabel('Döndür', Icons.rotate_right, accent),
+                    _buildRotationSlider(accent),
+                    const SizedBox(height: 16),
+                  ],
+                  // ── BİRİM + DEĞER (kare/üçgen/daire hariç) ───────────
+                  if (!_isCircle && !_isTriangle && !_isRect) ...[
+                    _sectionLabel('Ölçüm', Icons.straighten, accent),
+                    const SizedBox(height: 8),
+                    _buildUnitRow(accent),
+                    const SizedBox(height: 8),
+                    _buildValueField(accent),
+                    const SizedBox(height: 16),
+                  ],
+                  // ── ŞEKLE ÖZEL ÖLÇÜMLER ───────────────────────────────────
+                  if (_isCircle) _buildCircleMeasurements(accent),
+                  if (_isTriangle) _buildTriangleMeasurements(accent),
+                  if (_isRect) _buildRectMeasurements(accent),
+                  // ── OK UÇLARI ────────────────────────────────────────────
+                  if (_isArrow) ...[
+                    _sectionLabel('Ok Uçları', Icons.arrow_forward, accent),
+                    const SizedBox(height: 8),
+                    _buildArrowStyles(accent),
+                    const SizedBox(height: 16),
+                  ],
+                  // ── HANDLES TOGGLE ────────────────────────────────────────
+                  _buildHandlesToggle(accent),
+                  const SizedBox(height: 16),
+                ],
+              ),
+            ),
+          ),
+          // ── BUTONLAR ──────────────────────────────────────────────────────
+          _buildActionButtons(accent),
+        ],
       ),
-      selectedColor: accentColor.withOpacity(0.2),
-      labelStyle: TextStyle(
-        color: Theme.of(context).textTheme.bodyMedium?.color,
-        fontWeight: FontWeight.w600,
+      ), // AnimatedOpacity child Container
+    ); // AnimatedOpacity
+  }
+
+  // ---------------------------------------------------------------------------
+  // HIZLI ÖNİZLEME PANEL — şeffaflık, kalınlık, yazı boyutu + renk önizleme
+  // ---------------------------------------------------------------------------
+  Widget _buildQuickPanel(Color accent, bool isDark) {
+    final dimmed = _activeSlider != _ActiveSlider.none;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF2A2A3E) : const Color(0xFFF4F4F8),
+        borderRadius: BorderRadius.circular(16),
       ),
-      side: BorderSide(color: isSelected ? accentColor : Colors.grey.withOpacity(0.4)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Önizleme satırı — şekil + label mini önizlemesi
+          Row(
+            children: [
+              _buildShapePreview(),
+              const SizedBox(width: 12),
+              Expanded(child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    _nameCtrl.text.isEmpty ? 'Etiket yok' : _nameCtrl.text,
+                    style: TextStyle(
+                      color: _labelColor,
+                      fontSize: _labelFontSize.clamp(11, 18),
+                      fontWeight: FontWeight.w600,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 6),
+                  // ── Renk modu toggle ──────────────────────────────────
+                  Row(children: [
+                    _colorModeTab('Çizim', _colorMode == 0, accent, () => setState(() => _colorMode = 0)),
+                    const SizedBox(width: 6),
+                    _colorModeTab('Etiket', _colorMode == 1, accent, () => setState(() => _colorMode = 1)),
+                  ]),
+                  const SizedBox(height: 6),
+                  // Renk paleti — seçilen mod için renk güncellenir
+                  Wrap(
+                    spacing: 6, runSpacing: 6,
+                    children: _palette.map((c) {
+                      final sel = _colorMode == 0 ? _color == c : _labelColor == c;
+                      return GestureDetector(
+                        onTap: () => setState(() {
+                          if (_colorMode == 0) { _color = c; } else { _labelColor = c; }
+                        }),
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 150),
+                          width: sel ? 30 : 24,
+                          height: sel ? 30 : 24,
+                          decoration: BoxDecoration(
+                            color: c,
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: sel ? accent : Colors.grey.withValues(alpha: 0.4),
+                              width: sel ? 3 : 1.5,
+                            ),
+                            boxShadow: sel ? [BoxShadow(color: c.withValues(alpha: 0.5), blurRadius: 6)] : null,
+                          ),
+                          child: sel ? Icon(Icons.check, size: 14,
+                            color: c == Colors.white ? Colors.black : Colors.white) : null,
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                ],
+              )),
+            ],
+          ),
+          const SizedBox(height: 14),
+          // ── Kalınlık slider ──────────────────────────────────────────────
+          _buildQuickSlider(
+            label: 'Kalınlık',
+            value: _strokeWidth,
+            min: 1, max: 10,
+            active: _activeSlider == _ActiveSlider.stroke,
+            dimmed: dimmed && _activeSlider != _ActiveSlider.stroke,
+            onStart: () => setState(() { _activeSlider = _ActiveSlider.stroke; _isDragging = true; }),
+            onEnd: () => setState(() { _activeSlider = _ActiveSlider.none; _isDragging = false; }),
+            onChanged: (v) => setState(() => _strokeWidth = v),
+            valueLabel: '${_strokeWidth.toStringAsFixed(1)}px',
+            accent: accent,
+          ),
+          // ── Yazı boyutu slider ───────────────────────────────────────────
+          _buildQuickSlider(
+            label: 'Yazı',
+            value: _labelFontSize,
+            min: 10, max: 24,
+            active: _activeSlider == _ActiveSlider.fontSize,
+            dimmed: dimmed && _activeSlider != _ActiveSlider.fontSize,
+            onStart: () => setState(() { _activeSlider = _ActiveSlider.fontSize; _isDragging = true; }),
+            onEnd: () => setState(() { _activeSlider = _ActiveSlider.none; _isDragging = false; }),
+            onChanged: (v) => setState(() => _labelFontSize = v),
+            valueLabel: '${_labelFontSize.toStringAsFixed(0)}px',
+            accent: accent,
+          ),
+          // ── Şeffaflık slider ─────────────────────────────────────────────
+          _buildQuickSlider(
+            label: 'Şeffaflık',
+            value: _labelBoxOpacity,
+            min: 0, max: 1,
+            active: _activeSlider == _ActiveSlider.boxOpacity,
+            dimmed: dimmed && _activeSlider != _ActiveSlider.boxOpacity,
+            onStart: () => setState(() { _activeSlider = _ActiveSlider.boxOpacity; _isDragging = true; }),
+            onEnd: () => setState(() { _activeSlider = _ActiveSlider.none; _isDragging = false; }),
+            onChanged: (v) => setState(() => _labelBoxOpacity = v),
+            valueLabel: '${(_labelBoxOpacity * 100).toStringAsFixed(0)}%',
+            accent: accent,
+          ),
+        ],
+      ),
     );
   }
-  
-  Widget _arrowStyleChip(String label, IconData icon, ArrowEndStyle style, {required bool isStart}) {
-    final isSelected = isStart ? _arrowStartStyle == style : _arrowEndStyle == style;
-    final accentColor = ref.watch(accentControllerProvider);
-    return ChoiceChip(
-      selected: isSelected,
-      onSelected: (_) => setState(() {
-        if (isStart) {
-          _arrowStartStyle = style;
-        } else {
-          _arrowEndStyle = style;
-        }
-      }),
-      label: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [Icon(icon, size: 16), const SizedBox(width: 4), Text(label)],
+
+  // Şeklin mini önizlemesi
+  Widget _buildShapePreview() {
+    return SizedBox(
+      width: 64, height: 64,
+      child: CustomPaint(
+        painter: _ShapePreviewPainter(
+          type: _type,
+          color: _color,
+          strokeWidth: _strokeWidth,
+          opacity: _labelBoxOpacity,
+        ),
       ),
-      selectedColor: accentColor.withOpacity(0.2),
-      labelStyle: TextStyle(
-        color: Theme.of(context).textTheme.bodyMedium?.color,
-        fontWeight: FontWeight.w600,
-      ),
-      side: BorderSide(color: isSelected ? accentColor : Colors.grey.withOpacity(0.4)),
     );
   }
-}
 
-class _SectionHeader extends StatelessWidget {
-  final IconData icon;
-  final String title;
-  final Color color;
+  Widget _buildQuickSlider({
+    required String label,
+    required double value,
+    required double min,
+    required double max,
+    required bool active,
+    required bool dimmed,
+    required VoidCallback onStart,
+    required VoidCallback onEnd,
+    required ValueChanged<double> onChanged,
+    required String valueLabel,
+    required Color accent,
+  }) {
+    return AnimatedOpacity(
+      duration: const Duration(milliseconds: 200),
+      opacity: dimmed ? 0.25 : 1.0,
+      child: AnimatedScale(
+        duration: const Duration(milliseconds: 150),
+        scale: active ? 1.04 : 1.0,
+        child: Container(
+          margin: const EdgeInsets.symmetric(vertical: 3),
+          padding: EdgeInsets.symmetric(horizontal: 10, vertical: active ? 10 : 6),
+          decoration: BoxDecoration(
+            color: active ? accent.withValues(alpha: 0.12) : Colors.transparent,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: active ? accent : Colors.transparent, width: 1.5,
+            ),
+          ),
+          child: Row(
+            children: [
+              SizedBox(width: 56, child: Text(label,
+                style: TextStyle(fontSize: 12, fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                  color: active ? accent : null))),
+              Expanded(
+                child: SliderTheme(
+                  data: SliderThemeData(
+                    trackHeight: active ? 6 : 3,
+                    activeTrackColor: accent,
+                    inactiveTrackColor: accent.withValues(alpha: 0.2),
+                    thumbColor: accent,
+                    overlayColor: accent.withValues(alpha: 0.15),
+                    thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 9),
+                  ),
+                  child: Slider(
+                    value: value, min: min, max: max,
+                    onChangeStart: (_) => onStart(),
+                    onChangeEnd: (_) => onEnd(),
+                    onChanged: onChanged,
+                  ),
+                ),
+              ),
+              SizedBox(width: 40, child: Text(valueLabel,
+                textAlign: TextAlign.right,
+                style: TextStyle(fontSize: 12, color: accent, fontWeight: FontWeight.w600))),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
-  const _SectionHeader({required this.icon, required this.title, required this.color});
+  // ---------------------------------------------------------------------------
+  // Label / description / unit
+  // ---------------------------------------------------------------------------
+  Widget _buildLabelField(Color accent) {
+    return TextField(
+      controller: _nameCtrl,
+      enabled: !widget.readOnly,
+      autofocus: _isText && !widget.readOnly,
+      onChanged: (_) => setState(() {}),
+      decoration: InputDecoration(
+        labelText: _isText ? 'Metin' : 'Etiket',
+        hintText: 'Örn: Duvar uzunluğu',
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(color: accent.withValues(alpha: 0.4)),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(color: accent, width: 2),
+        ),
+      ),
+    );
+  }
 
-  @override
-  Widget build(BuildContext context) {
+  Widget _buildDescField(Color accent) {
+    return TextField(
+      controller: _descCtrl,
+      enabled: !widget.readOnly,
+      maxLines: 2,
+      decoration: InputDecoration(
+        labelText: 'Açıklama',
+        hintText: 'İsteğe bağlı...',
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(color: accent.withValues(alpha: 0.3)),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(color: accent, width: 2),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildUnitRow(Color accent) {
+    return Row(
+      children: UnitType.values.map((u) {
+        final sel = _unit == u;
+        return Padding(
+          padding: const EdgeInsets.only(right: 8),
+          child: ChoiceChip(
+            label: Text(u.label),
+            selected: sel,
+            onSelected: (_) => setState(() => _unit = u),
+            selectedColor: accent.withValues(alpha: 0.18),
+            side: BorderSide(color: sel ? accent : Colors.grey.withValues(alpha: 0.35)),
+            labelStyle: TextStyle(fontWeight: sel ? FontWeight.w700 : FontWeight.normal,
+              color: sel ? accent : null),
+          ),
+        );
+      }).toList(),
+    );
+  }
+
+  Widget _buildValueField(Color accent) {
+    return TextField(
+      controller: _valueCtrl,
+      enabled: !widget.readOnly,
+      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      decoration: InputDecoration(
+        labelText: 'Değer',
+        hintText: '0.0',
+        suffixText: _unit.label,
+        isDense: true,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(10),
+          borderSide: BorderSide(color: accent.withValues(alpha: 0.35)),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(10),
+          borderSide: BorderSide(color: accent, width: 1.5),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRotationSlider(Color accent) {
+    return SliderTheme(
+      data: SliderThemeData(
+        activeTrackColor: accent,
+        inactiveTrackColor: accent.withValues(alpha: 0.25),
+        thumbColor: accent,
+      ),
+      child: Slider(
+        value: _rotation, min: -math.pi, max: math.pi,
+        onChanged: (v) => setState(() => _rotation = v),
+        label: '${(_rotation * 180 / math.pi).toStringAsFixed(0)}°',
+      ),
+    );
+  }
+
+  Widget _buildPlacementWrap(Color accent) {
+    final placements = [
+      (LabelPlacement.center, 'Orta', Icons.my_location),
+      (LabelPlacement.above,  'Üst',  Icons.keyboard_arrow_up),
+      (LabelPlacement.below,  'Alt',  Icons.keyboard_arrow_down),
+      (LabelPlacement.start,  'Baş',  Icons.keyboard_arrow_left),
+      (LabelPlacement.end,    'Son',  Icons.keyboard_arrow_right),
+      (LabelPlacement.left,   'Sol',  Icons.keyboard_double_arrow_left),
+      (LabelPlacement.right,  'Sağ',  Icons.keyboard_double_arrow_right),
+    ];
+    return Wrap(spacing: 6, runSpacing: 6, children: placements.map((item) {
+      final p = item.$1;
+      final lbl = item.$2;
+      final ic = item.$3;
+      final sel = _placement == p;
+      return GestureDetector(
+        onTap: () => setState(() => _placement = p),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 130),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            color: sel ? accent.withValues(alpha: 0.15) : null,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: sel ? accent : Colors.grey.withValues(alpha: 0.3)),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(ic, size: 14, color: sel ? accent : null),
+            const SizedBox(width: 4),
+            Text(lbl, style: TextStyle(fontSize: 12, color: sel ? accent : null, fontWeight: sel ? FontWeight.w700 : FontWeight.normal)),
+          ]),
+        ),
+      );
+    }).toList());
+  }
+
+  Widget _buildHandlesToggle(Color accent) {
     return Row(
       children: [
-        Icon(icon, color: color, size: 20),
-        const SizedBox(width: 8),
-        Text(
-          title,
-          style: TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.bold,
-            color: color,
-            letterSpacing: 0.5,
-          ),
+        Expanded(child: Text('Handle\'ları Göster',
+          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500))),
+        Switch.adaptive(
+          value: _showHandles,
+          onChanged: widget.readOnly ? null : (v) => setState(() => _showHandles = v),
+          activeThumbColor: accent,
         ),
       ],
     );
   }
+
+  Widget _buildActionButtons(Color accent) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(16, 4, 16, MediaQuery.viewInsetsOf(context).bottom + 16),
+      child: Row(
+        children: [
+          Expanded(child: OutlinedButton(
+            onPressed: () => Navigator.pop(context),
+            style: OutlinedButton.styleFrom(
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              side: BorderSide(color: widget.readOnly ? Colors.red : accent, width: 1.5),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+            child: Text(widget.readOnly ? 'Kapat' : 'İptal',
+              style: TextStyle(color: widget.readOnly ? Colors.red : accent, fontWeight: FontWeight.w600)),
+          )),
+          if (!widget.readOnly) ...[
+            const SizedBox(width: 12),
+            Expanded(flex: 2, child: ElevatedButton(
+              onPressed: _save,
+              style: ElevatedButton.styleFrom(
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                backgroundColor: accent,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+              child: const Text('Kaydet', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+            )),
+          ],
+        ],
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Şekle özel ölçümler
+  // ---------------------------------------------------------------------------
+  Widget _buildCircleMeasurements(Color accent) {
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      _sectionLabel('Daire Ölçümleri', Icons.circle_outlined, accent),
+      const SizedBox(height: 8),
+      // Birim
+      _buildUnitRow(accent),
+      const SizedBox(height: 10),
+      Row(children: [
+        Expanded(child: _measureField('Yarıçap', _radiusCtrl, accent, suffix: _unit.label,
+          onChanged: (val) {
+            _radius = double.tryParse(val) ?? 0;
+            if (_radius > 0) {
+              _diameter = GeometryCalculator.calculateDiameter(_radius);
+              _diameterCtrl.text = _diameter.toStringAsFixed(2);
+            }
+          })),
+        const SizedBox(width: 8),
+        Expanded(child: _measureField('Çap', _diameterCtrl, accent, suffix: _unit.label,
+          onChanged: (val) {
+            _diameter = double.tryParse(val) ?? 0;
+            if (_diameter > 0) {
+              _radius = GeometryCalculator.calculateRadius(_diameter);
+              _radiusCtrl.text = _radius.toStringAsFixed(2);
+            }
+          })),
+      ]),
+      const SizedBox(height: 10),
+      _toggleRow('Yarıçap göster', _showRadius, accent, (v) => setState(() => _showRadius = v)),
+      _toggleRow('Çevre göster', _showCircumference, accent, (v) => setState(() => _showCircumference = v)),
+      _toggleRow('Alan göster', _showArea, accent, (v) => setState(() => _showArea = v)),
+      const SizedBox(height: 16),
+    ]);
+  }
+
+  Widget _buildTriangleMeasurements(Color accent) {
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      _sectionLabel('Üçgen Ölçümleri', Icons.change_history, accent),
+      const SizedBox(height: 8),
+      _buildUnitRow(accent),
+      const SizedBox(height: 10),
+      Row(children: [
+        Expanded(child: _measureField('1. Kenar', _side1Ctrl, accent, suffix: _unit.label,
+          onChanged: (v) => _side1 = double.tryParse(v) ?? 0)),
+        const SizedBox(width: 8),
+        Expanded(child: _measureField('2. Kenar', _side2Ctrl, accent, suffix: _unit.label,
+          onChanged: (v) => _side2 = double.tryParse(v) ?? 0)),
+      ]),
+      const SizedBox(height: 8),
+      _measureField('3. Kenar', _side3Ctrl, accent, suffix: _unit.label,
+        onChanged: (v) => _side3 = double.tryParse(v) ?? 0),
+      const SizedBox(height: 10),
+      Row(children: [
+        Expanded(child: _measureField('1. Açı', _angle1Ctrl, accent, suffix: '°',
+          onChanged: (v) {
+            _angle1 = double.tryParse(v) ?? 0;
+            if (_angle1 > 0 && _angle2 > 0) {
+              final a3 = GeometryCalculator.calculateThirdAngle(_angle1, _angle2);
+              if (a3 != null) { _angle3 = a3; _angle3Ctrl.text = a3.toStringAsFixed(1); }
+            }
+          })),
+        const SizedBox(width: 8),
+        Expanded(child: _measureField('2. Açı', _angle2Ctrl, accent, suffix: '°',
+          onChanged: (v) {
+            _angle2 = double.tryParse(v) ?? 0;
+            if (_angle1 > 0 && _angle2 > 0) {
+              final a3 = GeometryCalculator.calculateThirdAngle(_angle1, _angle2);
+              if (a3 != null) { _angle3 = a3; _angle3Ctrl.text = a3.toStringAsFixed(1); }
+            }
+          })),
+      ]),
+      const SizedBox(height: 8),
+      _measureField('3. Açı (oto)', _angle3Ctrl, accent, suffix: '°',
+        onChanged: (v) => _angle3 = double.tryParse(v) ?? 0),
+      const SizedBox(height: 16),
+    ]);
+  }
+
+  Widget _buildRectMeasurements(Color accent) {
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      _sectionLabel('Kare / Dikdörtgen', Icons.crop_square, accent),
+      const SizedBox(height: 8),
+      _buildUnitRow(accent),
+      const SizedBox(height: 10),
+      Row(children: [
+        Expanded(child: _measureField('Genişlik', _side1Ctrl, accent, suffix: _unit.label,
+          onChanged: (v) => _side1 = double.tryParse(v) ?? 0)),
+        const SizedBox(width: 8),
+        Expanded(child: _measureField('Yükseklik', _side2Ctrl, accent, suffix: _unit.label,
+          onChanged: (v) => _side2 = double.tryParse(v) ?? 0)),
+      ]),
+      const SizedBox(height: 16),
+    ]);
+  }
+
+  Widget _buildArrowStyles(Color accent) {
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Text('Başlangıç', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+      const SizedBox(height: 6),
+      _arrowChips(accent, isStart: true),
+      const SizedBox(height: 10),
+      const Text('Bitiş', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+      const SizedBox(height: 6),
+      _arrowChips(accent, isStart: false),
+      const SizedBox(height: 16),
+    ]);
+  }
+
+  Widget _arrowChips(Color accent, {required bool isStart}) {
+    final styles = [
+      (ArrowEndStyle.arrow, 'Ok', Icons.arrow_forward),
+      (ArrowEndStyle.line, 'Çizgi', Icons.remove),
+      (ArrowEndStyle.circle, 'Daire', Icons.radio_button_unchecked),
+      (ArrowEndStyle.filledCircle, 'Dolu', Icons.circle),
+      (ArrowEndStyle.none, 'Yok', Icons.close),
+    ];
+    return Wrap(spacing: 6, runSpacing: 6, children: styles.map((item) {
+      final s = item.$1;
+      final lbl = item.$2;
+      final ic = item.$3;
+      final sel = isStart ? _arrowStartStyle == s : _arrowEndStyle == s;
+      return GestureDetector(
+        onTap: () => setState(() => isStart ? _arrowStartStyle = s : _arrowEndStyle = s),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            color: sel ? accent.withValues(alpha: 0.15) : null,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: sel ? accent : Colors.grey.withValues(alpha: 0.3)),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(ic, size: 14, color: sel ? accent : null),
+            const SizedBox(width: 4),
+            Text(lbl, style: TextStyle(fontSize: 12, color: sel ? accent : null,
+              fontWeight: sel ? FontWeight.w700 : FontWeight.normal)),
+          ]),
+        ),
+      );
+    }).toList());
+  }
+
+  // ---------------------------------------------------------------------------
+  // Utility widgets
+  // ---------------------------------------------------------------------------
+  Widget _measureField(String label, TextEditingController ctrl, Color accent,
+      {String? suffix, required ValueChanged<String> onChanged}) {
+    return TextField(
+      controller: ctrl,
+      enabled: !widget.readOnly,
+      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      onChanged: onChanged,
+      decoration: InputDecoration(
+        labelText: label,
+        hintText: '0.0',
+        suffixText: suffix,
+        isDense: true,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(10),
+          borderSide: BorderSide(color: accent, width: 1.5),
+        ),
+      ),
+    );
+  }
+
+  Widget _toggleRow(String label, bool value, Color accent, ValueChanged<bool> onChanged) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(children: [
+        Expanded(child: Text(label, style: const TextStyle(fontSize: 13))),
+        Switch.adaptive(value: value, onChanged: widget.readOnly ? null : onChanged,
+          activeThumbColor: accent),
+      ]),
+    );
+  }
+
+  Widget _sectionLabel(String title, IconData icon, Color accent) {
+    return Row(children: [
+      Icon(icon, size: 16, color: accent),
+      const SizedBox(width: 6),
+      Text(title, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: accent)),
+    ]);
+  }
+
+  Widget _colorModeTab(String label, bool active, Color accent, VoidCallback onTap) {
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        decoration: BoxDecoration(
+          color: active ? accent : Colors.transparent,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: active ? accent : Colors.grey.withValues(alpha: 0.4)),
+        ),
+        child: Text(label, style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+          color: active ? Colors.white : null,
+        )),
+      ),
+    );
+  }
 }
 
+// ---------------------------------------------------------------------------
+// Şeklin 64×64 mini önizlemesi — renk/kalınlık/şeffaflık anlık yansır
+// ---------------------------------------------------------------------------
+class _ShapePreviewPainter extends CustomPainter {
+  final AnnotationType type;
+  final Color color;
+  final double strokeWidth;
+  final double opacity;
+
+  const _ShapePreviewPainter({
+    required this.type,
+    required this.color,
+    required this.strokeWidth,
+    required this.opacity,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color.withValues(alpha: opacity.clamp(0.2, 1.0))
+      ..strokeWidth = strokeWidth.clamp(1.0, 8.0)
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round;
+
+    final cx = size.width / 2;
+    final cy = size.height / 2;
+    final r  = size.width * 0.38;
+
+    switch (type) {
+      case AnnotationType.circle:
+        canvas.drawCircle(Offset(cx, cy), r, paint);
+        break;
+      case AnnotationType.rectangle:
+      case AnnotationType.note:
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            Rect.fromCenter(center: Offset(cx, cy), width: r * 1.8, height: r * 1.3),
+            const Radius.circular(4),
+          ), paint);
+        break;
+      case AnnotationType.triangle:
+        final path = Path()
+          ..moveTo(cx, cy - r)
+          ..lineTo(cx + r * 0.85, cy + r * 0.55)
+          ..lineTo(cx - r * 0.85, cy + r * 0.55)
+          ..close();
+        canvas.drawPath(path, paint);
+        break;
+      case AnnotationType.arrow:
+        canvas.drawLine(Offset(cx - r, cy), Offset(cx + r * 0.6, cy), paint);
+        canvas.drawLine(Offset(cx + r * 0.6, cy), Offset(cx + r * 0.2, cy - r * 0.35), paint);
+        canvas.drawLine(Offset(cx + r * 0.6, cy), Offset(cx + r * 0.2, cy + r * 0.35), paint);
+        break;
+      case AnnotationType.line:
+      case AnnotationType.dimension:
+      case AnnotationType.dashedLine:
+        canvas.drawLine(Offset(cx - r, cy), Offset(cx + r, cy), paint);
+        break;
+      case AnnotationType.text:
+        final tp = TextPainter(
+          text: TextSpan(text: 'Aa',
+            style: TextStyle(color: color.withValues(alpha: opacity.clamp(0.2, 1.0)),
+              fontSize: 22, fontWeight: FontWeight.bold)),
+          textDirection: TextDirection.ltr,
+        )..layout();
+        tp.paint(canvas, Offset(cx - tp.width / 2, cy - tp.height / 2));
+        break;
+      default:
+        // Genel: küçük daire
+        canvas.drawCircle(Offset(cx, cy), r * 0.5, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_ShapePreviewPainter old) =>
+      old.color != color || old.strokeWidth != strokeWidth || old.opacity != opacity || old.type != type;
+}
+
+// ---------------------------------------------------------------------------
+// Result model
+// ---------------------------------------------------------------------------
 class AnnotationSettingsResult {
   final String name;
   final String description;
@@ -1076,7 +1012,7 @@ class AnnotationSettingsResult {
   final bool showCircumference;
   final bool showArea;
 
-  AnnotationSettingsResult({
+  const AnnotationSettingsResult({
     required this.name,
     required this.description,
     required this.value,
@@ -1095,20 +1031,24 @@ class AnnotationSettingsResult {
     required this.measurementPlacement,
     required this.arrowStartStyle,
     required this.arrowEndStyle,
-    this.triangleSubtype,
-    this.quadrilateralSubtype,
-    this.polygonSubtype,
-    this.angle1Measurement = 0.0,
-    this.angle2Measurement = 0.0,
-    this.angle3Measurement = 0.0,
-    this.side1Measurement = 0.0,
-    this.side2Measurement = 0.0,
-    this.side3Measurement = 0.0,
-    this.side4Measurement = 0.0,
-    this.radiusMeasurement = 0.0,
-    this.diameterMeasurement = 0.0,
-    this.showRadius = false,
-    this.showCircumference = false,
-    this.showArea = false,
+    required this.triangleSubtype,
+    required this.quadrilateralSubtype,
+    required this.polygonSubtype,
+    required this.angle1Measurement,
+    required this.angle2Measurement,
+    required this.angle3Measurement,
+    required this.side1Measurement,
+    required this.side2Measurement,
+    required this.side3Measurement,
+    required this.side4Measurement,
+    required this.radiusMeasurement,
+    required this.diameterMeasurement,
+    required this.showRadius,
+    required this.showCircumference,
+    required this.showArea,
   });
 }
+
+// ---------------------------------------------------------------------------
+// (Section header removed — unused)
+// ---------------------------------------------------------------------------

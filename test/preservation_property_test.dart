@@ -1,5 +1,4 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:test/test.dart' as test_lib;
 
 /// **Validates: Requirements 3.1, 3.2, 3.3, 3.4, 3.5**
 /// 

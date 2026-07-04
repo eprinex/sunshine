@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:firebase_storage/firebase_storage.dart';
 import 'package:sunshine_life_hub/services/backup/backup_service.dart';
 import 'package:sunshine_life_hub/services/backup/restore_service.dart';
 import 'package:sunshine_life_hub/models/backup/progress_info.dart';
@@ -7,6 +8,9 @@ import 'package:sunshine_life_hub/models/backup/backup_metadata.dart';
 import 'package:sunshine_life_hub/widgets/backup_progress_indicator.dart';
 import 'package:sunshine_life_hub/widgets/backup_dialogs.dart';
 import 'package:intl/intl.dart';
+import 'package:sunshine_life_hub/features/annotate/folder_storage_service.dart';
+import 'package:sunshine_life_hub/services/backup/firestore_service.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class BackupScreen extends ConsumerStatefulWidget {
   const BackupScreen({super.key});
@@ -22,17 +26,35 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
   bool _isLoading = false;
   ProgressInfo? _currentProgress;
   BackupMetadata? _lastBackupInfo;
+  int _backupFrequency = -1; // -1 = Manuel, diğerleri saniye cinsinden
+  bool _wifiOnly = true;
 
   @override
   void initState() {
     super.initState();
     _initServices();
+    _loadSettings();
+  }
+
+  Future<void> _loadSettings() async {
+    final prefs = await SharedPreferences.getInstance();
+    setState(() {
+      _backupFrequency = prefs.getInt('backup_frequency_seconds') ?? -1;
+      _wifiOnly = prefs.getBool('backup_wifi_only') ?? true;
+    });
   }
 
   Future<void> _initServices() async {
-    _backupService = await BackupService.getInstance();
-    _restoreService = RestoreService.getInstance();
-    await _loadLastBackupInfo();
+    final backupService = await BackupService.getInstance();
+    final restoreService = RestoreService.getInstance();
+    
+    if (mounted) {
+      setState(() {
+        _backupService = backupService;
+        _restoreService = restoreService;
+      });
+      _loadLastBackupInfo();
+    }
   }
 
   Future<void> _loadLastBackupInfo() async {
@@ -48,6 +70,44 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     if (_backupService == null) {
       _showSnackBar('Servis başlatılıyor, lütfen bekleyin...', isError: true);
       return;
+    }
+
+    // Güvenlik Kontrolü: 0 proje varken yedekleme yapıp bulutu silmeyi engelle
+    final folderService = FolderStorageService();
+    final localProjects = await folderService.loadAll();
+    
+    if (localProjects.isEmpty) {
+      final restoreService = RestoreService.getInstance();
+      final hasBackup = await restoreService.hasCloudBackup().timeout(
+        const Duration(seconds: 15),
+        onTimeout: () => false,
+      );
+      
+      if (hasBackup && mounted) {
+        final confirm = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Dikkat! Veri Kaybı Riski', style: TextStyle(color: Colors.red)),
+            content: const Text(
+              'Cihazınızda hiç çizim/proje bulunmuyor ancak bulutta yedeğiniz var.\n\n'
+              'Şimdi yedekleme yaparsanız buluttaki verileriniz boş bir yedekle silinecektir.\n'
+              'Bunu yapmak istediğinize emin misiniz?',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('İptal'),
+              ),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('Evet, Yedekle (Verileri Sil)', style: TextStyle(color: Colors.white)),
+              ),
+            ],
+          ),
+        );
+        if (confirm != true) return;
+      }
     }
 
     setState(() {
@@ -97,14 +157,63 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       return;
     }
 
-    // Onay dialog'u göster
-    final confirmed = await RestoreConfirmDialog.show(
-      context,
-      backupInfo: _lastBackupInfo,
-    );
-    if (confirmed != true) return;
+    setState(() => _isLoading = true);
+    final snapshots = await _restoreService!.getAvailableSnapshots();
+    setState(() => _isLoading = false);
 
-    if (!mounted) return;
+    CloudBackupData? snapshotData;
+
+    if (snapshots.isEmpty) {
+      // Eskiden kalan sadece Firestore yedeği varsa veya hiç yedek yoksa
+      final confirmed = await RestoreConfirmDialog.show(
+        context,
+        backupInfo: _lastBackupInfo,
+      );
+      if (confirmed != true) return;
+    } else {
+      // Yeni versiyon yedekleme noktaları var
+      final selectedSnapshot = await showDialog<Reference?>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Geri Yükleme Noktası Seçin'),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: ListView.builder(
+              shrinkWrap: true,
+              itemCount: snapshots.length,
+              itemBuilder: (context, index) {
+                final ref = snapshots[index];
+                final rawName = ref.name.replaceAll('backup_', '').replaceAll('.json', '');
+                return ListTile(
+                  leading: const Icon(Icons.history, color: Colors.blue),
+                  title: Text(rawName.replaceAll('_', ' ')),
+                  onTap: () => Navigator.pop(ctx, ref),
+                );
+              },
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, null),
+              child: const Text('İptal'),
+            ),
+          ],
+        ),
+      );
+      if (selectedSnapshot == null) return;
+
+      setState(() {
+        _isLoading = true;
+        _currentProgress = ProgressInfo(operation: 'restore', current: 0, total: 10, currentItem: 'İndiriliyor...');
+      });
+
+      snapshotData = await _restoreService!.downloadSnapshot(selectedSnapshot);
+      if (snapshotData == null) {
+        setState(() => _isLoading = false);
+        _showSnackBar('Yedek indirilemedi!', isError: true);
+        return;
+      }
+    }
 
     setState(() {
       _isLoading = true;
@@ -119,6 +228,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
           }
         },
         clearLocalData: false,
+        snapshotData: snapshotData,
       );
 
       if (!mounted) return;
@@ -264,6 +374,83 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                                 ],
                               ),
                             ],
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 24),
+                    
+                    // Yedekleme Ayarları
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Yedekleme Ayarları',
+                              style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            const SizedBox(height: 16),
+                            
+                            // Otomatik yedekleme sıklığı
+                            Row(
+                              children: [
+                                const Icon(Icons.schedule, size: 20),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Text(
+                                    'Otomatik Yedekleme Sıklığı',
+                                    style: Theme.of(context).textTheme.bodyMedium,
+                                  ),
+                                ),
+                                DropdownButton<int>(
+                                  value: _backupFrequency,
+                                  items: const [
+                                    DropdownMenuItem(value: 15, child: Text('15 sn')),
+                                    DropdownMenuItem(value: 60, child: Text('1 dk')),
+                                    DropdownMenuItem(value: 300, child: Text('5 dk')),
+                                    DropdownMenuItem(value: -1, child: Text('Manuel')),
+                                  ],
+                                  onChanged: (value) async {
+                                    if (value != null) {
+                                      final prefs = await SharedPreferences.getInstance();
+                                      await prefs.setInt('backup_frequency_seconds', value);
+                                      setState(() => _backupFrequency = value);
+                                      _showSnackBar(
+                                        value == -1 
+                                          ? 'Otomatik yedekleme kapatıldı'
+                                          : 'Yedekleme sıklığı güncellendi: ${value}s',
+                                        isError: false,
+                                      );
+                                    }
+                                  },
+                                ),
+                              ],
+                            ),
+                            const Divider(height: 24),
+                            
+                            // WiFi-only option
+                            SwitchListTile(
+                              contentPadding: EdgeInsets.zero,
+                              secondary: const Icon(Icons.wifi),
+                              title: const Text('Sadece WiFi\'de Yedekle'),
+                              subtitle: const Text('Mobil veri kullanımını engelle'),
+                              value: _wifiOnly,
+                              onChanged: (value) async {
+                                final prefs = await SharedPreferences.getInstance();
+                                await prefs.setBool('backup_wifi_only', value);
+                                setState(() => _wifiOnly = value);
+                                _showSnackBar(
+                                  value 
+                                    ? 'WiFi-only modu aktif'
+                                    : 'Tüm ağlarda yedekleme aktif',
+                                  isError: false,
+                                );
+                              },
+                            ),
                           ],
                         ),
                       ),

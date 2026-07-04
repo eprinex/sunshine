@@ -1,7 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sunshine_life_hub/features/auth/providers/auth_provider.dart';
-import 'package:sunshine_life_hub/features/auth/models/google_user_model.dart';
 import 'test_setup.dart';
 
 /// **Property 2: Preservation** - Non-CloudAuthScreen Sign-In Flows Unchanged

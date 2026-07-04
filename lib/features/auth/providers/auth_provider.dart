@@ -84,7 +84,7 @@ class AuthNotifier extends Notifier<AuthState> {
       if (googleUser != null) {
         state = AuthState(isAuthenticated: true, user: googleUser);
         // Kullanıcıyı Firestore'a kaydet
-        ProjectShareService.registerCurrentUser().catchError((_) {});
+        ProjectShareService.registerCurrentUser().catchError((_) => null);
       } else {
         // Create user model from Firebase user data
         final userModel = GoogleUserModel(
@@ -95,7 +95,7 @@ class AuthNotifier extends Notifier<AuthState> {
           signInTime: DateTime.now(),
         );
         state = AuthState(isAuthenticated: true, user: userModel);
-        ProjectShareService.registerCurrentUser().catchError((_) {});
+        ProjectShareService.registerCurrentUser().catchError((_) => null);
       }
     } catch (e) {
       // If sync fails, maintain current state but log error
@@ -107,26 +107,33 @@ class AuthNotifier extends Notifier<AuthState> {
     state = state.copyWith(isLoading: true);
     
     try {
-      // First check Firebase Auth state if available
+      // Firebase Auth persistently stores the session — check it first.
       if (_firebaseAuth != null) {
         final firebaseUser = _firebaseAuth!.currentUser;
         if (firebaseUser != null) {
-          // Firebase user exists, try to sync with Google Sign-In
-          final googleUser = await _authService.signInSilently();
+          // Firebase has a valid session. Build the user model directly.
+          // Try Google silent sign-in for fresh profile data, but don't
+          // block on it — Firebase session is sufficient to be authenticated.
+          final googleUser = await _authService.signInSilently().catchError((_) => null);
           if (googleUser != null) {
-            // Both Firebase and Google are authenticated
             state = AuthState(isAuthenticated: true, user: googleUser);
-            return;
           } else {
-            // Firebase authenticated but Google Sign-In failed
-            // Create user from Firebase data and try to refresh Google tokens
-            await _syncWithFirebaseUser(firebaseUser);
-            return;
+            // Firebase session valid but Google silent sign-in unavailable.
+            // Reconstruct user from Firebase data (no re-login needed).
+            final userModel = GoogleUserModel(
+              id: firebaseUser.uid,
+              email: firebaseUser.email ?? '',
+              displayName: firebaseUser.displayName ?? '',
+              photoUrl: firebaseUser.photoURL,
+              signInTime: DateTime.now(),
+            );
+            state = AuthState(isAuthenticated: true, user: userModel);
           }
+          return;
         }
       }
       
-      // No Firebase user or Firebase not available, try Google Sign-In
+      // No Firebase user, fall back to Google silent sign-in
       final user = await _authService.signInSilently();
       if (user != null) {
         state = AuthState(isAuthenticated: true, user: user);
@@ -136,6 +143,10 @@ class AuthNotifier extends Notifier<AuthState> {
     } catch (e) {
       state = AuthState(error: e.toString());
     }
+  }
+
+  Future<void> syncFromFirebaseUser(User firebaseUser) async {
+    await _syncWithFirebaseUser(firebaseUser);
   }
 
   Future<void> signIn() async {
@@ -163,7 +174,7 @@ class AuthNotifier extends Notifier<AuthState> {
         
         state = AuthState(isAuthenticated: true, user: user);
         
-        ProjectShareService.registerCurrentUser().catchError((_) {});
+        ProjectShareService.registerCurrentUser().catchError((_) => null);
       } else {
         state = const AuthState();
       }

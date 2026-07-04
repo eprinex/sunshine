@@ -64,39 +64,7 @@ class ProfileScreen extends ConsumerWidget {
               ),
             ),
           ),
-          const SizedBox(height: 32),
-          
-          // Sync Status Card
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Senkronizasyon',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  ListTile(
-                    leading: const Icon(Icons.sync),
-                    title: const Text('Son Senkronizasyon'),
-                    subtitle: const Text('Henüz senkronize edilmedi'),
-                    trailing: IconButton(
-                      icon: const Icon(Icons.refresh),
-                      onPressed: () {
-                        // Manual sync
-                      },
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
+
           
           // Sign Out Button
           ElevatedButton.icon(

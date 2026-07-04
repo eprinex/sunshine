@@ -1,11 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../widgets/sync_status_widget.dart';
-import '../widgets/sync_status_indicator.dart';
 import '../widgets/offline_status_indicator.dart';
 import '../widgets/error_recovery_widget.dart';
 import 'system_validation_screen.dart';
-import '../services/data_sync_engine.dart';
 import '../services/offline_queue_manager.dart' as offline;
 import '../services/error_recovery_manager.dart';
 import '../interfaces/cloud_interfaces.dart';

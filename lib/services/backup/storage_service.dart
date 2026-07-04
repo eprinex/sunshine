@@ -283,9 +283,64 @@ class StorageService {
       await compressedFile.writeAsBytes(compressedBytes);
 
       return compressedFile;
-    } catch (e) {
-      // If anything fails, fall back to original file
-      return file;
+    } catch (e, stackTrace) {
+      BackupLogger.error('Image compression failed', e, stackTrace);
+      return file; // Fallback to original
     }
+  }
+
+  /// Create a JSON snapshot of all backup metadata
+  Future<void> createJsonSnapshot(String jsonString, String timestamp) async {
+    if (_userId == null) throw Exception('User not authenticated');
+    final storagePath = 'users/$_userId/snapshots/backup_$timestamp.json';
+    BackupLogger.info('Creating JSON snapshot: $storagePath');
+    
+    await _retryHandler.execute(
+      operation: () async {
+        final ref = _storage.ref(storagePath);
+        await ref.putString(jsonString);
+      },
+      operationName: 'createJsonSnapshot',
+    );
+  }
+
+  /// List available JSON snapshots (sorted descending by name/timestamp)
+  Future<List<Reference>> listJsonSnapshots() async {
+    if (_userId == null) throw Exception('User not authenticated');
+    final storagePath = 'users/$_userId/snapshots/';
+    
+    return await _retryHandler.execute(
+      operation: () async {
+        final ref = _storage.ref(storagePath);
+        final result = await ref.listAll();
+        final items = result.items.toList();
+        // Sort descending so newest is first
+        items.sort((a, b) => b.name.compareTo(a.name));
+        return items;
+      },
+      operationName: 'listJsonSnapshots',
+    );
+  }
+
+  /// Download a specific JSON snapshot
+  Future<String> downloadJsonSnapshot(Reference ref) async {
+    return await _retryHandler.execute(
+      operation: () async {
+        final data = await ref.getData();
+        if (data == null) throw Exception('Snapshot data is null');
+        return String.fromCharCodes(data);
+      },
+      operationName: 'downloadJsonSnapshot',
+    );
+  }
+  
+  /// Delete a snapshot
+  Future<void> deleteSnapshot(Reference ref) async {
+    await _retryHandler.execute(
+      operation: () async {
+        await ref.delete();
+      },
+      operationName: 'deleteSnapshot',
+    );
   }
 }

@@ -1,4 +1,5 @@
 /// Enum definitions for backup system
+library;
 
 enum BackupType { full, delta }
 

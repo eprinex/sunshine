@@ -4,7 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sunshine_life_hub/core/config/app_bootstrap.dart';
+import 'package:sunshine_life_hub/services/backup/restore_service.dart';
+import 'package:sunshine_life_hub/widgets/backup_dialogs.dart';
 
 class SplashScreen extends ConsumerStatefulWidget {
   const SplashScreen({super.key});
@@ -91,8 +94,55 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
         return;
       }
 
+      // Check if onboarding is completed
+      final prefs = await SharedPreferences.getInstance();
+      final onboardingCompleted =
+          prefs.getBool('onboarding_completed') ?? false;
+
+      if (!onboardingCompleted) {
+        if (!mounted) return;
+        context.go('/onboarding');
+        return;
+      }
+
+      if (!mounted) return;
       final loggedIn = FirebaseAuth.instance.currentUser != null;
-      context.go(loggedIn ? '/' : '/cloud-auth');
+
+      if (!loggedIn) {
+        context.go('/cloud-auth');
+        return;
+      }
+
+      // Logged in: check backup
+      final hasRestoredBefore =
+          prefs.getBool('backup_restore_checked') ?? false;
+
+      if (!hasRestoredBefore) {
+        try {
+          final restoreService = RestoreService.getInstance();
+          final hasBackup = await restoreService.hasCloudBackup().timeout(
+            const Duration(seconds: 15),
+            onTimeout: () => false,
+          );
+
+          if (hasBackup && mounted) {
+            final metadata = await restoreService.getBackupMetadata();
+            if (metadata != null) {
+              final shouldRestore = await FirstTimeBackupFoundDialog.show(
+                context,
+                metadata,
+              );
+
+              if (shouldRestore == true) {
+                await restoreService.restoreAll(onProgress: (_) {});
+              }
+            }
+          }
+        } catch (_) {}
+        await prefs.setBool('backup_restore_checked', true);
+      }
+
+      if (mounted) context.go('/');
     });
   }
 
@@ -240,9 +290,9 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
                               letterSpacing: 8,
                               color: isDark
                                   ? Colors.amber.shade100.withValues(alpha: 0.7)
-                                  : const Color(0xFFBF360C).withValues(
-                                      alpha: 0.8,
-                                    ),
+                                  : const Color(
+                                      0xFFBF360C,
+                                    ).withValues(alpha: 0.8),
                             ),
                           ),
                         ],

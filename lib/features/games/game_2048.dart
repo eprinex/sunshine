@@ -19,7 +19,7 @@ class _Game2048State extends State<Game2048>
   bool won = false;
 
   late AnimationController _moveController;
-  List<_TileAnimation> _animations = [];
+  final List<_TileAnimation> _animations = [];
 
   @override
   void initState() {

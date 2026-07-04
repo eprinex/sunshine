@@ -81,7 +81,9 @@ class InteractivePainter extends CustomPainter {
       case AnnotationType.freehand:
         if (ann.points.length >= 2) {
           final path = Path()..moveTo(ann.points.first.dx, ann.points.first.dy);
-          for (int i = 1; i < ann.points.length; i++) path.lineTo(ann.points[i].dx, ann.points[i].dy);
+          for (int i = 1; i < ann.points.length; i++) {
+            path.lineTo(ann.points[i].dx, ann.points[i].dy);
+          }
           canvas.drawPath(path, paint);
         }
       case AnnotationType.dashedLine:
@@ -100,7 +102,9 @@ class InteractivePainter extends CustomPainter {
       case AnnotationType.polyline:
         if (ann.points.length >= 2) {
           final path = Path()..moveTo(ann.points.first.dx, ann.points.first.dy);
-          for (int i = 1; i < ann.points.length; i++) path.lineTo(ann.points[i].dx, ann.points[i].dy);
+          for (int i = 1; i < ann.points.length; i++) {
+            path.lineTo(ann.points[i].dx, ann.points[i].dy);
+          }
           canvas.drawPath(path, paint);
         }
       case AnnotationType.line:
@@ -131,42 +135,194 @@ class InteractivePainter extends CustomPainter {
 
   void _drawLabel(Canvas canvas, Annotation ann) {
     if (ann.type == AnnotationType.text) return;
+
+    // ── Şekle özel kenar ölçümleri — kenarlara yerleştir ──────────────────
+    if (ann.type == AnnotationType.triangle && ann.points.length >= 3) {
+      _drawTriangleMeasurements(canvas, ann);
+    } else if (ann.type == AnnotationType.rectangle && ann.points.length >= 2) {
+      _drawRectMeasurements(canvas, ann);
+    } else if (ann.type == AnnotationType.circle && ann.points.length >= 2) {
+      _drawCircleMeasurements(canvas, ann);
+    }
+
+    // ── Etiket (name / label) — labelPlacement konumuna ──────────────────
     final parts = <String>[];
     if (ann.name != null && ann.name!.isNotEmpty) parts.add(ann.name!);
     if (ann.label != null && ann.label!.isNotEmpty) parts.add(ann.label!);
     if (parts.isEmpty) return;
+
     final pos = _labelPos(ann);
     if (pos == null) return;
+    _drawTextBox(canvas, ann, parts.join('\n'), pos);
+  }
+
+  /// Dikdörtgen: genişlik alt kenara, yükseklik sağ kenara
+  void _drawRectMeasurements(Canvas canvas, Annotation ann) {
+    if (ann.points.length < 2) return;
+    final r = Rect.fromPoints(ann.points[0], ann.points[1]);
+    final unit = ann.unit?.label ?? '';
+
+    if ((ann.side1Measurement ?? 0) > 0) {
+      // Genişlik: alt kenar ortası, biraz aşağıya
+      final pos = Offset(r.center.dx, r.bottom + 16 / zoom);
+      _drawTextBox(canvas, ann, '${ann.side1Measurement!.toStringAsFixed(1)} $unit'.trim(), pos,
+          small: true);
+    }
+    if ((ann.side2Measurement ?? 0) > 0) {
+      // Yükseklik: sağ kenar ortası, biraz sağa
+      final pos = Offset(r.right + 16 / zoom, r.center.dy);
+      _drawTextBox(canvas, ann, '${ann.side2Measurement!.toStringAsFixed(1)} $unit'.trim(), pos,
+          small: true);
+    }
+  }
+
+  /// Üçgen: kenar ölçümleri her kenarın orta noktasına, açılar köşe yakınına
+  void _drawTriangleMeasurements(Canvas canvas, Annotation ann) {
+    if (ann.points.length < 3) return;
+    final p0 = ann.points[0];
+    final p1 = ann.points[1];
+    final p2 = ann.points[2];
+    final unit = ann.unit?.label ?? '';
+    const offset = 14.0;
+
+    // Kenar orta noktaları — kenarın dışına doğru kaydır
+    void drawSide(Offset a, Offset b, double? val, String label) {
+      if ((val ?? 0) <= 0) return;
+      final mid = Offset((a.dx + b.dx) / 2, (a.dy + b.dy) / 2);
+      // Merkeze göre dışa doğru normal
+      final centroid = Offset((p0.dx + p1.dx + p2.dx) / 3, (p0.dy + p1.dy + p2.dy) / 3);
+      final dir = mid - centroid;
+      final len = dir.distance;
+      final norm = len > 0 ? dir / len : const Offset(0, -1);
+      final pos = mid + norm * (offset / zoom);
+      _drawTextBox(canvas, ann, '${val!.toStringAsFixed(1)} $unit'.trim(), pos, small: true);
+    }
+
+    drawSide(p0, p1, ann.side1Measurement, 'K1');
+    drawSide(p1, p2, ann.side2Measurement, 'K2');
+    drawSide(p2, p0, ann.side3Measurement, 'K3');
+
+    // Açılar köşe yakınına
+    void drawAngle(Offset vertex, double? val) {
+      if ((val ?? 0) <= 0) return;
+      final centroid = Offset((p0.dx + p1.dx + p2.dx) / 3, (p0.dy + p1.dy + p2.dy) / 3);
+      final dir = vertex - centroid;
+      final len = dir.distance;
+      final norm = len > 0 ? dir / len : const Offset(0, -1);
+      final pos = vertex + norm * (18 / zoom);
+      _drawTextBox(canvas, ann, '${val!.toStringAsFixed(1)}°', pos, small: true);
+    }
+
+    drawAngle(p0, ann.angle1Measurement);
+    drawAngle(p1, ann.angle2Measurement);
+    drawAngle(p2, ann.angle3Measurement);
+  }
+
+  /// Daire: yarıçap/çap/çevre/alan
+  void _drawCircleMeasurements(Canvas canvas, Annotation ann) {
+    if (ann.points.length < 2) return;
+    final c = ann.points[0];
+    final r = (ann.points[1] - c).distance;
+    final unit = ann.unit?.label ?? '';
+
+    if (ann.showRadius && (ann.radiusMeasurement ?? 0) > 0) {
+      // Yarıçap: merkez-sağ üstü çizgisi ortası
+      final midR = Offset(c.dx + r / 2, c.dy - 12 / zoom);
+      _drawTextBox(canvas, ann, 'r=${ann.radiusMeasurement!.toStringAsFixed(1)} $unit'.trim(), midR, small: true);
+      canvas.drawLine(c, Offset(c.dx + r, c.dy),
+          Paint()..color = Color(ann.colorValue).withValues(alpha: 0.5)..strokeWidth = ann.strokeWidth * 0.6..style = PaintingStyle.stroke);
+    }
+    if (ann.showCircumference) {
+      final circ = 2 * pi * r;
+      _drawTextBox(canvas, ann, 'Ç=${circ.toStringAsFixed(1)} $unit'.trim(),
+          Offset(c.dx, c.dy + r + 20 / zoom), small: true);
+    }
+    if (ann.showArea) {
+      final area = pi * r * r;
+      _drawTextBox(canvas, ann, 'A=${area.toStringAsFixed(1)} $unit²'.trim(),
+          Offset(c.dx, c.dy + r + 36 / zoom), small: true);
+    }
+  }
+
+  /// Ortak metin kutusu çizici
+  void _drawTextBox(Canvas canvas, Annotation ann, String text, Offset pos, {bool small = false}) {
+    if (text.isEmpty) return;
+    final fontSize = small
+        ? (ann.labelFontSize * 0.85 / zoom).clamp(7.0, 14.0)
+        : (ann.labelFontSize / zoom).clamp(8.0, 24.0);
     final tp = TextPainter(
-      text: TextSpan(text: parts.join('\n'), style: TextStyle(
-        color: ann.labelColor != null ? Color(ann.labelColor!) : Color(ann.colorValue),
-        fontSize: ann.labelFontSize / zoom, fontWeight: FontWeight.bold)),
-      textDirection: TextDirection.ltr, textAlign: TextAlign.center,
+      text: TextSpan(
+        text: text,
+        style: TextStyle(
+          color: ann.labelColor != null ? Color(ann.labelColor!) : Color(ann.colorValue),
+          fontSize: fontSize,
+          fontWeight: FontWeight.bold,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+      textAlign: TextAlign.center,
     )..layout();
     final pad = ann.labelBoxPadding / zoom;
-    final box = Rect.fromCenter(center: pos, width: tp.width + pad*2, height: tp.height + pad*2);
+    final box = Rect.fromCenter(center: pos, width: tp.width + pad * 2, height: tp.height + pad * 2);
     if (ann.labelBoxOpacity > 0) {
-      final bg = ann.labelBoxColor != null ? Color(ann.labelBoxColor!).withValues(alpha: ann.labelBoxOpacity) : Colors.white.withValues(alpha: ann.labelBoxOpacity);
-      canvas.drawRRect(RRect.fromRectAndRadius(box, Radius.circular(4/zoom)), Paint()..color = bg);
+      final bg = ann.labelBoxColor != null
+          ? Color(ann.labelBoxColor!).withValues(alpha: ann.labelBoxOpacity)
+          : Colors.white.withValues(alpha: ann.labelBoxOpacity);
+      canvas.drawRRect(RRect.fromRectAndRadius(box, Radius.circular(4 / zoom)), Paint()..color = bg);
     }
-    tp.paint(canvas, Offset(pos.dx - tp.width/2, pos.dy - tp.height/2));
+    tp.paint(canvas, Offset(pos.dx - tp.width / 2, pos.dy - tp.height / 2));
   }
 
   Offset? _labelPos(Annotation ann) {
     if (ann.points.isEmpty) return null;
+    
+    // Şekil merkezi/referans noktası
+    Offset center;
+    double halfW = 0, halfH = 0;
     switch (ann.type) {
       case AnnotationType.triangle:
         if (ann.points.length < 3) return null;
-        return Offset((ann.points[0].dx+ann.points[1].dx+ann.points[2].dx)/3, (ann.points[0].dy+ann.points[1].dy+ann.points[2].dy)/3);
+        center = Offset(
+          (ann.points[0].dx + ann.points[1].dx + ann.points[2].dx) / 3,
+          (ann.points[0].dy + ann.points[1].dy + ann.points[2].dy) / 3,
+        );
+        // bounding box half size for offset
+        final xs = ann.points.map((p) => p.dx).toList();
+        final ys = ann.points.map((p) => p.dy).toList();
+        halfW = (xs.reduce((a,b)=>a>b?a:b) - xs.reduce((a,b)=>a<b?a:b)) / 2;
+        halfH = (ys.reduce((a,b)=>a>b?a:b) - ys.reduce((a,b)=>a<b?a:b)) / 2;
       case AnnotationType.rectangle:
         if (ann.points.length < 2) return null;
-        return Rect.fromPoints(ann.points[0], ann.points[1]).center;
+        final r = Rect.fromPoints(ann.points[0], ann.points[1]);
+        center = r.center; halfW = r.width / 2; halfH = r.height / 2;
       case AnnotationType.circle:
         if (ann.points.length < 2) return null;
-        return Offset(ann.points[0].dx, ann.points[0].dy - (ann.points[1]-ann.points[0]).distance - 20/zoom);
+        center = ann.points[0];
+        final rad = (ann.points[1] - center).distance;
+        halfW = rad; halfH = rad;
       default:
-        if (ann.points.length >= 2) return Offset((ann.points[0].dx+ann.points[1].dx)/2, (ann.points[0].dy+ann.points[1].dy)/2 - 16/zoom);
-        return ann.points[0];
+        if (ann.points.length >= 2) {
+          center = Offset(
+            (ann.points.first.dx + ann.points.last.dx) / 2,
+            (ann.points.first.dy + ann.points.last.dy) / 2,
+          );
+          halfW = (ann.points.last - ann.points.first).distance / 2;
+          halfH = 10 / zoom;
+        } else {
+          center = ann.points[0];
+        }
+    }
+
+    const gap = 20.0;
+    final g = gap / zoom;
+    switch (ann.labelPlacement) {
+      case LabelPlacement.center: return center;
+      case LabelPlacement.above:  return Offset(center.dx, center.dy - halfH - g);
+      case LabelPlacement.below:  return Offset(center.dx, center.dy + halfH + g);
+      case LabelPlacement.left:   return Offset(center.dx - halfW - g, center.dy);
+      case LabelPlacement.right:  return Offset(center.dx + halfW + g, center.dy);
+      case LabelPlacement.start:  return ann.points.isNotEmpty ? Offset(ann.points.first.dx, ann.points.first.dy - g) : center;
+      case LabelPlacement.end:    return ann.points.isNotEmpty ? Offset(ann.points.last.dx, ann.points.last.dy - g) : center;
     }
   }
 

@@ -13,6 +13,34 @@ class GoogleConfig {
   static const String webClientId =
       '461992560456-gd66im5qe1ahq223440jbhrhooedo5ji.apps.googleusercontent.com';
 
+  /// Firebase projesi web istemcisi — yalnızca Firebase idToken doğrulaması için (serverClientId).
+  static const String firebaseWebClientId =
+      '869609126212-p0kct7ncgfe9ugvfejk4vb2e67qtte24.apps.googleusercontent.com';
+
+  /// Windows/Linux OAuth istemcisi — **Desktop app** tipinde oluşturulmalı.
+  /// Google Cloud → Credentials → Create OAuth client ID → Desktop app
+  /// Web client ID buraya YAZILMAZ (redirect_uri_mismatch verir).
+  static const String desktopClientId =
+      '869609126212-a1f30qc60fe8h717qu2rrhlq20280sd3.apps.googleusercontent.com';
+
+  /// Masaüstü OAuth geri dönüş adresi (google_sign_in_dartio sabit port kullanır).
+  static const int desktopOAuthPort = 8400;
+
+  static String get desktopRedirectUri => 'http://127.0.0.1:$desktopOAuthPort';
+
+  static bool get isDesktopOAuthConfigured =>
+      desktopClientId.isNotEmpty &&
+      !desktopClientId.startsWith('BURAYA-') &&
+      desktopClientId != firebaseWebClientId &&
+      desktopClientId != webClientId;
+
+  static String get desktopOAuthSetupHint =>
+      'Google Cloud Console → Credentials → OAuth client ID oluştur → '
+      'Uygulama türü: Desktop app → Client ID\'yi google_config.dart '
+      'desktopClientId alanına yapıştır.\n\n'
+      'Düzenlemeniz gereken istemci: $firebaseWebClientId (Web — sadece Firebase için)\n'
+      'Windows giriş istemcisi ayrı bir Desktop client olmalı.';
+
   // iOS Client ID - GoogleService-Info.plist dosyasından alınmalı
   // TODO: iOS için Firebase Console'dan GoogleService-Info.plist indirip CLIENT_ID değerini buraya ekleyin
   static const String iosClientId =

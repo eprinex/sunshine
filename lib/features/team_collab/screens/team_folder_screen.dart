@@ -153,6 +153,7 @@ class TeamFolderScreen extends ConsumerWidget {
         );
   }
 
+  // ignore: unused_element
   Future<void> _createCanvas3dProject(BuildContext context, WidgetRef ref) async {
     final input = await showCreateTeamProjectDialog(
       context,
@@ -185,24 +186,67 @@ class TeamFolderScreen extends ConsumerWidget {
     final picker = ImagePicker();
     final xFile = await picker.pickImage(source: ImageSource.gallery);
     if (xFile == null) return;
+    if (!context.mounted) return;
 
     final input = await showCreateTeamProjectDialog(
       context,
       title: 'Yeni Resim Projesi',
     );
     if (input == null) return;
+    if (!context.mounted) return;
 
-    final storage = TeamStorageService();
-    final url = await storage.uploadImage(teamId, File(xFile.path));
+    // Show loading dialog during upload
+    if (context.mounted) {
+      showDialog(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => const AlertDialog(
+          content: Row(
+            children: [
+              CircularProgressIndicator(),
+              SizedBox(width: 16),
+              Expanded(child: Text('Resim yükleniyor, lütfen bekleyin...')),
+            ],
+          ),
+        ),
+      );
+    }
 
-    await ref.read(teamFolderControllerProvider.notifier).createImageProject(
-          teamId,
-          input.name,
-          url,
-          projectDate: input.date,
-          projectNote: input.note,
+    try {
+      final storage = TeamStorageService();
+      final url = await storage.uploadImage(teamId, File(xFile.path));
+
+      await ref.read(teamFolderControllerProvider.notifier).createImageProject(
+            teamId,
+            input.name,
+            url,
+            projectDate: input.date,
+            projectNote: input.note,
+          );
+
+      if (context.mounted) {
+        Navigator.pop(context); // Close loading dialog
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Resim başarıyla eklendi'),
+            backgroundColor: Colors.green,
+          ),
         );
+      }
+    } catch (e) {
+      if (context.mounted) {
+        Navigator.pop(context); // Close loading dialog
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Resim yüklenemedi: $e'),
+            backgroundColor: Colors.red,
+            duration: const Duration(seconds: 5),
+          ),
+        );
+      }
+    }
   }
+
 }
 
 class _FolderItemCard extends ConsumerWidget {

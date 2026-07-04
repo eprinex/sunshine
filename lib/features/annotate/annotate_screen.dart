@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sunshine_life_hub/features/annotate/annotate_controller.dart';
 import 'package:sunshine_life_hub/features/annotate/annotation_model.dart';
 import 'package:sunshine_life_hub/features/annotate/annotation_storage_service.dart';
@@ -25,23 +26,6 @@ class _MeasurementValue {
   _MeasurementValue(this.value, this.unit);
 }
 
-class _AnnotationSettings {
-  final String name;
-  final String description;
-  final double value;
-  final UnitType unit;
-  final Color color;
-  final double strokeWidth;
-
-  _AnnotationSettings({
-    required this.name,
-    required this.description,
-    required this.value,
-    required this.unit,
-    required this.color,
-    required this.strokeWidth,
-  });
-}
 
 class AnnotateScreen extends ConsumerStatefulWidget {
   final ProjectItem projectItem;
@@ -72,6 +56,9 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
   double? _lastRotationAngle; // Last angle during rotation drag
   bool _isEditLocked = false; // Global edit lock — when true, only zoom/pan and read settings
   final GlobalKey _imageKey = GlobalKey();
+
+  // SharedPreferences key for lock state per project
+  String get _lockPrefKey => 'edit_locked_${widget.projectItem.id}';
 
   Size? _imageSize;
   Rect? _imageBounds;
@@ -106,6 +93,10 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
     super.initState();
     // If readOnly mode (e.g. team freeze/view-only), start locked and disable toggle
     _isEditLocked = widget.readOnly;
+    // Load persisted lock state for this project (only if not readOnly)
+    if (!widget.readOnly) {
+      _loadLockState();
+    }
     // Set project in controller for auto-save
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref
@@ -169,6 +160,23 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
     }
   }
 
+  Future<void> _loadLockState() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final locked = prefs.getBool(_lockPrefKey) ?? false;
+      if (mounted && !widget.readOnly) {
+        setState(() => _isEditLocked = locked);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _saveLockState(bool locked) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_lockPrefKey, locked);
+    } catch (_) {}
+  }
+
   @override
   void dispose() {
     _uiImage?.dispose();
@@ -212,6 +220,7 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
   Offset _scalePanStart = Offset.zero;
   double _scaleZoomStart = 1.0;
   bool _isMultiTouch = false;
+  bool _hasPushedSnapshotForCurrentDrag = false;
 
   void _onScaleStart(ScaleStartDetails details) {
     final state = ref.read(annotateControllerProvider);
@@ -219,6 +228,7 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
     _scalePanStart = state.pan;
     _scaleZoomStart = state.zoom;
     _isMultiTouch = details.pointerCount > 1;
+    _hasPushedSnapshotForCurrentDrag = false;
 
     // If multi-touch detected, cancel any in-progress drawing
     if (_isMultiTouch && state.inProgress != null) {
@@ -240,8 +250,8 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
           .where((a) => a.deletedAt == null)
           .toList();
       for (final a in activeAnnotations.reversed) {
-        // Only allow handle interaction on already-selected annotation
-        if (!a.selected) continue;
+        // Only allow handle interaction on already-selected annotation, and not if it's locked
+        if (!a.selected || a.locked) continue;
         final handle = InteractivePainter.getTappedHandle(
           annotationPos,
           a,
@@ -326,9 +336,17 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
       if (_draggingHandle == 'center') {
         final delta = currentPos - _lastDragPos!;
         if (delta.distance > 0.01) {
+          if (!_hasPushedSnapshotForCurrentDrag) {
+            ctrl.pushUndoSnapshot();
+            _hasPushedSnapshotForCurrentDrag = true;
+          }
           ctrl.moveAnnotation(selected.id, delta);
         }
       } else if (_draggingHandle!.startsWith('point_')) {
+        if (!_hasPushedSnapshotForCurrentDrag) {
+          ctrl.pushUndoSnapshot();
+          _hasPushedSnapshotForCurrentDrag = true;
+        }
         final idxStr = _draggingHandle!.split('_').last;
         final idx = int.tryParse(idxStr) ?? 0;
         switch (selected.type) {
@@ -409,14 +427,15 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
                 selected.points[1],
               );
               late Offset opposite;
-              if (idx == 0)
+              if (idx == 0) {
                 opposite = rect.bottomRight;
-              else if (idx == 1)
+              } else if (idx == 1) {
                 opposite = rect.bottomLeft;
-              else if (idx == 2)
+              } else if (idx == 2) {
                 opposite = rect.topLeft;
-              else
+              } else {
                 opposite = rect.topRight;
+              }
               final newRect = Rect.fromPoints(currentPos, opposite);
               ctrl.updateAnnotationPoints(selected.id, [
                 newRect.topLeft,
@@ -434,6 +453,10 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
         final currentAngle = (currentPos - _rotationCenter!).direction;
         final deltaAngle = currentAngle - _lastRotationAngle!;
         if (deltaAngle.abs() > 0.001) {
+          if (!_hasPushedSnapshotForCurrentDrag) {
+            ctrl.pushUndoSnapshot();
+            _hasPushedSnapshotForCurrentDrag = true;
+          }
           ctrl.rotateAnnotation(selected.id, deltaAngle);
           // Update rotation center after rotation (center doesn't change for symmetric rotation)
           _lastRotationAngle = currentAngle;
@@ -530,6 +553,8 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
         state.zoom,
       );
       if (handle != null) {
+        if (a.locked) return; // Ignore handle taps for locked annotations
+        
         if (!a.selected) {
           // First tap on unselected annotation: select it only, no action
           ctrl.selectAnnotation(a.id);
@@ -705,6 +730,7 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
     return Offset(normalizedX * 1000, normalizedY * 1000);
   }
 
+  // ignore: unused_element
   Offset _annotationToScreen(Offset annotationPos, AnnotateState state) {
     final b = _coordImageBounds;
     if (b == null) {
@@ -783,8 +809,9 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
         // near any edge
         for (int i = 0; i < a.points.length; i++) {
           final j = (i + 1) % a.points.length;
-          if (_pointToLineDistance(pos, a.points[i], a.points[j]) < tol)
+          if (_pointToLineDistance(pos, a.points[i], a.points[j]) < tol) {
             return true;
+          }
         }
         // basic inside test (winding not required here)
         return Rect.fromPoints(
@@ -798,8 +825,9 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
       case AnnotationType.polyline:
         if (a.points.length < 2) return false;
         for (int i = 0; i < a.points.length - 1; i++) {
-          if (_pointToLineDistance(pos, a.points[i], a.points[i + 1]) < tol)
+          if (_pointToLineDistance(pos, a.points[i], a.points[i + 1]) < tol) {
             return true;
+          }
         }
         return false;
       case AnnotationType.point:
@@ -813,8 +841,9 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
         // near any segment of the path
         if (a.points.length < 2) return false;
         for (int i = 0; i < a.points.length - 1; i++) {
-          if (_pointToLineDistance(pos, a.points[i], a.points[i + 1]) < tol)
+          if (_pointToLineDistance(pos, a.points[i], a.points[i + 1]) < tol) {
             return true;
+          }
         }
         return false;
       case AnnotationType.counter:
@@ -841,14 +870,9 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
       isScrollControlled: true,
       useSafeArea: true,
       backgroundColor: Colors.transparent,
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.only(
-          bottom: MediaQuery.viewInsetsOf(ctx).bottom,
-        ),
-        child: AnnotationSettingsDialog(
-          annotation: annotation,
-          readOnly: _isEditLocked, // view-only when locked (team freeze or manual lock)
-        ),
+      builder: (ctx) => AnnotationSettingsDialog(
+        annotation: annotation,
+        readOnly: _isEditLocked, // view-only when locked (team freeze or manual lock)
       ),
     );
 
@@ -866,6 +890,8 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
           '${result.value.toStringAsFixed(result.value < 10 ? 2 : 1)} ${result.unit.label}';
     }
 
+    ctrl.pushUndoSnapshot();
+
     ctrl.updateAnnotation(
       id: annotation.id,
       name: result.name.trim().isEmpty ? null : result.name.trim(),
@@ -874,17 +900,17 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
           : result.description.trim(),
       label: labelText,
       unit: result.unit,
-      colorValue: result.color.value,
+      colorValue: result.color.toARGB32(),
       strokeWidth: result.strokeWidth,
       showHandles: result.showHandles,
       labelPlacement: result.placement,
       rotation: annotation.type == AnnotationType.text
           ? result.rotation
           : null,
-      labelColor: result.labelColor.value,
+      labelColor: result.labelColor.toARGB32(),
       labelFontSize: result.labelFontSize,
       labelBoxOpacity: result.labelBoxOpacity,
-      labelBoxColor: result.labelBoxColor.value,
+      labelBoxColor: result.labelBoxColor.toARGB32(),
       labelBoxPadding: result.labelBoxPadding,
       labelSeparate: result.labelSeparate,
       measurementPlacement: result.measurementPlacement,
@@ -914,6 +940,7 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
   }
 
 
+  // ignore: unused_element
   Future<void> _promptManualValueForAnnotation(Annotation annotation) async {
     final valueController = TextEditingController(
       text: annotation.label?.split(' ').firstOrNull ?? '',
@@ -992,6 +1019,7 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
     }
   }
 
+  // ignore: unused_element
   Future<void> _promptManualValue() async {
     final state = ref.read(annotateControllerProvider);
     if (state.annotations.isEmpty) return;
@@ -1033,7 +1061,7 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
     final isConnected = ref.watch(connectionStatusProvider);
 
     return Scaffold(
-      appBar: AppBar(
+      appBar: widget.teamCollaborationMode ? null : AppBar(
         title: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -1061,7 +1089,11 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
           else
             IconButton(
               tooltip: _isEditLocked ? 'Kilitli — dokunş/kaydırma yapılabilir, düzenleme kapalı' : 'Kilitsiz — düzenleme açık',
-              onPressed: () => setState(() => _isEditLocked = !_isEditLocked),
+              onPressed: () {
+                final newLocked = !_isEditLocked;
+                setState(() => _isEditLocked = newLocked);
+                _saveLockState(newLocked);
+              },
               icon: Icon(
                 _isEditLocked ? Icons.lock : Icons.lock_open,
                 color: _isEditLocked ? Colors.orange : null,
@@ -1143,8 +1175,8 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
             key: _imageKey,
             child: Transform(
               transform: Matrix4.identity()
-                ..translate(state.pan.dx, state.pan.dy)
-                ..scale(state.zoom),
+                ..translateByDouble(state.pan.dx, state.pan.dy, 0, 1)
+                ..scaleByDouble(state.zoom, state.zoom, 1, 1),
               child: LayoutBuilder(
                 builder: (context, constraints) {
                   WidgetsBinding.instance.addPostFrameCallback(
@@ -1174,6 +1206,24 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
                     return Image.network(
                       _imageUrl!,
                       fit: BoxFit.contain,
+                      loadingBuilder: (context, child, loadingProgress) {
+                        if (loadingProgress == null) return child;
+                        return Center(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              CircularProgressIndicator(
+                                value: loadingProgress.expectedTotalBytes != null
+                                    ? loadingProgress.cumulativeBytesLoaded /
+                                        loadingProgress.expectedTotalBytes!
+                                    : null,
+                              ),
+                              const SizedBox(height: 12),
+                              const Text('Resim yükleniyor...'),
+                            ],
+                          ),
+                        );
+                      },
                       errorBuilder: (context, error, stackTrace) => errorWidget,
                     );
                   }
@@ -1190,8 +1240,8 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
           Positioned.fill(
             child: Transform(
               transform: Matrix4.identity()
-                ..translate(state.pan.dx, state.pan.dy)
-                ..scale(state.zoom),
+                ..translateByDouble(state.pan.dx, state.pan.dy, 0, 1)
+                ..scaleByDouble(state.zoom, state.zoom, 1, 1),
               child: CustomPaint(
                 painter: TeamSheetGridPainter(
                   sheetW: kTeamCanvasSheetSize,
@@ -1207,8 +1257,8 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
           Positioned.fill(
             child: Transform(
               transform: Matrix4.identity()
-                ..translate(state.pan.dx, state.pan.dy)
-                ..scale(state.zoom),
+                ..translateByDouble(state.pan.dx, state.pan.dy, 0, 1)
+                ..scaleByDouble(state.zoom, state.zoom, 1, 1),
               child: CustomPaint(
                 painter: GridBackground(
                   step: 32,
@@ -1225,16 +1275,18 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
               onScaleUpdate: _onScaleUpdate,
               onScaleEnd: _onScaleEnd,
               onTapDown: _onTapDown,
-              child: CustomPaint(
-                painter: InteractivePainter(
-                  annotations: state.annotations,
-                  inProgress: state.inProgress,
-                  unitsPerPixel: state.unitsPerPixel,
-                  unit: state.unit,
-                  pan: state.pan,
-                  zoom: state.zoom,
-                  imageBounds: _coordImageBounds,
-                  imageSize: _coordImageSize,
+              child: RepaintBoundary(
+                child: CustomPaint(
+                  painter: InteractivePainter(
+                    annotations: state.annotations,
+                    inProgress: state.inProgress,
+                    unitsPerPixel: state.unitsPerPixel,
+                    unit: state.unit,
+                    pan: state.pan,
+                    zoom: state.zoom,
+                    imageBounds: _coordImageBounds,
+                    imageSize: _coordImageSize,
+                  ),
                 ),
               ),
             ),
@@ -1253,7 +1305,8 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
             imageBounds: _coordImageBounds,
             imageSize: _coordImageSize,
             annotations: state.annotations,
-            showGrid: state.showGrid,
+            showGrid: state.showGrid || widget.projectItem.type == ProjectType.canvas,
+            gridStep: widget.teamCollaborationMode ? 32 : 30,
           ),
         // Mini Toolbar - collapsed state with sun + last tool
         if (!state.toolbarExpanded && state.inProgress == null)

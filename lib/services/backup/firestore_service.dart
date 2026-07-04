@@ -22,6 +22,35 @@ class CloudBackupData {
     this.preferences,
     this.metadata,
   });
+
+  Map<String, dynamic> toJson() => {
+        'projects': projects.map((e) => e.toJson()).toList(),
+        'tasks': tasks.map((e) => e.toJson()).toList(),
+        'annotations': annotations.map((e) => e.toJson()).toList(),
+        if (preferences != null) 'preferences': preferences!.toJson(),
+        if (metadata != null) 'metadata': metadata!.toJson(),
+      };
+
+  factory CloudBackupData.fromJson(Map<String, dynamic> json) => CloudBackupData(
+        projects: (json['projects'] as List<dynamic>?)
+                ?.map((e) => ProjectMetadata.fromJson(e as Map<String, dynamic>))
+                .toList() ??
+            [],
+        tasks: (json['tasks'] as List<dynamic>?)
+                ?.map((e) => TaskMetadata.fromJson(e as Map<String, dynamic>))
+                .toList() ??
+            [],
+        annotations: (json['annotations'] as List<dynamic>?)
+                ?.map((e) => AnnotationMetadata.fromJson(e as Map<String, dynamic>))
+                .toList() ??
+            [],
+        preferences: json['preferences'] != null
+            ? UserPreferences.fromJson(json['preferences'] as Map<String, dynamic>)
+            : null,
+        metadata: json['metadata'] != null
+            ? BackupMetadata.fromJson(json['metadata'] as Map<String, dynamic>)
+            : null,
+      );
 }
 
 class FirestoreService {

@@ -20,7 +20,10 @@ class AccentController extends Notifier<Color> {
     _prefs = await SharedPreferences.getInstance();
     final v = _prefs?.getInt(_key);
     if (v != null) {
-      state = Color(v);
+      final newColor = Color(v);
+      if (state != newColor) {
+        Future.microtask(() => state = newColor);
+      }
     }
   }
 

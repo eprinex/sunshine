@@ -267,14 +267,12 @@ class VersionControlManager {
   ) async {
     var manifest = await _getVersionManifest(userId, itemId);
     
-    if (manifest == null) {
-      manifest = VersionManifest(
+    manifest ??= VersionManifest(
         itemId: itemId,
         dataType: version.dataType,
         versions: [],
         lastUpdated: DateTime.now(),
       );
-    }
 
     // Add new version
     manifest.versions.add(VersionInfo(

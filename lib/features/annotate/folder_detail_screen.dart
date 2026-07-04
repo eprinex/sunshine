@@ -2,7 +2,6 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:sunshine_life_hub/features/annotate/annotation_model.dart';
 import 'package:sunshine_life_hub/features/annotate/folder_model.dart';
 import 'package:sunshine_life_hub/features/annotate/folder_storage_service.dart';
 import 'package:sunshine_life_hub/features/annotate/annotation_storage_service.dart';
@@ -148,9 +147,7 @@ class _FolderDetailScreenState extends ConsumerState<FolderDetailScreen> {
               await Navigator.push(
                 context,
                 MaterialPageRoute(
-                  builder: (_) => FolderTrashScreen(
-                    folderId: widget.folderId,
-                  ),
+                  builder: (_) => FolderTrashScreen(folderId: widget.folderId),
                 ),
               );
               _refresh(); // Refresh after returning from trash
@@ -184,7 +181,7 @@ class _FolderDetailScreenState extends ConsumerState<FolderDetailScreen> {
                         label: 'Kanvas',
                         color: ref
                             .watch(accentControllerProvider)
-                            .withOpacity(0.8),
+                            .withValues(alpha: 0.8),
                       ),
                       const SizedBox(width: 12),
                       _StatBadge(
@@ -193,7 +190,7 @@ class _FolderDetailScreenState extends ConsumerState<FolderDetailScreen> {
                         label: 'Ölçüm',
                         color: ref
                             .watch(accentControllerProvider)
-                            .withOpacity(0.6),
+                            .withValues(alpha: 0.6),
                       ),
                     ],
                   ),
@@ -715,8 +712,8 @@ class _ProjectCardState extends ConsumerState<_ProjectCard> {
                     isFolder
                         ? Icons.folder_rounded
                         : item.type == FolderItemType.image
-                            ? Icons.image
-                            : Icons.grid_view,
+                        ? Icons.image
+                        : Icons.grid_view,
                     color: item.colorValue != null
                         ? Color(item.colorValue!)
                         : Theme.of(context).colorScheme.primary,
@@ -748,8 +745,14 @@ class _ProjectCardState extends ConsumerState<_ProjectCard> {
             // Share (only for projects, not folders)
             if (!isFolder)
               ListTile(
-                leading: const Icon(Icons.share_rounded, color: Color(0xFF6366F1)),
-                title: const Text('Paylaş', style: TextStyle(color: Color(0xFF6366F1))),
+                leading: const Icon(
+                  Icons.share_rounded,
+                  color: Color(0xFF6366F1),
+                ),
+                title: const Text(
+                  'Paylaş',
+                  style: TextStyle(color: Color(0xFF6366F1)),
+                ),
                 subtitle: const Text('Başka kullanıcıya gönder'),
                 onTap: () {
                   Navigator.pop(context);
@@ -759,8 +762,14 @@ class _ProjectCardState extends ConsumerState<_ProjectCard> {
             // Klasör paylaşımı
             if (isFolder)
               ListTile(
-                leading: const Icon(Icons.folder_shared_rounded, color: Color(0xFF6366F1)),
-                title: const Text('Klasörü Paylaş', style: TextStyle(color: Color(0xFF6366F1))),
+                leading: const Icon(
+                  Icons.folder_shared_rounded,
+                  color: Color(0xFF6366F1),
+                ),
+                title: const Text(
+                  'Klasörü Paylaş',
+                  style: TextStyle(color: Color(0xFF6366F1)),
+                ),
                 subtitle: const Text('İçindeki tüm projelerle gönder'),
                 onTap: () {
                   Navigator.pop(context);
@@ -770,8 +779,10 @@ class _ProjectCardState extends ConsumerState<_ProjectCard> {
             // Move to trash
             ListTile(
               leading: const Icon(Icons.delete_outline, color: Colors.orange),
-              title: const Text('Çöp Kutusuna Taşı',
-                  style: TextStyle(color: Colors.orange)),
+              title: const Text(
+                'Çöp Kutusuna Taşı',
+                style: TextStyle(color: Colors.orange),
+              ),
               onTap: () {
                 Navigator.pop(context);
                 _moveToTrash(context);
@@ -780,8 +791,10 @@ class _ProjectCardState extends ConsumerState<_ProjectCard> {
             // Permanent delete
             ListTile(
               leading: const Icon(Icons.delete_forever, color: Colors.red),
-              title: const Text('Kalıcı Olarak Sil',
-                  style: TextStyle(color: Colors.red)),
+              title: const Text(
+                'Kalıcı Olarak Sil',
+                style: TextStyle(color: Colors.red),
+              ),
               onTap: () {
                 Navigator.pop(context);
                 _permanentlyDelete(context);
@@ -818,14 +831,17 @@ class _ProjectCardState extends ConsumerState<_ProjectCard> {
               final service = FolderStorageService();
               final items = await service.loadAll();
               if (items.containsKey(widget.item.id)) {
-                items[widget.item.id] =
-                    items[widget.item.id]!.copyWith(name: newName);
+                items[widget.item.id] = items[widget.item.id]!.copyWith(
+                  name: newName,
+                );
                 await service.saveAll(items);
               }
               // Trigger parent refresh
               if (context.mounted) {
                 ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text('"$newName" olarak yeniden adlandırıldı')),
+                  SnackBar(
+                    content: Text('"$newName" olarak yeniden adlandırıldı'),
+                  ),
                 );
               }
             },
@@ -842,15 +858,15 @@ class _ProjectCardState extends ConsumerState<_ProjectCard> {
       builder: (_) => AlertDialog(
         title: const Text('Çöp Kutusuna Taşı'),
         content: Text(
-            '"${widget.item.name}" çöp kutusuna taşınsın mı?\n\nDaha sonra geri yükleyebilirsiniz.'),
+          '"${widget.item.name}" çöp kutusuna taşınsın mı?\n\nDaha sonra geri yükleyebilirsiniz.',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
             child: const Text('İptal'),
           ),
           ElevatedButton(
-            style:
-                ElevatedButton.styleFrom(backgroundColor: Colors.orange),
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.orange),
             onPressed: () => Navigator.pop(context, true),
             child: const Text('Taşı'),
           ),
@@ -890,7 +906,9 @@ class _ProjectCardState extends ConsumerState<_ProjectCard> {
     final projectItem = ProjectItem(
       id: projectId,
       name: item.name,
-      type: item.type == FolderItemType.image ? ProjectType.image : ProjectType.canvas,
+      type: item.type == FolderItemType.image
+          ? ProjectType.image
+          : ProjectType.canvas,
       imagePath: item.imagePath,
       createdAt: item.createdAt,
     );
@@ -1023,9 +1041,9 @@ class _ProjectCardState extends ConsumerState<_ProjectCard> {
     } catch (e) {
       if (context.mounted) {
         Navigator.pop(context); // Loading kapat
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Hata: $e')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Hata: $e')));
       }
     }
   }
@@ -1081,9 +1099,9 @@ class _ProjectCardState extends ConsumerState<_ProjectCard> {
     } catch (e) {
       if (context.mounted) {
         Navigator.of(context).pop(); // close loading
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Silme hatası: $e')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Silme hatası: $e')));
       }
     }
   }
@@ -1140,8 +1158,8 @@ class _ProjectCardState extends ConsumerState<_ProjectCard> {
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
                       colors: [
-                        folderColor.withOpacity(0.15),
-                        folderColor.withOpacity(0.05),
+                        folderColor.withValues(alpha: 0.15),
+                        folderColor.withValues(alpha: 0.05),
                       ],
                     ),
                   ),
@@ -1158,7 +1176,7 @@ class _ProjectCardState extends ConsumerState<_ProjectCard> {
                       end: Alignment.bottomCenter,
                       colors: [
                         Colors.transparent,
-                        Colors.black.withOpacity(0.7),
+                        Colors.black.withValues(alpha: 0.7),
                       ],
                     ),
                   ),
@@ -1219,7 +1237,7 @@ class _ProjectCardState extends ConsumerState<_ProjectCard> {
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
-                  color: Colors.black.withOpacity(0.65),
+                  color: Colors.black.withValues(alpha: 0.65),
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Row(
@@ -1252,7 +1270,7 @@ class _ProjectCardState extends ConsumerState<_ProjectCard> {
                     color: folderColor,
                     boxShadow: [
                       BoxShadow(
-                        color: folderColor.withOpacity(0.5),
+                        color: folderColor.withValues(alpha: 0.5),
                         blurRadius: 6,
                         spreadRadius: 1,
                       ),
@@ -1296,7 +1314,7 @@ class _GridPreviewPainter extends CustomPainter {
     }
     // Accent corner decoration
     final accentPaint = Paint()
-      ..color = accent.withOpacity(0.3)
+      ..color = accent.withValues(alpha: 0.3)
       ..strokeWidth = 2;
     canvas.drawLine(const Offset(0, 0), const Offset(30, 0), accentPaint);
     canvas.drawLine(const Offset(0, 0), const Offset(0, 30), accentPaint);
@@ -1373,7 +1391,7 @@ class _EmptyState extends StatelessWidget {
             color:
                 Theme.of(
                   context,
-                ).textTheme.bodyMedium?.color?.withOpacity(0.5) ??
+                ).textTheme.bodyMedium?.color?.withValues(alpha: 0.5) ??
                 Colors.grey,
           ),
           const SizedBox(height: 16),
@@ -1384,7 +1402,7 @@ class _EmptyState extends StatelessWidget {
               color:
                   Theme.of(
                     context,
-                  ).textTheme.bodyMedium?.color?.withOpacity(0.7) ??
+                  ).textTheme.bodyMedium?.color?.withValues(alpha: 0.7) ??
                   Colors.grey,
               fontWeight: FontWeight.w500,
             ),
@@ -1397,7 +1415,7 @@ class _EmptyState extends StatelessWidget {
               color:
                   Theme.of(
                     context,
-                  ).textTheme.bodySmall?.color?.withOpacity(0.6) ??
+                  ).textTheme.bodySmall?.color?.withValues(alpha: 0.6) ??
                   Colors.grey,
             ),
           ),
@@ -1459,7 +1477,7 @@ class _FolderCreateDialogState extends State<_FolderCreateDialog> {
                 Container(
                   padding: const EdgeInsets.all(8),
                   decoration: BoxDecoration(
-                    color: _selectedColor.withOpacity(0.2),
+                    color: _selectedColor.withValues(alpha: 0.2),
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: Icon(
@@ -1517,7 +1535,7 @@ class _FolderCreateDialogState extends State<_FolderCreateDialog> {
               spacing: 10,
               runSpacing: 8,
               children: _palette.map((c) {
-                final selected = c.value == _selectedColor.value;
+                final selected = c.toARGB32() == _selectedColor.toARGB32();
                 return GestureDetector(
                   onTap: () => setState(() => _selectedColor = c),
                   child: AnimatedContainer(
@@ -1534,7 +1552,7 @@ class _FolderCreateDialogState extends State<_FolderCreateDialog> {
                       boxShadow: selected
                           ? [
                               BoxShadow(
-                                color: c.withOpacity(0.5),
+                                color: c.withValues(alpha: 0.5),
                                 blurRadius: 10,
                                 spreadRadius: 2,
                               ),
@@ -1578,9 +1596,11 @@ class _FolderCreateDialogState extends State<_FolderCreateDialog> {
                 decoration: BoxDecoration(
                   color: isDark
                       ? const Color(0xFF252540)
-                      : _selectedColor.withOpacity(0.06),
+                      : _selectedColor.withValues(alpha: 0.06),
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: _selectedColor.withOpacity(0.35)),
+                  border: Border.all(
+                    color: _selectedColor.withValues(alpha: 0.35),
+                  ),
                 ),
                 child: Row(
                   children: [
@@ -1638,7 +1658,7 @@ class _FolderCreateDialogState extends State<_FolderCreateDialog> {
                         'note': _noteCtrl.text.trim().isEmpty
                             ? null
                             : _noteCtrl.text.trim(),
-                        'colorValue': _selectedColor.value,
+                        'colorValue': _selectedColor.toARGB32(),
                         'date': _selectedDate,
                       });
                     },
@@ -1650,7 +1670,7 @@ class _FolderCreateDialogState extends State<_FolderCreateDialog> {
                         borderRadius: BorderRadius.circular(12),
                       ),
                       elevation: 4,
-                      shadowColor: _selectedColor.withOpacity(0.4),
+                      shadowColor: _selectedColor.withValues(alpha: 0.4),
                     ),
                     child: const Text(
                       'Klasör Oluştur',
@@ -1680,9 +1700,9 @@ class _FolderCreateDialogState extends State<_FolderCreateDialog> {
   }) {
     return Container(
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF252540) : color.withOpacity(0.06),
+        color: isDark ? const Color(0xFF252540) : color.withValues(alpha: 0.06),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: color.withOpacity(0.35)),
+        border: Border.all(color: color.withValues(alpha: 0.35)),
       ),
       child: TextField(
         controller: controller,
@@ -1706,7 +1726,6 @@ class _FolderCreateDialogState extends State<_FolderCreateDialog> {
     );
   }
 }
-
 
 // ─────────────────────────────────────────────
 // Klasör/Proje Çöp Kutusu Ekranı
@@ -1737,9 +1756,10 @@ class _FolderTrashScreenState extends State<FolderTrashScreen> {
 
     // Auto-delete items older than 30 days
     final expired = all.values
-        .where((i) =>
-            i.deletedAt != null &&
-            now.difference(i.deletedAt!).inDays >= 30)
+        .where(
+          (i) =>
+              i.deletedAt != null && now.difference(i.deletedAt!).inDays >= 30,
+        )
         .toList();
     for (final item in expired) {
       await _service.permanentlyDelete(item.id);
@@ -1748,9 +1768,7 @@ class _FolderTrashScreenState extends State<FolderTrashScreen> {
     // Reload after auto-delete
     final fresh = await _service.loadAll();
     setState(() {
-      _trashedItems = fresh.values
-          .where((i) => i.deletedAt != null)
-          .toList()
+      _trashedItems = fresh.values.where((i) => i.deletedAt != null).toList()
         ..sort((a, b) => b.deletedAt!.compareTo(a.deletedAt!));
       _loading = false;
     });
@@ -1766,9 +1784,9 @@ class _FolderTrashScreenState extends State<FolderTrashScreen> {
     await _service.restore(item.id);
     await _refresh();
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('"${item.name}" geri yüklendi')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('"${item.name}" geri yüklendi')));
     }
   }
 
@@ -1778,7 +1796,8 @@ class _FolderTrashScreenState extends State<FolderTrashScreen> {
       builder: (_) => AlertDialog(
         title: const Text('Kalıcı Olarak Sil'),
         content: Text(
-            '"${item.name}" kalıcı olarak silinecek.\nBu işlem geri alınamaz!'),
+          '"${item.name}" kalıcı olarak silinecek.\nBu işlem geri alınamaz!',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -1815,8 +1834,9 @@ class _FolderTrashScreenState extends State<FolderTrashScreen> {
     } catch (e) {
       if (mounted) {
         Navigator.of(context).pop();
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('Hata: $e')));
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Hata: $e')));
       }
     }
   }
@@ -1827,7 +1847,8 @@ class _FolderTrashScreenState extends State<FolderTrashScreen> {
       builder: (_) => AlertDialog(
         title: const Text('Çöp Kutusunu Boşalt'),
         content: const Text(
-            'Tüm öğeler kalıcı olarak silinecek.\nBu işlem geri alınamaz!'),
+          'Tüm öğeler kalıcı olarak silinecek.\nBu işlem geri alınamaz!',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -1893,71 +1914,75 @@ class _FolderTrashScreenState extends State<FolderTrashScreen> {
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _trashedItems.isEmpty
-              ? Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(Icons.delete_outline,
-                          size: 80, color: Colors.grey.shade400),
-                      const SizedBox(height: 16),
-                      Text(
-                        'Çöp kutusu boş',
-                        style: TextStyle(
-                            fontSize: 18, color: Colors.grey.shade600),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        'Silinen öğeler 30 gün burada saklanır',
-                        style: TextStyle(
-                            fontSize: 14, color: Colors.grey.shade500),
-                      ),
-                    ],
+          ? Center(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    Icons.delete_outline,
+                    size: 80,
+                    color: Colors.grey.shade400,
                   ),
-                )
-              : ListView.separated(
-                  padding: const EdgeInsets.all(16),
-                  itemCount: _trashedItems.length,
-                  separatorBuilder: (_, __) => const SizedBox(height: 8),
-                  itemBuilder: (context, i) {
-                    final item = _trashedItems[i];
-                    final daysLeft = _daysLeft(item);
-                    return Card(
-                      child: ListTile(
-                        leading: Icon(_iconFor(item),
-                            color: item.colorValue != null
-                                ? Color(item.colorValue!)
-                                : Colors.grey),
-                        title: Text(item.name),
-                        subtitle: Text(
-                          '$daysLeft gün sonra otomatik silinecek',
-                          style: TextStyle(
-                            color: daysLeft <= 3
-                                ? Colors.red
-                                : Colors.grey.shade600,
-                            fontSize: 12,
-                          ),
-                        ),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            IconButton(
-                              icon: const Icon(Icons.restore,
-                                  color: Colors.green),
-                              tooltip: 'Geri Yükle',
-                              onPressed: () => _restore(item),
-                            ),
-                            IconButton(
-                              icon: const Icon(Icons.delete_forever,
-                                  color: Colors.red),
-                              tooltip: 'Kalıcı Sil',
-                              onPressed: () => _permanentlyDelete(item),
-                            ),
-                          ],
-                        ),
+                  const SizedBox(height: 16),
+                  Text(
+                    'Çöp kutusu boş',
+                    style: TextStyle(fontSize: 18, color: Colors.grey.shade600),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Silinen öğeler 30 gün burada saklanır',
+                    style: TextStyle(fontSize: 14, color: Colors.grey.shade500),
+                  ),
+                ],
+              ),
+            )
+          : ListView.separated(
+              padding: const EdgeInsets.all(16),
+              itemCount: _trashedItems.length,
+              separatorBuilder: (_, __) => const SizedBox(height: 8),
+              itemBuilder: (context, i) {
+                final item = _trashedItems[i];
+                final daysLeft = _daysLeft(item);
+                return Card(
+                  child: ListTile(
+                    leading: Icon(
+                      _iconFor(item),
+                      color: item.colorValue != null
+                          ? Color(item.colorValue!)
+                          : Colors.grey,
+                    ),
+                    title: Text(item.name),
+                    subtitle: Text(
+                      '$daysLeft gün sonra otomatik silinecek',
+                      style: TextStyle(
+                        color: daysLeft <= 3
+                            ? Colors.red
+                            : Colors.grey.shade600,
+                        fontSize: 12,
                       ),
-                    );
-                  },
-                ),
+                    ),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          icon: const Icon(Icons.restore, color: Colors.green),
+                          tooltip: 'Geri Yükle',
+                          onPressed: () => _restore(item),
+                        ),
+                        IconButton(
+                          icon: const Icon(
+                            Icons.delete_forever,
+                            color: Colors.red,
+                          ),
+                          tooltip: 'Kalıcı Sil',
+                          onPressed: () => _permanentlyDelete(item),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
     );
   }
 }

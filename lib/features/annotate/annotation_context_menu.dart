@@ -200,7 +200,7 @@ class AnnotationContextMenu extends ConsumerWidget {
             return InkWell(
               onTap: () {
                 ctrl.toggleAnnotationSelection(annotation.id);
-                ctrl.changeSelectedColor(color.value);
+                ctrl.changeSelectedColor(color.toARGB32());
                 ctrl.clearSelection();
                 Navigator.pop(context);
               },

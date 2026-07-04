@@ -1,81 +1,91 @@
-import 'package:sunshine_life_hub/features/work/models/task_item.dart';
-
 class TaskMetadata {
   final String id;
+  final String userId;
   final String title;
   final String? description;
-  final TaskType type;
-  final TaskPriority priority;
-  final String? color;
+  final String type;  // 'todo' or 'note'
+  final bool isCompleted;
+  final String priority;  // 'low', 'medium', 'high'
+  final int colorValue;
   final String? folder;
-  final int? fontSize;
-  final String? fontWeight;
+  final double fontSize;
+  final int fontWeight;
   final DateTime createdAt;
   final DateTime? dueDate;
   final List<String> tags;
-  final bool isCompleted;
 
   const TaskMetadata({
     required this.id,
+    required this.userId,
     required this.title,
     this.description,
     required this.type,
+    required this.isCompleted,
     required this.priority,
-    this.color,
+    required this.colorValue,
     this.folder,
-    this.fontSize,
-    this.fontWeight,
+    required this.fontSize,
+    required this.fontWeight,
     required this.createdAt,
     this.dueDate,
     required this.tags,
-    required this.isCompleted,
   });
 
   Map<String, dynamic> toJson() => {
         'id': id,
+        'userId': userId,
         'title': title,
         if (description != null) 'description': description,
-        'type': type.name,
-        'priority': priority.name,
-        if (color != null) 'color': color,
+        'type': type,
+        'isCompleted': isCompleted,
+        'priority': priority,
+        'colorValue': colorValue,
         if (folder != null) 'folder': folder,
-        if (fontSize != null) 'fontSize': fontSize,
-        if (fontWeight != null) 'fontWeight': fontWeight,
+        'fontSize': fontSize,
+        'fontWeight': fontWeight,
         'createdAt': createdAt.toIso8601String(),
         if (dueDate != null) 'dueDate': dueDate!.toIso8601String(),
         'tags': tags,
-        'isCompleted': isCompleted,
       };
 
   factory TaskMetadata.fromJson(Map<String, dynamic> json) => TaskMetadata(
         id: json['id'] as String,
+        userId: json['userId'] as String,
         title: json['title'] as String,
         description: json['description'] as String?,
-        type: TaskType.values.firstWhere((e) => e.name == json['type']),
-        priority: TaskPriority.values.firstWhere((e) => e.name == json['priority']),
-        color: json['color'] as String?,
+        type: json['type'] as String,
+        isCompleted: json['isCompleted'] as bool? ?? false,
+        priority: json['priority'] as String? ?? 'medium',
+        colorValue: (json['colorValue'] as num).toInt(),
         folder: json['folder'] as String?,
-        fontSize: json['fontSize'] as int?,
-        fontWeight: json['fontWeight'] as String?,
+        fontSize: (json['fontSize'] as num?)?.toDouble() ?? 16.0,
+        fontWeight: (json['fontWeight'] as num?)?.toInt() ?? 3,
         createdAt: DateTime.parse(json['createdAt'] as String),
         dueDate: json['dueDate'] != null ? DateTime.parse(json['dueDate'] as String) : null,
-        tags: (json['tags'] as List<dynamic>).cast<String>(),
-        isCompleted: json['isCompleted'] as bool,
+        tags: (json['tags'] as List<dynamic>?)?.cast<String>() ?? [],
       );
+}
 
-  factory TaskMetadata.fromTaskItem(TaskItem task) => TaskMetadata(
-        id: task.id,
-        title: task.title,
-        description: task.description,
-        type: task.type,
-        priority: task.priority,
-        color: task.color.value.toString(),
-        folder: task.folder,
-        fontSize: task.fontSize.toInt(),
-        fontWeight: task.fontWeight.index.toString(),
-        createdAt: task.createdAt,
-        dueDate: task.dueDate,
-        tags: task.tags,
-        isCompleted: task.isCompleted,
+class FolderMetadata {
+  final String name;
+  final String userId;
+  final DateTime createdAt;
+
+  const FolderMetadata({
+    required this.name,
+    required this.userId,
+    required this.createdAt,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'name': name,
+        'userId': userId,
+        'createdAt': createdAt.toIso8601String(),
+      };
+
+  factory FolderMetadata.fromJson(Map<String, dynamic> json) => FolderMetadata(
+        name: json['name'] as String,
+        userId: json['userId'] as String,
+        createdAt: DateTime.parse(json['createdAt'] as String),
       );
 }

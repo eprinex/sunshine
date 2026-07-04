@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sunshine_life_hub/core/config/app_bootstrap.dart';
+import 'package:sunshine_life_hub/core/config/google_config.dart';
 import '../services/authentication_guard.dart';
 import '../services/auth_error_handler.dart';
 import 'package:sunshine_life_hub/services/backup/restore_service.dart';
@@ -29,14 +30,16 @@ class _CloudAuthScreenState extends ConsumerState<CloudAuthScreen> {
   @override
   void initState() {
     super.initState();
-    _authSubscription = FirebaseAuth.instance.authStateChanges().listen((user) {
-      if (user == null && mounted) {
-        setState(() {
-          _isCheckingAuth = false;
-          _isLoading = false;
-        });
-      }
-    });
+    if (AppBootstrap.firebaseReady) {
+      _authSubscription = FirebaseAuth.instance.authStateChanges().listen((user) {
+        if (user == null && mounted) {
+          setState(() {
+            _isCheckingAuth = false;
+            _isLoading = false;
+          });
+        }
+      });
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _checkExistingAuth();
     });
@@ -62,15 +65,24 @@ class _CloudAuthScreenState extends ConsumerState<CloudAuthScreen> {
       if (mounted) {
         setState(() {
           _isCheckingAuth = false;
-          _errorMessage =
-              'Firebase yapılandırılamadı. Giriş yapılamaz; lütfen uygulamayı yeniden başlatın.';
+          final detail = AppBootstrap.firebaseInitError;
+          _errorMessage = detail != null
+              ? 'Firebase yapılandırılamadı: $detail'
+              : 'Firebase yapılandırılamadı. Giriş yapılamaz; lütfen uygulamayı yeniden başlatın.';
         });
       }
       return;
     }
 
     try {
-      final firebaseUser = FirebaseAuth.instance.currentUser;
+      // Firebase Auth, önceki oturumu asenkron yükler.
+      // currentUser hemen null döner; asıl değer authStateChanges'tan gelir.
+      // İlk event'i bekleyerek oturum bilgisini doğru şekilde alıyoruz.
+      final firebaseUser = await FirebaseAuth.instance
+          .authStateChanges()
+          .first
+          .timeout(const Duration(seconds: 5), onTimeout: () => null);
+      
       if (firebaseUser == null) {
         _showLoginForm();
         return;
@@ -222,6 +234,13 @@ class _CloudAuthScreenState extends ConsumerState<CloudAuthScreen> {
     if (!AppBootstrap.firebaseReady) {
       setState(() {
         _errorMessage = 'Firebase başlatılamadı. Google girişi şu an kullanılamıyor.';
+      });
+      return;
+    }
+
+    if (AppBootstrap.desktopOAuthMisconfigured) {
+      setState(() {
+        _errorMessage = GoogleConfig.desktopOAuthSetupHint;
       });
       return;
     }

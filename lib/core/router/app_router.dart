@@ -7,6 +7,8 @@ import 'package:sunshine_life_hub/features/navigation_hub/navigation_hub_screen.
 import 'package:sunshine_life_hub/features/settings/settings_screen.dart';
 import 'package:sunshine_life_hub/features/settings/error_report_screen.dart';
 import 'package:sunshine_life_hub/features/team_collab/screens/team_list_screen.dart';
+import 'package:sunshine_life_hub/features/assistant/screens/sun_chat_screen.dart';
+import 'package:sunshine_life_hub/features/assistant/screens/onboarding_screen.dart';
 
 import 'package:sunshine_life_hub/features/work/work_screen.dart';
 import 'package:sunshine_life_hub/features/games/games_screen.dart';
@@ -35,6 +37,10 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const SplashScreen(),
       ),
       GoRoute(
+        path: '/onboarding',
+        builder: (context, state) => const OnboardingScreen(),
+      ),
+      GoRoute(
         path: '/',
         builder: (context, state) => const NavigationHubScreen(),
       ),
@@ -45,6 +51,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/team-collaboration',
         builder: (context, state) => const TeamListScreen(),
+      ),
+      GoRoute(
+        path: '/sun-chat',
+        builder: (context, state) => const SunChatScreen(),
       ),
       GoRoute(path: '/auth', builder: (context, state) => const AuthScreen()),
       GoRoute(

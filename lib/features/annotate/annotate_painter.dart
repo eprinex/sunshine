@@ -228,11 +228,11 @@ class AnnotationPainter extends CustomPainter {
             ),
             const Radius.circular(6),
           );
-          final bgPaint = Paint()..color = Colors.white.withOpacity(0.95);
+          final bgPaint = Paint()..color = Colors.white.withValues(alpha: 0.95);
           final border = Paint()
             ..style = PaintingStyle.stroke
             ..strokeWidth = 1.5
-            ..color = Color(a.colorValue).withOpacity(0.6);
+            ..color = Color(a.colorValue).withValues(alpha: 0.6);
           canvas.drawRRect(bg, bgPaint);
           canvas.drawRRect(bg, border);
           tp.paint(

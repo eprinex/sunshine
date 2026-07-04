@@ -29,7 +29,7 @@ class BackupProgressIndicator extends StatelessWidget {
                     child: Icon(
                       _getOperationIcon(),
                       size: 64,
-                      color: Colors.blue.withOpacity(0.5 + (value * 0.5)),
+                      color: Colors.blue.withValues(alpha: 0.5 + (value * 0.5)),
                     ),
                   );
                 },
@@ -156,7 +156,7 @@ class CompactBackupIndicator extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
-        color: isSuccess ? Colors.green.withOpacity(0.1) : Colors.blue.withOpacity(0.1),
+        color: isSuccess ? Colors.green.withValues(alpha: 0.1) : Colors.blue.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(20),
         border: Border.all(
           color: isSuccess ? Colors.green : Colors.blue,
@@ -256,7 +256,7 @@ class _BackupSuccessIndicatorState extends State<BackupSuccessIndicator>
             shape: BoxShape.circle,
             boxShadow: [
               BoxShadow(
-                color: Colors.green.withOpacity(0.3),
+                color: Colors.green.withValues(alpha: 0.3),
                 blurRadius: 12,
                 spreadRadius: 4,
               ),
@@ -282,7 +282,7 @@ class OfflineIndicator extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
-        color: Colors.orange.withOpacity(0.1),
+        color: Colors.orange.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(20),
         border: Border.all(
           color: Colors.orange,

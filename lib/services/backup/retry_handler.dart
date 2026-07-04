@@ -1,7 +1,5 @@
 import 'dart:io';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:firebase_storage/firebase_storage.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:sunshine_life_hub/models/backup/backup_enums.dart';
 import 'package:sunshine_life_hub/services/backup/exceptions/backup_exception.dart';
 

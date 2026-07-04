@@ -443,6 +443,8 @@ class AnnotateController extends Notifier<AnnotateState> {
     state = state.copyWith(strokeWidth: w);
   }
 
+  void pushUndoSnapshot() => _pushUndoSnapshot();
+
   void _pushUndoSnapshot() {
     final newUndo = [...state.undoStack, List<Annotation>.of(state.annotations)];
     state = state.copyWith(undoStack: newUndo, redoStack: const []);
@@ -1050,13 +1052,18 @@ class AnnotateController extends Notifier<AnnotateState> {
   // Lock/Unlock
   void toggleLock(String id) {
     _pushUndoSnapshot();
+    Annotation? updatedAnnotation;
     final updated = state.annotations.map((a) {
       if (a.id == id) {
-        return a.copyWith(locked: !a.locked);
+        updatedAnnotation = a.copyWith(locked: !a.locked);
+        return updatedAnnotation!;
       }
       return a;
     }).toList();
     state = state.copyWith(annotations: updated);
+    if (updatedAnnotation != null) {
+      _broadcastChange(ChangeType.update, updatedAnnotation!.toJson());
+    }
     _autoSave();
   }
   
@@ -1064,13 +1071,19 @@ class AnnotateController extends Notifier<AnnotateState> {
     if (state.selectedAnnotationIds.isEmpty) return;
     
     _pushUndoSnapshot();
+    final updatedAnnotations = <Annotation>[];
     final updated = state.annotations.map((a) {
       if (state.selectedAnnotationIds.contains(a.id)) {
-        return a.copyWith(locked: true);
+        final newA = a.copyWith(locked: true);
+        updatedAnnotations.add(newA);
+        return newA;
       }
       return a;
     }).toList();
     state = state.copyWith(annotations: updated);
+    for (final newA in updatedAnnotations) {
+      _broadcastChange(ChangeType.update, newA.toJson());
+    }
     _autoSave();
   }
   
@@ -1078,13 +1091,19 @@ class AnnotateController extends Notifier<AnnotateState> {
     if (state.selectedAnnotationIds.isEmpty) return;
     
     _pushUndoSnapshot();
+    final updatedAnnotations = <Annotation>[];
     final updated = state.annotations.map((a) {
       if (state.selectedAnnotationIds.contains(a.id)) {
-        return a.copyWith(locked: false);
+        final newA = a.copyWith(locked: false);
+        updatedAnnotations.add(newA);
+        return newA;
       }
       return a;
     }).toList();
     state = state.copyWith(annotations: updated);
+    for (final newA in updatedAnnotations) {
+      _broadcastChange(ChangeType.update, newA.toJson());
+    }
     _autoSave();
   }
   

@@ -206,7 +206,9 @@ class _MagnifierPainter extends CustomPainter {
           case AnnotationType.freehand:
           case AnnotationType.polyline:
             final path = Path()..moveTo(worldPts.first.dx, worldPts.first.dy);
-            for (int i = 1; i < worldPts.length; i++) path.lineTo(worldPts[i].dx, worldPts[i].dy);
+            for (int i = 1; i < worldPts.length; i++) {
+              path.lineTo(worldPts[i].dx, worldPts[i].dy);
+            }
             canvas.drawPath(path, paint);
           case AnnotationType.rectangle:
             canvas.drawRect(Rect.fromPoints(worldPts[0], worldPts[1]), paint);

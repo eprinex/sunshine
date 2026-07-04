@@ -1,11 +1,15 @@
 import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:googleapis_auth/googleapis_auth.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../interfaces/cloud_interfaces.dart';
 import 'auth_error_handler.dart';
 import '../../auth/providers/auth_provider.dart' as auth_provider;
+import 'package:sunshine_life_hub/core/auth/desktop_google_auth.dart';
+import 'package:sunshine_life_hub/core/config/google_config.dart';
 
 /// Zorunlu Google Authentication Guard
 class AuthenticationGuard implements IAuthenticationService {
@@ -15,9 +19,12 @@ class AuthenticationGuard implements IAuthenticationService {
     'https://www.googleapis.com/auth/userinfo.profile',
   ];
 
-  final GoogleSignIn _googleSignIn = GoogleSignIn(
-    scopes: _scopes,
-  );
+  final GoogleSignIn _googleSignIn = DesktopGoogleAuth.isDesktop
+      ? DesktopGoogleAuth.createGoogleSignIn(scopes: _scopes)
+      : GoogleSignIn(
+          scopes: _scopes,
+          serverClientId: GoogleConfig.firebaseWebClientId,
+        );
 
   final FlutterSecureStorage _secureStorage = const FlutterSecureStorage(
     aOptions: AndroidOptions(
@@ -38,6 +45,8 @@ class AuthenticationGuard implements IAuthenticationService {
     _initialize();
   }
 
+  bool get _useFirebaseDesktopAuth => DesktopGoogleAuth.isDesktop;
+
   /// Initialization
   Future<void> _initialize() async {
     _googleSignIn.onCurrentUserChanged.listen((GoogleSignInAccount? account) {
@@ -53,11 +62,35 @@ class AuthenticationGuard implements IAuthenticationService {
   Future<void> _checkExistingAuth() async {
     try {
       _authStateController.add(AuthState.loading);
-      
+
+      if (_useFirebaseDesktopAuth) {
+        final user = FirebaseAuth.instance.currentUser;
+        if (user != null) {
+          _authStateController.add(AuthState.authenticated);
+        } else {
+          _authStateController.add(AuthState.unauthenticated);
+        }
+        return;
+      }
+
       final account = await _googleSignIn.signInSilently();
       if (account != null) {
         _currentUser = account;
         await _refreshCredentials();
+        
+        // Ensure Firebase Auth is also signed in
+        try {
+          if (FirebaseAuth.instance.currentUser == null && _credentials != null) {
+            final credential = GoogleAuthProvider.credential(
+              accessToken: _credentials!.accessToken.data,
+              idToken: _credentials!.idToken,
+            );
+            await FirebaseAuth.instance.signInWithCredential(credential);
+          }
+        } catch (e) {
+          print('Firebase silent sign-in error: $e');
+        }
+        
         _updateAuthState();
       } else {
         _authStateController.add(AuthState.unauthenticated);
@@ -86,6 +119,10 @@ class AuthenticationGuard implements IAuthenticationService {
 
   @override
   Future<AuthResult> signInWithGoogle() async {
+    if (_useFirebaseDesktopAuth) {
+      return _signInWithGoogleDesktop();
+    }
+
     try {
       _authStateController.add(AuthState.loading);
 
@@ -115,6 +152,17 @@ class AuthenticationGuard implements IAuthenticationService {
 
         // Token'ları güvenli depolama alanına kaydet
         await _storeCredentials();
+        
+        // Sign into Firebase Auth to ensure the session is created and persisted
+        try {
+          final credential = GoogleAuthProvider.credential(
+            accessToken: auth.accessToken,
+            idToken: auth.idToken,
+          );
+          await FirebaseAuth.instance.signInWithCredential(credential);
+        } catch (e) {
+          print('Firebase sign-in error during Google Auth: $e');
+        }
 
         return account;
       });
@@ -166,9 +214,80 @@ class AuthenticationGuard implements IAuthenticationService {
     }
   }
 
+  Future<AuthResult> _signInWithGoogleDesktop() async {
+    if (!GoogleConfig.isDesktopOAuthConfigured) {
+      return AuthResult(
+        success: false,
+        error: GoogleConfig.desktopOAuthSetupHint,
+      );
+    }
+
+    try {
+      _authStateController.add(AuthState.loading);
+
+      final user = await DesktopGoogleAuth.signInWithGoogle(scopes: _scopes);
+      if (user == null) {
+        _authStateController.add(AuthState.unauthenticated);
+        return const AuthResult(success: false, error: 'Giriş iptal edildi');
+      }
+
+      _authStateController.add(AuthState.authenticated);
+
+      if (_ref != null) {
+        try {
+          await _ref.read(auth_provider.authProvider.notifier).syncFromFirebaseUser(user);
+        } catch (e) {
+          print('Failed to sync authProvider: $e');
+        }
+      }
+
+      return AuthResult(
+        success: true,
+        userId: user.uid,
+        userInfo: {
+          'email': user.email,
+          'displayName': user.displayName,
+          'photoUrl': user.photoURL,
+        },
+      );
+    } on FirebaseAuthException catch (e) {
+      _authStateController.add(AuthState.unauthenticated);
+      return AuthResult(
+        success: false,
+        error: e.message ?? 'Firebase giriş hatası',
+      );
+    } catch (e) {
+      _authStateController.add(AuthState.unauthenticated);
+      final msg = e.toString();
+      if (msg.contains('redirect_uri_mismatch')) {
+        return AuthResult(
+          success: false,
+          error:
+              'OAuth redirect hatası. Web client yerine Desktop app OAuth istemcisi '
+              'oluşturup google_config.dart → desktopClientId alanına yapıştırın.\n\n'
+              'Beklenen redirect: ${GoogleConfig.desktopRedirectUri}\n'
+              '(Desktop istemcisinde redirect URI eklemeniz gerekmez)',
+        );
+      }
+      return AuthResult(
+        success: false,
+        error: 'Giriş hatası: $msg',
+      );
+    }
+  }
+
   @override
   Future<void> signOut() async {
     try {
+      if (_useFirebaseDesktopAuth) {
+        await FirebaseAuth.instance.signOut();
+        await _clearStoredCredentials();
+        _currentUser = null;
+        _credentials = null;
+        _authStateController.add(AuthState.unauthenticated);
+        return;
+      }
+
       await _googleSignIn.signOut();
       await _clearStoredCredentials();
       _currentUser = null;

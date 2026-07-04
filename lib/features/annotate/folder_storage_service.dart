@@ -9,6 +9,8 @@ import 'package:sunshine_life_hub/features/annotate/annotation_storage_service.d
 import 'package:sunshine_life_hub/services/backup/firestore_service.dart';
 import 'package:sunshine_life_hub/services/backup/storage_service.dart';
 import 'package:sunshine_life_hub/services/backup/backup_logger.dart';
+import 'package:sunshine_life_hub/services/backup/backup_service.dart';
+import 'package:sunshine_life_hub/models/backup/backup_enums.dart';
 
 class FolderStorageService {
   static const _foldersFile = 'folders.json';
@@ -70,7 +72,7 @@ class FolderStorageService {
     items[id] = folder;
     if (parentId != null && items.containsKey(parentId)) {
       final parent = items[parentId]!;
-      items[parentId!] = parent.copyWith(childIds: [...parent.childIds, id]);
+      items[parentId] = parent.copyWith(childIds: [...parent.childIds, id]);
     }
     await saveAll(items);
     return folder;
@@ -106,7 +108,7 @@ class FolderStorageService {
     items[id] = item;
     if (parentId != null && items.containsKey(parentId)) {
       final parent = items[parentId]!;
-      items[parentId!] = parent.copyWith(childIds: [...parent.childIds, id]);
+      items[parentId] = parent.copyWith(childIds: [...parent.childIds, id]);
     }
     await saveAll(items);
     return item;
@@ -139,7 +141,7 @@ class FolderStorageService {
     items[id] = item;
     if (parentId != null && items.containsKey(parentId)) {
       final parent = items[parentId]!;
-      items[parentId!] = parent.copyWith(childIds: [...parent.childIds, id]);
+      items[parentId] = parent.copyWith(childIds: [...parent.childIds, id]);
     }
     await saveAll(items);
     return item;
@@ -326,6 +328,17 @@ class FolderStorageService {
 
     await saveAll(items);
     BackupLogger.info('Permanently deleted $itemId and ${toDelete.length - 1} children');
+
+    // Trigger backup so cloud is updated
+    try {
+      final backupService = await BackupService.getInstance();
+      backupService.scheduleBackup(
+        type: BackupType.delta,
+        debounceDelay: const Duration(seconds: 2),
+      );
+    } catch (e) {
+      BackupLogger.error('Failed to schedule backup after deletion', e);
+    }
   }
 
   // Color assignment

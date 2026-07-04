@@ -2,7 +2,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sunshine_life_hub/features/auth/providers/auth_provider.dart';
 import 'package:sunshine_life_hub/features/cloud/services/authentication_guard.dart';
-import 'package:sunshine_life_hub/features/auth/models/google_user_model.dart';
 import 'test_setup.dart';
 
 /// **Property 1: Bug Condition** - Auth State Not Updated After CloudAuthScreen Sign-In

@@ -1,14 +1,20 @@
 import 'dart:async';
+import 'dart:io' show Platform;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:google_sign_in_dartio/google_sign_in_dartio.dart';
 import 'package:sunshine_life_hub/core/bootstrap/backup_bootstrap.dart';
 import 'package:sunshine_life_hub/core/config/app_bootstrap.dart';
+import 'package:sunshine_life_hub/core/config/google_config.dart';
 import 'package:sunshine_life_hub/core/router/app_router.dart';
 import 'package:sunshine_life_hub/core/theme/app_theme.dart';
 import 'package:sunshine_life_hub/core/theme/theme_controller.dart';
 import 'package:sunshine_life_hub/core/theme/accent_controller.dart';
 import 'package:sunshine_life_hub/features/annotate/services/project_share_service.dart';
+import 'package:sunshine_life_hub/features/auth/services/post_login_backup_gate.dart';
 import 'package:sunshine_life_hub/services/diagnostics/app_error_reporter.dart';
 
 import 'package:firebase_core/firebase_core.dart';
@@ -20,6 +26,21 @@ void main() {
     WidgetsFlutterBinding.ensureInitialized();
     AppErrorReporter.installGlobalHandlers();
 
+    if (!kIsWeb && (Platform.isWindows || Platform.isLinux)) {
+      if (GoogleConfig.isDesktopOAuthConfigured) {
+        await GoogleSignInDart.register(
+          clientId: GoogleConfig.desktopClientId,
+          port: GoogleConfig.desktopOAuthPort,
+        );
+      } else {
+        AppBootstrap.desktopOAuthMisconfigured = true;
+        debugPrint(
+          'Windows Google OAuth: desktopClientId ayarlanmamış. '
+          '${GoogleConfig.desktopOAuthSetupHint}',
+        );
+      }
+    }
+
     // Firebase initialization
     try {
       await Firebase.initializeApp(
@@ -27,8 +48,10 @@ void main() {
       );
       AppBootstrap.firebaseReady = true;
       await BackupBootstrap.initialize();
+      // Fresh install tespiti — yeniden yüklemede local veriyi temizle
+      await PostLoginBackupGate.clearLocalDataOnFreshInstall();
       // Kullanıcı zaten giriş yapmışsa Firestore'a kaydet (paylaşım için)
-      ProjectShareService.registerCurrentUser().catchError((_) {});
+      ProjectShareService.registerCurrentUser().catchError((_) => null);
     } catch (e) {
       debugPrint('Firebase initialization error: $e');
       AppBootstrap.firebaseReady = false;

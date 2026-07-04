@@ -1,5 +1,5 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:sunshine_life_hub/core/theme/app_theme.dart';
@@ -8,6 +8,7 @@ import 'package:sunshine_life_hub/features/annotate/services/project_share_servi
 import 'package:sunshine_life_hub/features/auth/providers/auth_provider.dart';
 import 'package:sunshine_life_hub/features/auth/services/post_login_backup_gate.dart';
 import 'package:sunshine_life_hub/features/cloud/widgets/sync_status_widget.dart';
+import 'package:sunshine_life_hub/features/assistant/sun_assistant.dart';
 
 class NavigationHubScreen extends ConsumerStatefulWidget {
   const NavigationHubScreen({super.key});
@@ -87,7 +88,7 @@ class _NavigationHubScreenState extends ConsumerState<NavigationHubScreen>
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      PostLoginBackupGate.maybePrompt(context);
+      // Backup check is now handled in SplashScreen
     });
   }
 
@@ -131,7 +132,8 @@ class _NavigationHubScreenState extends ConsumerState<NavigationHubScreen>
         );
         if (!context.mounted) return;
         if (ok == true) {
-          SystemNavigator.pop();
+          // Use exit(0) from dart:io for reliable forceful exit when SystemNavigator.pop fails
+          exit(0);
         }
       },
       child: Scaffold(
@@ -139,7 +141,7 @@ class _NavigationHubScreenState extends ConsumerState<NavigationHubScreen>
           elevation: 0,
           backgroundColor: Colors.transparent,
           title: Row(
-            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
               // Profil resmi veya güneş logosu
               GestureDetector(
@@ -257,9 +259,9 @@ class _NavigationHubScreenState extends ConsumerState<NavigationHubScreen>
                   shape: BoxShape.circle,
                   gradient: RadialGradient(
                     colors: [
-                      const Color(0xFFFDB813).withOpacity(0.4),
-                      const Color(0xFFFDB813).withOpacity(0.2),
-                      const Color(0xFFFDB813).withOpacity(0.05),
+                      const Color(0xFFFDB813).withValues(alpha: 0.4),
+                      const Color(0xFFFDB813).withValues(alpha: 0.2),
+                      const Color(0xFFFDB813).withValues(alpha: 0.05),
                       Colors.transparent,
                     ],
                     stops: const [0.0, 0.4, 0.7, 1.0],
@@ -278,8 +280,8 @@ class _NavigationHubScreenState extends ConsumerState<NavigationHubScreen>
                   shape: BoxShape.circle,
                   gradient: RadialGradient(
                     colors: [
-                      const Color(0xFFFDB813).withOpacity(0.3),
-                      const Color(0xFFFDB813).withOpacity(0.1),
+                      const Color(0xFFFDB813).withValues(alpha: 0.3),
+                      const Color(0xFFFDB813).withValues(alpha: 0.1),
                       Colors.transparent,
                     ],
                     stops: const [0.0, 0.5, 1.0],
@@ -324,6 +326,11 @@ class _NavigationHubScreenState extends ConsumerState<NavigationHubScreen>
           ),
         ),
           ],
+        ),
+        floatingActionButton: SunAssistantWidget(
+          onTap: () {
+            context.push('/sun-chat');
+          },
         ),
       ),
     );

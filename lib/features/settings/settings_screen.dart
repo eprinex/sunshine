@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sunshine_life_hub/services/backup/backup_service.dart';
 import 'package:sunshine_life_hub/services/backup/restore_service.dart';
 import 'package:sunshine_life_hub/services/diagnostics/app_error_reporter.dart';
+import 'package:sunshine_life_hub/features/annotate/folder_storage_service.dart';
 
 
 class SettingsScreen extends ConsumerStatefulWidget {
@@ -60,9 +61,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
 
   Future<void> _loadPrefs() async {
     final prefs = await SharedPreferences.getInstance();
-    setState(() {
-      _notificationsEnabled = prefs.getBool('pref_notifications') ?? true;
-      _hapticFeedback = prefs.getBool('pref_haptic') ?? true;
+    if (!mounted) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      setState(() {
+        _notificationsEnabled = prefs.getBool('pref_notifications') ?? true;
+        _hapticFeedback = prefs.getBool('pref_haptic') ?? true;
+      });
     });
   }
 
@@ -226,17 +231,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                       _buildSectionTitle('Yedekleme & Senkronizasyon', Icons.backup_rounded, accentColor),
                       const SizedBox(height: 12),
                       _buildGradientActionCard(
-                        icon: Icons.sync_rounded,
-                        title: 'Senkronizasyon',
-                        subtitle: 'Bulut senkronizasyon durumu',
+                        icon: Icons.settings_backup_restore_rounded,
+                        title: 'Yedekleme Ayarları',
+                        subtitle: 'Otomatik yedekleme ve kurtarma',
                         color: const Color(0xFF3B82F6),
                         secondaryColor: const Color(0xFF1D4ED8),
-                        onTap: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (context) => const SyncDetailsScreen(),
-                          ),
-                        ),
+                        onTap: () => context.push('/backup'),
                       ),
                       const SizedBox(height: 12),
                       Row(
@@ -1133,7 +1133,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   Widget _buildSettingsCard(bool isDark, List<Widget> children) {
     return Container(
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1C2340) : Colors.white,
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
@@ -1143,9 +1142,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
           ),
         ],
       ),
-      child: ClipRRect(
+      child: Material(
+        color: isDark ? const Color(0xFF1C2340) : Colors.white,
         borderRadius: BorderRadius.circular(16),
-        child: Column(children: children),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(16),
+          child: Column(children: children),
+        ),
       ),
     );
   }
@@ -1177,6 +1180,45 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   // ─── İŞLEMLER ─────────────────────────────────────────────────────────────
 
   Future<void> _backupData() async {
+    // Güvenlik Kontrolü: 0 proje varken yedekleme yapıp bulutu silmeyi engelle
+    final folderService = FolderStorageService();
+    final localProjects = await folderService.loadAll();
+    
+    if (localProjects.isEmpty) {
+      final restoreService = RestoreService.getInstance();
+      final hasBackup = await restoreService.hasCloudBackup().timeout(
+        const Duration(seconds: 15),
+        onTimeout: () => false,
+      );
+      
+      if (hasBackup && mounted) {
+        final confirm = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Dikkat! Veri Kaybı Riski', style: TextStyle(color: Colors.red)),
+            content: const Text(
+              'Cihazınızda hiç çizim/proje bulunmuyor ancak bulutta yedeğiniz var.\n\n'
+              'Şimdi yedekleme yaparsanız buluttaki verileriniz boş bir yedekle silinecektir.\n'
+              'Bunu yapmak istediğinize emin misiniz?',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('İptal'),
+              ),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('Evet, Yedekle (Verileri Sil)', style: TextStyle(color: Colors.white)),
+              ),
+            ],
+          ),
+        );
+        if (confirm != true) return;
+      }
+    }
+
+    if (!mounted) return;
     showDialog(
       context: context,
       barrierDismissible: false,

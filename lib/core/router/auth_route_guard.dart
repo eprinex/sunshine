@@ -5,10 +5,11 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:sunshine_life_hub/core/config/app_bootstrap.dart';
 
-/// Oturum gerektirmeyen rotalar (giriş ekranı + splash).
+/// Oturum gerektirmeyen rotalar (giriş ekranı + splash + onboarding).
 const Set<String> kAuthPublicRoutes = {
   '/splash',
   '/cloud-auth',
+  '/onboarding',
 };
 
 /// Eski giriş rotaları — oturum açıkken hub'a yönlendirilir.
@@ -24,6 +25,9 @@ class AuthRouteGuard {
   static String? redirect(BuildContext context, GoRouterState state) {
     final location = state.matchedLocation;
 
+    // Splash kendi yönlendirmesini yönetir — guard müdahale etmez
+    if (location == '/splash') return null;
+
     if (!AppBootstrap.firebaseReady) {
       if (kAuthPublicRoutes.contains(location)) return null;
       return '/cloud-auth';
@@ -37,8 +41,9 @@ class AuthRouteGuard {
       return '/cloud-auth';
     }
 
-    if (kAuthPublicRoutes.contains(location) ||
-        kLegacyAuthRoutes.contains(location)) {
+    // Giriş yapılmış — cloud-auth ve eski auth sayfalarından '/'e yönlendir
+    // Ama splash ve onboarding'e dokunma (splash kendi kararını verir)
+    if (location == '/cloud-auth' || kLegacyAuthRoutes.contains(location)) {
       return '/';
     }
 

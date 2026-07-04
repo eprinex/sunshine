@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sunshine_life_hub/features/annotate/annotate_screen.dart';
 import 'package:sunshine_life_hub/features/annotate/annotation_storage_service.dart';
+import 'package:sunshine_life_hub/features/annotate/annotate_controller.dart';
 import 'package:sunshine_life_hub/features/team_collab/controllers/team_draw_controller.dart';
 import 'package:sunshine_life_hub/features/team_collab/models/team_model.dart';
 import 'package:sunshine_life_hub/features/team_collab/widgets/drawing_users_bar.dart';
@@ -45,14 +46,16 @@ class _TeamDrawScreenState extends ConsumerState<TeamDrawScreen> {
   @override
   void dispose() {
     final notifier = ref.read(teamDrawControllerProvider.notifier);
+    super.dispose();
     notifier.saveAnnotations();
     notifier.leaveProject();
-    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final drawState = ref.watch(teamDrawControllerProvider);
+    final annotateState = ref.watch(annotateControllerProvider);
+    final annotateCtrl = ref.read(annotateControllerProvider.notifier);
 
     final projectItem = ProjectItem(
       id: widget.projectId,
@@ -115,6 +118,23 @@ class _TeamDrawScreenState extends ConsumerState<TeamDrawScreen> {
               );
             },
           ),
+          IconButton(
+            tooltip: 'Geri Al',
+            onPressed: annotateState.undoStack.isNotEmpty && !drawState.isViewOnly ? annotateCtrl.undo : null,
+            icon: const Icon(Icons.undo),
+          ),
+          IconButton(
+            tooltip: 'İleri Al',
+            onPressed: annotateState.redoStack.isNotEmpty && !drawState.isViewOnly ? annotateCtrl.redo : null,
+            icon: const Icon(Icons.redo),
+          ),
+          if (annotateState.selectedAnnotationId != null && !drawState.isViewOnly)
+            IconButton(
+              tooltip: 'Seçili Ölçümü Sil',
+              onPressed: () =>
+                  annotateCtrl.softDeleteAnnotation(annotateState.selectedAnnotationId!),
+              icon: const Icon(Icons.delete, color: Colors.red),
+            ),
         ],
       ),
       body: Column(

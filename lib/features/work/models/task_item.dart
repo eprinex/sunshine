@@ -71,7 +71,7 @@ class TaskItem {
         'type': type.name,
         'isCompleted': isCompleted,
         'priority': priority.name,
-        'color': color.value,
+        'color': color.toARGB32(),
         if (folder != null) 'folder': folder,
         'fontSize': fontSize,
         'fontWeight': fontWeight.index,

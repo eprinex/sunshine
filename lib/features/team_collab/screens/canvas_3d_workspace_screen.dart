@@ -211,7 +211,7 @@ class _Canvas3dWorkspaceScreenState extends ConsumerState<Canvas3dWorkspaceScree
                   child: Text(
                     selected == null
                         ? 'Dokun: seç • Sürükle: taşı • Köşe: boyut • Üst halka: 360° döndür'
-                        : '${catalogItemById(selected.templateId)?.name ?? selected.templateId}',
+                        : catalogItemById(selected.templateId)?.name ?? selected.templateId,
                     style: const TextStyle(fontSize: 11, color: Colors.white70),
                   ),
                 ),

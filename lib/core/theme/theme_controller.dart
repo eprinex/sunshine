@@ -20,9 +20,14 @@ class ThemeController extends Notifier<ThemeMode> {
     final val = _prefs?.getString('theme_mode');
     if (val != null) {
       try {
-        state = ThemeMode.values.firstWhere((m) => m.name == val);
+        final newMode = ThemeMode.values.firstWhere((m) => m.name == val);
+        if (state != newMode) {
+          Future.microtask(() => state = newMode);
+        }
       } catch (_) {
-        state = ThemeMode.system;
+        if (state != ThemeMode.system) {
+          Future.microtask(() => state = ThemeMode.system);
+        }
       }
     }
   }

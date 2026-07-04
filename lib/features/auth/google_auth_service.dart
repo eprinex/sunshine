@@ -1,5 +1,6 @@
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:sunshine_life_hub/core/auth/desktop_google_auth.dart';
 import 'package:sunshine_life_hub/core/config/google_config.dart';
 import 'package:sunshine_life_hub/features/auth/models/google_user_model.dart';
 import 'package:sunshine_life_hub/features/auth/secure_storage_service.dart';
@@ -18,11 +19,12 @@ class GoogleAuthService {
 
   GoogleAuthService() {
     _secureStorage = SecureStorageService();
-    _googleSignIn = GoogleSignIn(
-      scopes: GoogleConfig.scopes,
-      // serverClientId is required for ApiException 10 on Android
-      serverClientId: _webClientId,
-    );
+    _googleSignIn = DesktopGoogleAuth.isDesktop
+        ? DesktopGoogleAuth.createGoogleSignIn(scopes: GoogleConfig.scopes)
+        : GoogleSignIn(
+            scopes: GoogleConfig.scopes,
+            serverClientId: _webClientId,
+          );
     
     // Initialize Firebase Auth if Firebase is available
     try {
@@ -33,9 +35,30 @@ class GoogleAuthService {
     }
   }
 
+  bool get _isDesktopAuth => DesktopGoogleAuth.isDesktop;
+
+  Future<GoogleUserModel?> _signInWithFirebaseProvider() async {
+    final user = await DesktopGoogleAuth.signInWithGoogle(
+      scopes: GoogleConfig.scopes,
+    );
+    if (user == null) return null;
+    await _secureStorage.saveUserId(user.uid);
+    return GoogleUserModel(
+      id: user.uid,
+      email: user.email ?? '',
+      displayName: user.displayName ?? '',
+      photoUrl: user.photoURL,
+      signInTime: DateTime.now(),
+    );
+  }
+
   /// Sign in with Google
   Future<GoogleUserModel?> signIn() async {
     try {
+      if (_isDesktopAuth) {
+        return await _signInWithFirebaseProvider();
+      }
+
       final account = await _googleSignIn.signIn();
       if (account == null) {
         // User cancelled the sign-in
@@ -80,6 +103,12 @@ class GoogleAuthService {
   /// Sign out
   Future<void> signOut() async {
     try {
+      if (_isDesktopAuth && _firebaseAuth != null) {
+        await _firebaseAuth!.signOut();
+        await _secureStorage.clearAll();
+        return;
+      }
+
       // Sign out from both Google and Firebase
       final futures = <Future>[_googleSignIn.signOut()];
       if (_firebaseAuth != null) {
@@ -96,6 +125,10 @@ class GoogleAuthService {
 
   /// Check if user is signed in
   Future<bool> isSignedIn() async {
+    if (_isDesktopAuth && _firebaseAuth != null) {
+      return _firebaseAuth!.currentUser != null;
+    }
+
     // Check both Google Sign-In and Firebase Auth status
     final googleSignedIn = await _googleSignIn.isSignedIn();
     final firebaseUser = _firebaseAuth?.currentUser;
@@ -105,6 +138,17 @@ class GoogleAuthService {
   /// Get current user
   Future<GoogleUserModel?> getCurrentUser() async {
     try {
+      if (_isDesktopAuth && _firebaseAuth?.currentUser != null) {
+        final user = _firebaseAuth!.currentUser!;
+        return GoogleUserModel(
+          id: user.uid,
+          email: user.email ?? '',
+          displayName: user.displayName ?? '',
+          photoUrl: user.photoURL,
+          signInTime: DateTime.now(),
+        );
+      }
+
       final account = _googleSignIn.currentUser;
       if (account == null) {
         return null;
@@ -181,6 +225,10 @@ class GoogleAuthService {
   /// Silent sign in (auto sign-in if previously signed in)
   Future<GoogleUserModel?> signInSilently() async {
     try {
+      if (_isDesktopAuth && _firebaseAuth?.currentUser != null) {
+        return getCurrentUser();
+      }
+
       // First check if we have stored tokens
       final storedUserId = await _secureStorage.getUserId();
       final storedAccessToken = await _secureStorage.getAuthToken();
@@ -277,12 +325,6 @@ class GoogleAuthService {
           photoUrl: account.photoUrl,
           signInTime: DateTime.now(),
         );
-      } else if (_firebaseAuth != null && firebaseUser != null) {
-        // Firebase user exists but Google sign-in failed
-        // This might happen if Google tokens expired
-        // Sign out from Firebase to maintain consistency
-        await _firebaseAuth!.signOut();
-        await _secureStorage.clearAll();
       }
       
       return null;

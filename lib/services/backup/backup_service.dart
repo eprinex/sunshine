@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:convert';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sunshine_life_hub/features/annotate/annotation_storage_service.dart';
@@ -9,6 +10,7 @@ import 'package:sunshine_life_hub/models/backup/backup_enums.dart';
 import 'package:sunshine_life_hub/models/backup/backup_metadata.dart';
 import 'package:sunshine_life_hub/models/backup/backup_result.dart';
 import 'package:sunshine_life_hub/models/backup/project_metadata.dart';
+import 'package:sunshine_life_hub/models/backup/task_metadata.dart';
 import 'package:sunshine_life_hub/models/backup/annotation_metadata.dart';
 import 'package:sunshine_life_hub/models/backup/progress_info.dart';
 import 'package:sunshine_life_hub/models/backup/offline_operation.dart';
@@ -20,6 +22,7 @@ import 'package:sunshine_life_hub/services/backup/offline_queue_manager.dart';
 import 'package:sunshine_life_hub/services/backup/backup_logger.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:uuid/uuid.dart';
+import 'package:intl/intl.dart';
 
 class BackupService {
   final FirestoreService _firestoreService;
@@ -219,7 +222,7 @@ class BackupService {
       }
 
       BackupLogger.info('Loading local annotations');
-      onProgress(ProgressInfo(operation: 'backup', current: 2, total: 10, currentItem: 'Loading annotations'));
+      onProgress(ProgressInfo(operation: 'backup', current: 2, total: 12, currentItem: 'Loading annotations'));
       
       // Load annotations per project and track which project they belong to
       final allAnnotations = <Annotation>[];
@@ -236,7 +239,42 @@ class BackupService {
         }
       }
 
-      // 2. Convert to metadata â€” update annotation counts
+      // Load tasks and notes from SharedPreferences
+      BackupLogger.info('Loading local tasks and notes');
+      onProgress(ProgressInfo(operation: 'backup', current: 3, total: 12, currentItem: 'Loading tasks'));
+      
+      final prefs = await SharedPreferences.getInstance();
+      final tasksKey = 'tasks_storage_$_userId';
+      final tasksJson = prefs.getString(tasksKey);
+      
+      final taskMetadataList = <TaskMetadata>[];
+      if (tasksJson != null) {
+        final List<dynamic> decoded = json.decode(tasksJson);
+        for (final taskJson in decoded) {
+          final taskMap = taskJson as Map<String, dynamic>;
+          taskMetadataList.add(TaskMetadata(
+            id: taskMap['id'] as String,
+            userId: _userId!,
+            title: taskMap['title'] as String,
+            description: taskMap['description'] as String?,
+            type: taskMap['type'] as String,
+            isCompleted: taskMap['isCompleted'] as bool? ?? false,
+            priority: taskMap['priority'] as String? ?? 'medium',
+            colorValue: (taskMap['color'] as num?)?.toInt() ?? 0xFF2196F3,
+            folder: taskMap['folder'] as String?,
+            fontSize: (taskMap['fontSize'] as num?)?.toDouble() ?? 16.0,
+            fontWeight: (taskMap['fontWeight'] as num?)?.toInt() ?? 3,
+            createdAt: DateTime.parse(taskMap['createdAt'] as String),
+            dueDate: taskMap['dueDate'] != null ? DateTime.parse(taskMap['dueDate'] as String) : null,
+            tags: (taskMap['tags'] as List<dynamic>?)?.cast<String>() ?? [],
+          ));
+        }
+      }
+      BackupLogger.info('Loaded ${taskMetadataList.length} tasks/notes from local storage');
+
+      // 2. Convert to metadata — update annotation counts
+      BackupLogger.info('Preparing metadata: ${projects.length} items, ${allAnnotations.length} annotations, ${taskMetadataList.length} tasks');
+      onProgress(ProgressInfo(operation: 'backup', current: 4, total: 12, currentItem: 'Preparing metadata'));      // 2. Convert to metadata â€” update annotation counts
       BackupLogger.info('Preparing metadata: ${projects.length} items, ${allAnnotations.length} annotations');
       onProgress(ProgressInfo(operation: 'backup', current: 3, total: 10, currentItem: 'Preparing metadata'));
       final projectMetadata = projects.map((p) => ProjectMetadata(
@@ -264,7 +302,7 @@ class BackupService {
 
       // 3. Upload photos
       BackupLogger.info('Uploading photos');
-      onProgress(ProgressInfo(operation: 'backup', current: 4, total: 10, currentItem: 'Uploading photos'));
+      onProgress(ProgressInfo(operation: 'backup', current: 5, total: 12, currentItem: 'Uploading photos'));
       final photoTasks = <PhotoUploadTask>[];
       for (final project in projectMetadata) {
         // Only image projects have photos; folders and canvas projects don't
@@ -288,8 +326,8 @@ class BackupService {
         onProgress: (info) {
           onProgress(ProgressInfo(
             operation: 'backup',
-            current: 4 + (info.current * 2 ~/ info.total),
-            total: 10,
+            current: 5 + (info.current * 2 ~/ info.total),
+            total: 12,
             currentItem: 'Uploading photo ${info.current}/${info.total}',
           ));
         },
@@ -325,7 +363,7 @@ class BackupService {
 
       // 4. Save to Firestore
       BackupLogger.info('Saving projects to Firestore');
-      onProgress(ProgressInfo(operation: 'backup', current: 7, total: 10, currentItem: 'Saving projects'));
+      onProgress(ProgressInfo(operation: 'backup', current: 8, total: 12, currentItem: 'Saving projects'));
       await _firestoreService.saveProjects(projectMetadata);
 
       // Delete trashed items from Firestore
@@ -341,18 +379,22 @@ class BackupService {
       }
 
       BackupLogger.info('Saving annotations to Firestore');
-      onProgress(ProgressInfo(operation: 'backup', current: 8, total: 10, currentItem: 'Saving annotations'));
+      onProgress(ProgressInfo(operation: 'backup', current: 9, total: 12, currentItem: 'Saving annotations'));
       await _firestoreService.saveAnnotations(annotationMetadata);
+
+      BackupLogger.info('Saving tasks to Firestore');
+      onProgress(ProgressInfo(operation: 'backup', current: 10, total: 12, currentItem: 'Saving tasks'));
+      await _firestoreService.saveTasks(taskMetadataList);
 
       // 5. Save backup metadata
       BackupLogger.info('Saving backup metadata');
-      onProgress(ProgressInfo(operation: 'backup', current: 9, total: 10, currentItem: 'Saving metadata'));
+      onProgress(ProgressInfo(operation: 'backup', current: 11, total: 12, currentItem: 'Saving metadata'));
       final metadata = BackupMetadata(
         userId: _userId!,
         timestamp: DateTime.now(),
         version: '1.0',
         projectCount: projectMetadata.length,
-        taskCount: 0,
+        taskCount: taskMetadataList.length,
         photoCount: photoTasks.length,
         annotationCount: annotationMetadata.length,
         totalSizeBytes: 0,
@@ -361,11 +403,36 @@ class BackupService {
 
       await _firestoreService.saveBackupMetadata(metadata);
 
+      // Create JSON Snapshot for Restore Points
+      try {
+        BackupLogger.info('Creating JSON backup snapshot');
+        final cloudData = CloudBackupData(
+          projects: projectMetadata,
+          tasks: taskMetadataList,
+          annotations: annotationMetadata,
+          metadata: metadata,
+        );
+        final timestamp = DateFormat('yyyy-MM-dd_HH-mm-ss').format(DateTime.now());
+        final jsonString = jsonEncode(cloudData.toJson());
+        await _storageService.createJsonSnapshot(jsonString, timestamp);
+        
+        // Clean up old snapshots (keep last 5)
+        final snapshots = await _storageService.listJsonSnapshots();
+        if (snapshots.length > 5) {
+          BackupLogger.info('Cleaning up old snapshots. Keeping 5 out of ${snapshots.length}');
+          for (int i = 5; i < snapshots.length; i++) {
+            await _storageService.deleteSnapshot(snapshots[i]);
+          }
+        }
+      } catch (e, st) {
+        BackupLogger.error('Failed to create JSON snapshot', e, st);
+      }
+
       // 6. Update sync time
       await _deltaSyncManager.updateLastSyncTime(DateTime.now());
       await _deltaSyncManager.clearChanges();
 
-      onProgress(ProgressInfo(operation: 'backup', current: 10, total: 10, currentItem: 'Complete'));
+      onProgress(ProgressInfo(operation: 'backup', current: 12, total: 12, currentItem: 'Complete'));
 
       final duration = DateTime.now().difference(startTime);
       BackupLogger.info('Full backup completed successfully in ${duration.inSeconds}s');
