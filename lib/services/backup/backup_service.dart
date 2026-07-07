@@ -19,6 +19,7 @@ import 'package:sunshine_life_hub/services/backup/storage_service.dart';
 import 'package:sunshine_life_hub/services/backup/delta_sync_manager.dart';
 import 'package:sunshine_life_hub/services/backup/debounce_timer.dart';
 import 'package:sunshine_life_hub/services/backup/offline_queue_manager.dart';
+import 'package:sunshine_life_hub/services/backup/backup_preferences.dart';
 import 'package:sunshine_life_hub/services/backup/backup_logger.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:uuid/uuid.dart';
@@ -85,17 +86,29 @@ class BackupService {
 
   String? get _userId => _auth.currentUser?.uid;
 
-  /// Schedule automatic backup with debounce
+  /// Schedule automatic backup with debounce (sıklık ayarlarından okunur).
   Future<void> scheduleBackup({
     required BackupType type,
-    Duration debounceDelay = const Duration(seconds: 15),
+    Duration? debounceDelay,
   }) async {
-    // Skip auto-backup when user is not authenticated.
     if (_userId == null) {
       return;
     }
 
-    BackupLogger.info('Scheduling backup: type=$type (debounce: ${debounceDelay.inSeconds}s)');
+    final autoEnabled = await BackupPreferences.isAutoBackupEnabled();
+    if (!autoEnabled) {
+      BackupLogger.info('Otomatik yedekleme kapalı (manuel mod)');
+      return;
+    }
+
+    final delay = debounceDelay ?? await BackupPreferences.getDebounceDelay();
+    if (delay == null) {
+      return;
+    }
+
+    BackupLogger.info(
+      'Scheduling backup: type=$type (debounce: ${delay.inSeconds}s)',
+    );
     _debounceTimer.schedule(() async {
       if (_isBackupRunning) {
         BackupLogger.info('Backup already running, skipping scheduled run');
@@ -104,7 +117,6 @@ class BackupService {
 
       try {
         _isBackupRunning = true;
-        // Check connectivity before attempting backup
         final connectivityResult = await _connectivity.checkConnectivity();
         final isOnline = connectivityResult.any((result) =>
             result == ConnectivityResult.mobile ||
@@ -113,13 +125,25 @@ class BackupService {
 
         if (!isOnline) {
           BackupLogger.warning('Device offline, adding backup to queue');
-          // Add to offline queue if offline
           await _addToOfflineQueue(type);
           return;
         }
 
+        final wifiOnly = await BackupPreferences.getWifiOnly();
+        if (wifiOnly) {
+          final onWifi = connectivityResult.any((result) =>
+              result == ConnectivityResult.wifi ||
+              result == ConnectivityResult.ethernet);
+          if (!onWifi) {
+            BackupLogger.warning(
+              'WiFi-only modu aktif; mobil veride yedekleme ertelendi',
+            );
+            await _addToOfflineQueue(type);
+            return;
+          }
+        }
+
         BackupLogger.info('Starting scheduled backup: type=$type');
-        // Perform backup if online
         if (type == BackupType.delta) {
           await backupDelta(onProgress: (_) {});
         } else {
@@ -131,7 +155,7 @@ class BackupService {
       } finally {
         _isBackupRunning = false;
       }
-    }, delay: debounceDelay);
+    }, delay: delay);
   }
 
   /// Add backup operation to offline queue
@@ -242,34 +266,7 @@ class BackupService {
       // Load tasks and notes from SharedPreferences
       BackupLogger.info('Loading local tasks and notes');
       onProgress(ProgressInfo(operation: 'backup', current: 3, total: 12, currentItem: 'Loading tasks'));
-      
-      final prefs = await SharedPreferences.getInstance();
-      final tasksKey = 'tasks_storage_$_userId';
-      final tasksJson = prefs.getString(tasksKey);
-      
-      final taskMetadataList = <TaskMetadata>[];
-      if (tasksJson != null) {
-        final List<dynamic> decoded = json.decode(tasksJson);
-        for (final taskJson in decoded) {
-          final taskMap = taskJson as Map<String, dynamic>;
-          taskMetadataList.add(TaskMetadata(
-            id: taskMap['id'] as String,
-            userId: _userId!,
-            title: taskMap['title'] as String,
-            description: taskMap['description'] as String?,
-            type: taskMap['type'] as String,
-            isCompleted: taskMap['isCompleted'] as bool? ?? false,
-            priority: taskMap['priority'] as String? ?? 'medium',
-            colorValue: (taskMap['color'] as num?)?.toInt() ?? 0xFF2196F3,
-            folder: taskMap['folder'] as String?,
-            fontSize: (taskMap['fontSize'] as num?)?.toDouble() ?? 16.0,
-            fontWeight: (taskMap['fontWeight'] as num?)?.toInt() ?? 3,
-            createdAt: DateTime.parse(taskMap['createdAt'] as String),
-            dueDate: taskMap['dueDate'] != null ? DateTime.parse(taskMap['dueDate'] as String) : null,
-            tags: (taskMap['tags'] as List<dynamic>?)?.cast<String>() ?? [],
-          ));
-        }
-      }
+      final taskMetadataList = await _loadLocalTasks();
       BackupLogger.info('Loaded ${taskMetadataList.length} tasks/notes from local storage');
 
       // 2. Convert to metadata — update annotation counts
@@ -403,30 +400,12 @@ class BackupService {
 
       await _firestoreService.saveBackupMetadata(metadata);
 
-      // Create JSON Snapshot for Restore Points
-      try {
-        BackupLogger.info('Creating JSON backup snapshot');
-        final cloudData = CloudBackupData(
-          projects: projectMetadata,
-          tasks: taskMetadataList,
-          annotations: annotationMetadata,
-          metadata: metadata,
-        );
-        final timestamp = DateFormat('yyyy-MM-dd_HH-mm-ss').format(DateTime.now());
-        final jsonString = jsonEncode(cloudData.toJson());
-        await _storageService.createJsonSnapshot(jsonString, timestamp);
-        
-        // Clean up old snapshots (keep last 5)
-        final snapshots = await _storageService.listJsonSnapshots();
-        if (snapshots.length > 5) {
-          BackupLogger.info('Cleaning up old snapshots. Keeping 5 out of ${snapshots.length}');
-          for (int i = 5; i < snapshots.length; i++) {
-            await _storageService.deleteSnapshot(snapshots[i]);
-          }
-        }
-      } catch (e, st) {
-        BackupLogger.error('Failed to create JSON snapshot', e, st);
-      }
+      await _persistJsonSnapshot(
+        projects: projectMetadata,
+        tasks: taskMetadataList,
+        annotations: annotationMetadata,
+        metadata: metadata,
+      );
 
       // 6. Update sync time
       await _deltaSyncManager.updateLastSyncTime(DateTime.now());
@@ -622,18 +601,34 @@ class BackupService {
         await _firestoreService.saveAnnotations(annotationMetadata);
       }
 
+      final taskMetadataList = await _loadLocalTasks();
+      if (taskMetadataList.isNotEmpty) {
+        await _firestoreService.saveTasks(taskMetadataList);
+      }
+
+      final snapshotAnnotations =
+          await _loadAllAnnotationMetadata(projectMetadata);
+
       final metadata = BackupMetadata(
         userId: _userId!,
         timestamp: DateTime.now(),
         version: '1.0',
         projectCount: projectMetadata.length,
-        taskCount: 0,
+        taskCount: taskMetadataList.length,
         photoCount: changedProjectIds.length,
-        annotationCount: allAnnotations.length,
+        annotationCount: snapshotAnnotations.length,
         totalSizeBytes: 0,
         type: BackupType.delta,
       );
       await _firestoreService.saveBackupMetadata(metadata);
+
+      await _persistJsonSnapshot(
+        projects: projectMetadata,
+        tasks: taskMetadataList,
+        annotations: snapshotAnnotations,
+        metadata: metadata,
+      );
+
       await _deltaSyncManager.updateLastSyncTime(DateTime.now());
       await _deltaSyncManager.clearChanges();
 
@@ -677,6 +672,101 @@ class BackupService {
     } catch (e, stackTrace) {
       BackupLogger.error('Failed to delete cloud data', e, stackTrace);
       rethrow;
+    }
+  }
+
+  Future<List<TaskMetadata>> _loadLocalTasks() async {
+    if (_userId == null) return [];
+
+    final prefs = await SharedPreferences.getInstance();
+    final tasksKey = 'tasks_storage_$_userId';
+    final tasksJson = prefs.getString(tasksKey);
+
+    final taskMetadataList = <TaskMetadata>[];
+    if (tasksJson == null) return taskMetadataList;
+
+    final List<dynamic> decoded = json.decode(tasksJson);
+    for (final taskJson in decoded) {
+      final taskMap = taskJson as Map<String, dynamic>;
+      taskMetadataList.add(TaskMetadata(
+        id: taskMap['id'] as String,
+        userId: _userId!,
+        title: taskMap['title'] as String,
+        description: taskMap['description'] as String?,
+        type: taskMap['type'] as String,
+        isCompleted: taskMap['isCompleted'] as bool? ?? false,
+        priority: taskMap['priority'] as String? ?? 'medium',
+        colorValue: (taskMap['color'] as num?)?.toInt() ?? 0xFF2196F3,
+        folder: taskMap['folder'] as String?,
+        fontSize: (taskMap['fontSize'] as num?)?.toDouble() ?? 16.0,
+        fontWeight: (taskMap['fontWeight'] as num?)?.toInt() ?? 3,
+        createdAt: DateTime.parse(taskMap['createdAt'] as String),
+        dueDate: taskMap['dueDate'] != null
+            ? DateTime.parse(taskMap['dueDate'] as String)
+            : null,
+        tags: (taskMap['tags'] as List<dynamic>?)?.cast<String>() ?? [],
+      ));
+    }
+    return taskMetadataList;
+  }
+
+  Future<List<AnnotationMetadata>> _loadAllAnnotationMetadata(
+    List<ProjectMetadata> projects,
+  ) async {
+    final allAnnotations = <Annotation>[];
+    final annotationProjectMap = <String, String>{};
+
+    for (final project in projects) {
+      if (project.folderItemType == FolderItemType.folder) continue;
+      final projectData = await _localStorage.loadProject(project.id);
+      if (projectData == null) continue;
+      for (final annotation in projectData.annotations) {
+        allAnnotations.add(annotation);
+        annotationProjectMap[annotation.id] = project.id;
+      }
+    }
+
+    return allAnnotations
+        .map((a) => AnnotationMetadata(
+              id: a.id,
+              projectId: annotationProjectMap[a.id] ?? '',
+              type: a.type.name,
+              data: a.toJson(),
+              createdAt: DateTime.now(),
+            ))
+        .where((a) => a.projectId.isNotEmpty)
+        .toList();
+  }
+
+  Future<void> _persistJsonSnapshot({
+    required List<ProjectMetadata> projects,
+    required List<TaskMetadata> tasks,
+    required List<AnnotationMetadata> annotations,
+    required BackupMetadata metadata,
+  }) async {
+    try {
+      BackupLogger.info('Creating JSON backup snapshot (${metadata.type.name})');
+      final cloudData = CloudBackupData(
+        projects: projects,
+        tasks: tasks,
+        annotations: annotations,
+        metadata: metadata,
+      );
+      final timestamp = DateFormat('yyyy-MM-dd_HH-mm-ss').format(DateTime.now());
+      final jsonString = jsonEncode(cloudData.toJson());
+      await _storageService.createJsonSnapshot(jsonString, timestamp);
+
+      final snapshots = await _storageService.listJsonSnapshots();
+      if (snapshots.length > 5) {
+        BackupLogger.info(
+          'Cleaning up old snapshots. Keeping 5 out of ${snapshots.length}',
+        );
+        for (int i = 5; i < snapshots.length; i++) {
+          await _storageService.deleteSnapshot(snapshots[i]);
+        }
+      }
+    } catch (e, st) {
+      BackupLogger.error('Failed to create JSON snapshot', e, st);
     }
   }
 }

@@ -84,7 +84,9 @@ class _FolderDetailScreenState extends ConsumerState<FolderDetailScreen> {
 
   List<FolderItem> _getCurrentFolderItems() {
     if (widget.folderId == null) {
-      return _items.values.where((item) => item.parentId == null).toList();
+      return _items.values
+          .where((item) => item.parentId == null && item.deletedAt == null)
+          .toList();
     }
 
     final folder = _items[widget.folderId];
@@ -93,6 +95,7 @@ class _FolderDetailScreenState extends ConsumerState<FolderDetailScreen> {
     return folder.childIds
         .map((id) => _items[id])
         .whereType<FolderItem>()
+        .where((item) => item.deletedAt == null)
         .toList();
   }
 
@@ -103,7 +106,9 @@ class _FolderDetailScreenState extends ConsumerState<FolderDetailScreen> {
 
     if (widget.folderId == null) {
       // Root level - count all items recursively
-      for (final item in _items.values.where((i) => i.parentId == null)) {
+      for (final item in _items.values.where(
+        (i) => i.parentId == null && i.deletedAt == null,
+      )) {
         final stats = item.getStats(
           _items,
           measurementCache: _measurementCache,
@@ -141,8 +146,8 @@ class _FolderDetailScreenState extends ConsumerState<FolderDetailScreen> {
         title: Text('Proje Detayı'),
         actions: [
           IconButton(
-            icon: const Icon(Icons.delete_sweep_outlined),
-            tooltip: 'Çöp Kutusu',
+            icon: const Icon(Icons.restore_from_trash),
+            tooltip: 'Silinenler',
             onPressed: () async {
               await Navigator.push(
                 context,
@@ -164,38 +169,6 @@ class _FolderDetailScreenState extends ConsumerState<FolderDetailScreen> {
               padding: const EdgeInsets.all(16),
               child: Column(
                 children: [
-                  // Stats badges
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      _StatBadge(
-                        icon: Icons.image,
-                        count: stats['images']!,
-                        label: 'Görsel',
-                        color: ref.watch(accentControllerProvider),
-                      ),
-                      const SizedBox(width: 12),
-                      _StatBadge(
-                        icon: Icons.dashboard,
-                        count: stats['canvases']!,
-                        label: 'Kanvas',
-                        color: ref
-                            .watch(accentControllerProvider)
-                            .withValues(alpha: 0.8),
-                      ),
-                      const SizedBox(width: 12),
-                      _StatBadge(
-                        icon: Icons.straighten,
-                        count: stats['measurements']!,
-                        label: 'Ölçüm',
-                        color: ref
-                            .watch(accentControllerProvider)
-                            .withValues(alpha: 0.6),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-
                   // Folder name with stats
                   Container(
                     padding: const EdgeInsets.symmetric(
@@ -206,28 +179,15 @@ class _FolderDetailScreenState extends ConsumerState<FolderDetailScreen> {
                       color: Theme.of(context).cardColor,
                       borderRadius: BorderRadius.circular(12),
                     ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            folderName,
-                            style: TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.bold,
-                              color: Theme.of(
-                                context,
-                              ).textTheme.bodyLarge?.color,
-                            ),
-                          ),
-                        ),
-                        IconButton(
-                          icon: Icon(
-                            Icons.add,
-                            color: ref.watch(accentControllerProvider),
-                          ),
-                          onPressed: _showAddMenu,
-                        ),
-                      ],
+                    child: Text(
+                      folderName,
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                        color: Theme.of(
+                          context,
+                        ).textTheme.bodyLarge?.color,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 8),
@@ -316,13 +276,7 @@ class _FolderDetailScreenState extends ConsumerState<FolderDetailScreen> {
         ),
       ),
       floatingActionButton: FloatingActionButton(
-        onPressed: () {
-          if (widget.folderId == null) {
-            _createFolder();
-          } else {
-            _showAddMenu();
-          }
-        },
+        onPressed: _showAddMenu,
         backgroundColor: ref.watch(accentControllerProvider),
         child: const Icon(Icons.add, color: Colors.white),
       ),
@@ -584,47 +538,6 @@ class _FolderDetailScreenState extends ConsumerState<FolderDetailScreen> {
   }
 }
 
-class _StatBadge extends StatelessWidget {
-  final IconData icon;
-  final int count;
-  final String label;
-  final Color color;
-
-  const _StatBadge({
-    required this.icon,
-    required this.count,
-    required this.label,
-    required this.color,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.2),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: color.withValues(alpha: 0.5)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 16, color: color),
-          const SizedBox(width: 6),
-          Text(
-            '$count $label',
-            style: TextStyle(
-              color: color,
-              fontWeight: FontWeight.w600,
-              fontSize: 13,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _MiniStat extends StatelessWidget {
   final IconData icon;
   final int count;
@@ -879,9 +792,12 @@ class _ProjectCardState extends ConsumerState<_ProjectCard> {
     await service.moveToTrash(widget.item.id);
 
     if (context.mounted) {
+      ScaffoldMessenger.of(context).clearSnackBars();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('"${widget.item.name}" çöp kutusuna taşındı'),
+          duration: const Duration(seconds: 4),
+          behavior: SnackBarBehavior.floating,
           action: SnackBarAction(
             label: 'Geri Al',
             onPressed: () async {

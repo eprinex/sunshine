@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sunshine_life_hub/core/utils/text_sanitizer.dart';
 import 'package:sunshine_life_hub/features/annotate/annotation_model.dart';
 import 'package:sunshine_life_hub/services/backup/backup_service.dart';
 import 'package:sunshine_life_hub/services/backup/backup_logger.dart';
@@ -59,7 +60,7 @@ class AnnotationStorageService {
       'annotations': annotations.map((a) => a.toJson()).toList(),
     };
     
-    await projectFile.writeAsString(jsonEncode(data));
+    await projectFile.writeAsString(jsonEncode(data), encoding: utf8);
     
     // Mark as changed in DeltaSyncManager
     await _markAsChanged(project.id, DataType.project);
@@ -130,13 +131,16 @@ class AnnotationStorageService {
       
       if (!await projectFile.exists()) return null;
       
-      final jsonStr = await projectFile.readAsString();
+      final bytes = await projectFile.readAsBytes();
+      final jsonStr = utf8.decode(bytes, allowMalformed: true);
       final data = jsonDecode(jsonStr) as Map<String, dynamic>;
       
       final projectData = data['project'] as Map<String, dynamic>;
+      final sanitizedProjectName =
+          sanitizeDisplayText(projectData['name'] as String);
       final project = ProjectItem(
         id: projectData['id'],
-        name: projectData['name'],
+        name: sanitizedProjectName,
         type: ProjectType.values.firstWhere((e) => e.name == projectData['type']),
         imagePath: projectData['imagePath'],
         createdAt: DateTime.parse(projectData['createdAt']),
@@ -146,6 +150,13 @@ class AnnotationStorageService {
       final annotations = annotationsData
           .map((a) => Annotation.fromJson(a as Map<String, dynamic>))
           .toList();
+
+      final originalName = projectData['name'] as String;
+      final needsMigration = sanitizedProjectName != originalName ||
+          _annotationsNeedSanitization(annotationsData, annotations);
+      if (needsMigration) {
+        await saveProject(project, annotations);
+      }
       
       return (project: project, annotations: annotations);
     } catch (e, stackTrace) {
@@ -155,6 +166,31 @@ class AnnotationStorageService {
       }
       return null;
     }
+  }
+
+  bool _annotationsNeedSanitization(
+    List<dynamic> raw,
+    List<Annotation> sanitized,
+  ) {
+    if (raw.length != sanitized.length) return false;
+    for (var i = 0; i < raw.length; i++) {
+      final m = raw[i] as Map<String, dynamic>;
+      final a = sanitized[i];
+      for (final field in ['label', 'name', 'description', 'counterName']) {
+        final original = m[field] as String?;
+        final fixed = switch (field) {
+          'label' => a.label,
+          'name' => a.name,
+          'description' => a.description,
+          'counterName' => a.counterName,
+          _ => null,
+        };
+        if (original != null && fixed != null && original != fixed) {
+          return true;
+        }
+      }
+    }
+    return false;
   }
 
   // List all projects
@@ -169,13 +205,14 @@ class AnnotationStorageService {
       final projects = <ProjectItem>[];
       for (final file in files) {
         try {
-          final jsonStr = await file.readAsString();
+          final bytes = await file.readAsBytes();
+          final jsonStr = utf8.decode(bytes, allowMalformed: true);
           final data = jsonDecode(jsonStr) as Map<String, dynamic>;
           final projectData = data['project'] as Map<String, dynamic>;
           
           projects.add(ProjectItem(
             id: projectData['id'],
-            name: projectData['name'],
+            name: sanitizeDisplayText(projectData['name'] as String),
             type: ProjectType.values.firstWhere((e) => e.name == projectData['type']),
             imagePath: projectData['imagePath'],
             createdAt: DateTime.parse(projectData['createdAt']),

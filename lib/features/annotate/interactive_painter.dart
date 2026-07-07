@@ -125,7 +125,9 @@ class InteractivePainter extends CustomPainter {
       case AnnotationType.point:
         if (ann.points.isNotEmpty) canvas.drawCircle(ann.points[0], ann.strokeWidth * 1.5, paint..style = PaintingStyle.fill);
       case AnnotationType.counter:
+        break;
       case AnnotationType.note:
+        _drawNote(canvas, ann);
         break;
       default:
         if (ann.points.length >= 2) canvas.drawLine(ann.points.first, ann.points.last, paint);
@@ -133,8 +135,144 @@ class InteractivePainter extends CustomPainter {
     _drawLabel(canvas, ann);
   }
 
+  // ── Note drawing: anchor → line → box at tip ──────────────────────────────
+  void _drawNote(Canvas canvas, Annotation ann) {
+    if (ann.points.isEmpty) return;
+
+    final anchor = ann.points[0];
+    final tip = ann.points.length >= 2 ? ann.points[1] : anchor;
+    final noteColor = Color(ann.colorValue);
+
+    // 1. Draw parent→this branch connector line (if child note)
+    if (ann.parentId != null) {
+      final parent = annotations.where((a) => a.id == ann.parentId).firstOrNull;
+      if (parent != null) {
+        final parentTip = parent.points.length >= 2 ? parent.points.last : parent.points[0];
+        canvas.drawLine(
+          parentTip, anchor,
+          Paint()
+            ..color = noteColor.withValues(alpha: noteColor.a * 0.5)
+            ..strokeWidth = 1.5 / zoom
+            ..strokeCap = StrokeCap.round,
+        );
+      }
+    }
+
+    // 2. Draw the drag-line from anchor to tip (if they differ)
+    final dist = (tip - anchor).distance;
+    if (dist > 2 / zoom) {
+      canvas.drawLine(
+        anchor, tip,
+        Paint()
+          ..color = noteColor.withValues(alpha: noteColor.a * 0.8)
+          ..strokeWidth = 1.5 / zoom
+          ..strokeCap = StrokeCap.round,
+      );
+      // Small filled circle at anchor
+      canvas.drawCircle(anchor, 4 / zoom, Paint()..color = noteColor..style = PaintingStyle.fill);
+    }
+
+    // 3. Draw the white note box at the TIP
+    final boxW = ann.boxWidth ?? 200.0;
+    final boxH = ann.boxHeight ?? 80.0;
+    // Box starts at tip (top-left corner = tip)
+    final boxRect = Rect.fromLTWH(tip.dx, tip.dy, boxW, boxH);
+    final rrect = RRect.fromRectAndRadius(boxRect, const Radius.circular(6));
+
+    // Shadow
+    canvas.drawRRect(
+      rrect.shift(const Offset(2, 2) / zoom),
+      Paint()
+        ..color = Colors.black.withValues(alpha: 0.15)
+        ..maskFilter = MaskFilter.blur(BlurStyle.normal, 4 / zoom),
+    );
+    // Fill note box using labelBoxOpacity
+    canvas.drawRRect(rrect, Paint()..color = Colors.white.withValues(alpha: ann.labelBoxOpacity)..style = PaintingStyle.fill);
+    // Border — highlight if selected
+    canvas.drawRRect(
+      rrect,
+      Paint()
+        ..color = ann.selected ? noteColor : const Color(0xFFCBD5E1)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = (ann.selected ? 2.0 : 1.0) / zoom,
+    );
+
+    // 4. Note text / placeholder
+    final text = (ann.name != null && ann.name!.isNotEmpty && ann.name != 'click to enter text')
+        ? ann.name!
+        : (ann.label?.isNotEmpty == true ? ann.label! : null);
+    final placeholder = text == null;
+    final displayText = text ?? 'click to enter text';
+    final fontSize = ann.labelFontSize;
+    final textColor = placeholder
+        ? const Color(0xFFADB5BD)
+        : const Color(0xFF2D3748);
+    final tp = TextPainter(
+      text: TextSpan(
+        text: displayText,
+        style: TextStyle(
+          color: textColor,
+          fontSize: fontSize,
+          fontWeight: placeholder ? FontWeight.w400 : FontWeight.w500,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+      maxLines: null,
+    )..layout(maxWidth: boxW - 16);
+    final textOffset = Offset(
+      tip.dx + 8,
+      tip.dy + (boxH - tp.height) / 2,
+    );
+    tp.paint(canvas, textOffset);
+
+    // 5. Resize arrow handles (only when selected)
+    if (ann.selected) {
+      _drawNoteResizeHandles(canvas, tip, boxW, boxH, noteColor);
+    }
+  }
+
+  void _drawNoteResizeHandles(Canvas canvas, Offset tip, double boxW, double boxH, Color color) {
+    final hs = 10.0 / zoom;
+    final arrowPaint = Paint()..color = color..style = PaintingStyle.fill;
+    final bgPaint = Paint()..color = Colors.white.withValues(alpha: 0.9)..style = PaintingStyle.fill;
+
+    // Left resize arrow ◄
+    final leftPos = Offset(tip.dx - hs * 1.5, tip.dy + boxH / 2);
+    canvas.drawCircle(leftPos, hs, bgPaint);
+    canvas.drawCircle(leftPos, hs, Paint()..color = color.withValues(alpha: 0.3)..style = PaintingStyle.stroke..strokeWidth = 1 / zoom);
+    _drawArrowHead(canvas, leftPos, pi, hs * 0.55, arrowPaint);
+
+    // Right resize arrow ►
+    final rightPos = Offset(tip.dx + boxW + hs * 1.5, tip.dy + boxH / 2);
+    canvas.drawCircle(rightPos, hs, bgPaint);
+    canvas.drawCircle(rightPos, hs, Paint()..color = color.withValues(alpha: 0.3)..style = PaintingStyle.stroke..strokeWidth = 1 / zoom);
+    _drawArrowHead(canvas, rightPos, 0, hs * 0.55, arrowPaint);
+
+    // Top resize arrow ▲
+    final topPos = Offset(tip.dx + boxW / 2, tip.dy - hs * 1.5);
+    canvas.drawCircle(topPos, hs, bgPaint);
+    canvas.drawCircle(topPos, hs, Paint()..color = color.withValues(alpha: 0.3)..style = PaintingStyle.stroke..strokeWidth = 1 / zoom);
+    _drawArrowHead(canvas, topPos, -pi / 2, hs * 0.55, arrowPaint);
+
+    // Bottom resize arrow ▼
+    final bottomPos = Offset(tip.dx + boxW / 2, tip.dy + boxH + hs * 1.5);
+    canvas.drawCircle(bottomPos, hs, bgPaint);
+    canvas.drawCircle(bottomPos, hs, Paint()..color = color.withValues(alpha: 0.3)..style = PaintingStyle.stroke..strokeWidth = 1 / zoom);
+    _drawArrowHead(canvas, bottomPos, pi / 2, hs * 0.55, arrowPaint);
+  }
+
+  void _drawArrowHead(Canvas canvas, Offset pos, double angle, double sz, Paint paint) {
+    final path = Path();
+    path.moveTo(pos.dx + sz * cos(angle), pos.dy + sz * sin(angle));
+    path.lineTo(pos.dx + sz * cos(angle + 2.4), pos.dy + sz * sin(angle + 2.4));
+    path.lineTo(pos.dx + sz * cos(angle - 2.4), pos.dy + sz * sin(angle - 2.4));
+    path.close();
+    canvas.drawPath(path, paint);
+  }
+
   void _drawLabel(Canvas canvas, Annotation ann) {
     if (ann.type == AnnotationType.text) return;
+    if (ann.type == AnnotationType.note) return; // note draws its own text via _drawNote
 
     // ── Şekle özel kenar ölçümleri — kenarlara yerleştir ──────────────────
     if (ann.type == AnnotationType.triangle && ann.points.length >= 3) {
@@ -614,49 +752,98 @@ class InteractivePainter extends CustomPainter {
 
   // ─── HIT TESTING ──────────────────────────────────────────────────────────
 
-  static String? getTappedHandle(Offset tapPos, Annotation ann, double zoom) {
+  static String? getTappedHandle(Offset tapScreen, Annotation ann, double zoom, Offset pan, Rect? imageBounds) {
     if (ann.points.isEmpty) return null;
-    // Touch radius: scales with zoom but clamped so it doesn't grow too large
-    // and cause overlapping issues with nearby annotations
-    final tr = (20.0 / zoom).clamp(8.0, 32.0);
+
+    // Helper to map annotation space point to screen space point
+    Offset annToScreen(Offset p) {
+      if (imageBounds == null) {
+        return p * zoom + pan;
+      }
+      final normalizedX = p.dx / 1000;
+      final normalizedY = p.dy / 1000;
+      final imageX = imageBounds.left + normalizedX * imageBounds.width;
+      final imageY = imageBounds.top + normalizedY * imageBounds.height;
+      return Offset(imageX, imageY) * zoom + pan;
+    }
+
+    const trScreen = 24.0; // 24.0 screen pixels radius
 
     Offset center;
-    List<Offset> pts;
+    Offset centerScreen;
+    List<Offset> ptsScreen;
 
     switch (ann.type) {
       case AnnotationType.triangle:
         if (ann.points.length < 3) return null;
-        pts = ann.points.sublist(0,3);
-        center = Offset((pts[0].dx+pts[1].dx+pts[2].dx)/3, (pts[0].dy+pts[1].dy+pts[2].dy)/3);
+        final pts = ann.points.sublist(0, 3);
+        ptsScreen = pts.map((p) => annToScreen(p)).toList();
+        center = Offset(
+          (pts[0].dx + pts[1].dx + pts[2].dx) / 3,
+          (pts[0].dy + pts[1].dy + pts[2].dy) / 3,
+        );
+        centerScreen = annToScreen(center);
       case AnnotationType.rectangle:
         if (ann.points.length < 2) return null;
         final r = Rect.fromPoints(ann.points[0], ann.points[1]);
-        pts = [r.topLeft, r.topRight, r.bottomRight, r.bottomLeft];
+        final pts = [r.topLeft, r.topRight, r.bottomRight, r.bottomLeft];
+        ptsScreen = pts.map((p) => annToScreen(p)).toList();
         center = r.center;
+        centerScreen = annToScreen(center);
       case AnnotationType.circle:
         if (ann.points.length < 2) return null;
-        final c = ann.points[0]; final r = (ann.points[1]-c).distance;
-        pts = [Offset(c.dx,c.dy-r), Offset(c.dx+r,c.dy), Offset(c.dx,c.dy+r), Offset(c.dx-r,c.dy)];
+        final c = ann.points[0];
+        final r = (ann.points[1] - c).distance;
+        final pts = [
+          Offset(c.dx, c.dy - r),
+          Offset(c.dx + r, c.dy),
+          Offset(c.dx, c.dy + r),
+          Offset(c.dx - r, c.dy),
+        ];
+        ptsScreen = pts.map((p) => annToScreen(p)).toList();
         center = c;
+        centerScreen = annToScreen(center);
       case AnnotationType.angle:
         if (ann.points.length < 3) return null;
-        pts = ann.points.sublist(0,3);
+        final pts = ann.points.sublist(0, 3);
+        ptsScreen = pts.map((p) => annToScreen(p)).toList();
         center = ann.points[1];
+        centerScreen = annToScreen(center);
       default:
         if (ann.points.length < 2) return null;
-        pts = [ann.points[0], ann.points[1]];
-        center = Offset((pts[0].dx+pts[1].dx)/2, (pts[0].dy+pts[1].dy)/2);
+        final pts = [ann.points[0], ann.points[1]];
+        ptsScreen = pts.map((p) => annToScreen(p)).toList();
+        center = Offset(
+          (pts[0].dx + pts[1].dx) / 2,
+          (pts[0].dy + pts[1].dy) / 2,
+        );
+        centerScreen = annToScreen(center);
+    }
+
+    // ── 0. Note resize handles ─────────────────────────────────────────────
+    if (ann.type == AnnotationType.note && ann.points.length >= 2) {
+      final tipScreen = annToScreen(ann.points[1]);
+      final boxW = (ann.boxWidth ?? 200.0) * zoom;
+      final boxH = (ann.boxHeight ?? 80.0) * zoom;
+
+      final leftPos = Offset(tipScreen.dx - 15.0, tipScreen.dy + boxH / 2);
+      if ((tapScreen - leftPos).distance < 20.0) return 'note_resize_left';
+      final rightPos = Offset(tipScreen.dx + boxW + 15.0, tipScreen.dy + boxH / 2);
+      if ((tapScreen - rightPos).distance < 20.0) return 'note_resize_right';
+      final topPos = Offset(tipScreen.dx + boxW / 2, tipScreen.dy - 15.0);
+      if ((tapScreen - topPos).distance < 20.0) return 'note_resize_top';
+      final bottomPos = Offset(tipScreen.dx + boxW / 2, tipScreen.dy + boxH + 15.0);
+      if ((tapScreen - bottomPos).distance < 20.0) return 'note_resize_bottom';
     }
 
     // ── 1. Point handles (checked FIRST — highest priority) ──────────────
-    for (int i = 0; i < pts.length; i++) {
-      if ((tapPos - pts[i]).distance < tr) return 'point_$i';
+    for (int i = 0; i < ptsScreen.length; i++) {
+      if ((tapScreen - ptsScreen[i]).distance < trScreen) return 'point_$i';
     }
 
     // ── 2. Center gear handle ─────────────────────────────────────────────
-    // Extra generous touch radius for easy center handle interaction
-    final centerTr = tr * 1.8;
-    if ((tapPos - center).distance < centerTr) return 'center';
+    final centerTrScreen = trScreen * 1.8;
+    if ((tapScreen - centerScreen).distance < centerTrScreen) return 'center';
 
     // ── 3. Rotation handle (single handle at top) ────────────────────────
     double maxDist = 0;
@@ -664,13 +851,13 @@ class InteractivePainter extends CustomPainter {
       final d = (p - center).distance;
       if (d > maxDist) maxDist = d;
     }
-    final orbitR = max(maxDist + 100 / zoom, 120 / zoom); // Matches _drawRotationHandle
-    // Rotation touch radius is generous for easier tapping
-    final rotTr = 32.0 / zoom; // Increased from 26.0 to 32.0
-    // Single handle at top
-    final angle = -(pi / 2);
-    final hPos = Offset(center.dx + orbitR * cos(angle), center.dy + orbitR * sin(angle));
-    if ((tapPos - hPos).distance < rotTr) return 'rotate_$angle';
+    final orbitRScreen = max(maxDist * zoom + 100.0, 120.0);
+    const angle = -(pi / 2);
+    final hPosScreen = Offset(
+      centerScreen.dx + orbitRScreen * cos(angle),
+      centerScreen.dy + orbitRScreen * sin(angle),
+    );
+    if ((tapScreen - hPosScreen).distance < 32.0) return 'rotate_$angle';
 
     return null;
   }

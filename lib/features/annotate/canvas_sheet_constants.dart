@@ -2,7 +2,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 /// Takım işbirliği kanvası: tüm cihazlarda aynı koordinat düzlemi.
-const double kTeamCanvasSheetSize = 1000;
+const double kTeamCanvasSheetSize = 30000;
 
 const Rect teamCanvasSheetRect = Rect.fromLTWH(
   0,

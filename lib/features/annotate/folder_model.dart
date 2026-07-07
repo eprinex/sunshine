@@ -1,3 +1,5 @@
+import 'package:sunshine_life_hub/core/utils/text_sanitizer.dart';
+
 class FolderItem {
   final String id;
   final String name;
@@ -31,7 +33,7 @@ class FolderItem {
 
     void countRecursive(String folderId) {
       final item = allItems[folderId];
-      if (item == null) return;
+      if (item == null || item.deletedAt != null) return;
 
       if (item.type == FolderItemType.image) {
         images++;
@@ -115,7 +117,7 @@ class FolderItem {
 
   static FolderItem fromJson(Map<String, dynamic> json) => FolderItem(
         id: json['id'] as String,
-        name: json['name'] as String,
+        name: sanitizeDisplayText(json['name'] as String),
         type: FolderItemType.values.firstWhere((e) => e.name == json['type']),
         parentId: json['parentId'] as String?,
         createdAt: DateTime.parse(json['createdAt'] as String),

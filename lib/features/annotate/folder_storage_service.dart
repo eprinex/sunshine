@@ -4,6 +4,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:uuid/uuid.dart';
 
+import 'package:sunshine_life_hub/core/utils/text_sanitizer.dart';
 import 'package:sunshine_life_hub/features/annotate/folder_model.dart';
 import 'package:sunshine_life_hub/features/annotate/annotation_storage_service.dart';
 import 'package:sunshine_life_hub/services/backup/firestore_service.dart';
@@ -35,20 +36,42 @@ class FolderStorageService {
     try {
       final f = await _file;
       if (!await f.exists()) return {};
-      final text = await f.readAsString();
+      final bytes = await f.readAsBytes();
+      final text = utf8.decode(bytes, allowMalformed: true);
       final data = jsonDecode(text) as Map<String, dynamic>;
-      return data.map(
+      final items = data.map(
         (k, v) => MapEntry(k, FolderItem.fromJson(v as Map<String, dynamic>)),
       );
+      return _migrateSanitizedNames(items);
     } catch (_) {
       return {};
     }
   }
 
+  Future<Map<String, FolderItem>> _migrateSanitizedNames(
+    Map<String, FolderItem> items,
+  ) async {
+    var changed = false;
+    final migrated = <String, FolderItem>{};
+    for (final entry in items.entries) {
+      final sanitized = entry.value.copyWith(
+        name: sanitizeDisplayText(entry.value.name),
+      );
+      if (sanitized.name != entry.value.name) {
+        changed = true;
+      }
+      migrated[entry.key] = sanitized;
+    }
+    if (changed) {
+      await saveAll(migrated);
+    }
+    return migrated;
+  }
+
   Future<void> saveAll(Map<String, FolderItem> items) async {
     final f = await _file;
     final data = items.map((k, v) => MapEntry(k, v.toJson()));
-    await f.writeAsString(jsonEncode(data));
+    await f.writeAsString(jsonEncode(data), encoding: utf8);
   }
 
   Future<FolderItem> createFolder({
@@ -60,9 +83,10 @@ class FolderStorageService {
   }) async {
     final items = await loadAll();
     final id = _uuid.v4();
+    final safeName = sanitizeDisplayText(name);
     final folder = FolderItem(
       id: id,
-      name: name,
+      name: safeName,
       type: FolderItemType.folder,
       parentId: parentId,
       createdAt: date ?? DateTime.now(),
@@ -85,10 +109,11 @@ class FolderStorageService {
   }) async {
     final items = await loadAll();
     final projectId = _uuid.v4();
+    final safeName = sanitizeDisplayText(name);
     final copiedPath = await _storage.copyImageToAppDir(image, projectId);
     final project = ProjectItem(
       id: projectId,
-      name: name,
+      name: safeName,
       type: ProjectType.image,
       imagePath: copiedPath,
       createdAt: DateTime.now(),
@@ -98,7 +123,7 @@ class FolderStorageService {
     final id = _uuid.v4();
     final item = FolderItem(
       id: id,
-      name: name,
+      name: safeName,
       type: FolderItemType.image,
       parentId: parentId,
       createdAt: DateTime.now(),
@@ -120,9 +145,10 @@ class FolderStorageService {
   }) async {
     final items = await loadAll();
     final projectId = _uuid.v4();
+    final safeName = sanitizeDisplayText(name);
     final project = ProjectItem(
       id: projectId,
-      name: name,
+      name: safeName,
       type: ProjectType.canvas,
       imagePath: null,
       createdAt: DateTime.now(),
@@ -132,7 +158,7 @@ class FolderStorageService {
     final id = _uuid.v4();
     final item = FolderItem(
       id: id,
-      name: name,
+      name: safeName,
       type: FolderItemType.canvas,
       parentId: parentId,
       createdAt: DateTime.now(),

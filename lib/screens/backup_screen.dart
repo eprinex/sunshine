@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:firebase_storage/firebase_storage.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sunshine_life_hub/services/backup/backup_service.dart';
 import 'package:sunshine_life_hub/services/backup/restore_service.dart';
 import 'package:sunshine_life_hub/models/backup/progress_info.dart';
@@ -10,7 +11,7 @@ import 'package:sunshine_life_hub/widgets/backup_dialogs.dart';
 import 'package:intl/intl.dart';
 import 'package:sunshine_life_hub/features/annotate/folder_storage_service.dart';
 import 'package:sunshine_life_hub/services/backup/firestore_service.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sunshine_life_hub/services/backup/backup_preferences.dart';
 
 class BackupScreen extends ConsumerStatefulWidget {
   const BackupScreen({super.key});
@@ -26,7 +27,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
   bool _isLoading = false;
   ProgressInfo? _currentProgress;
   BackupMetadata? _lastBackupInfo;
-  int _backupFrequency = -1; // -1 = Manuel, diğerleri saniye cinsinden
+  int _backupFrequency = BackupPreferences.defaultFrequencySeconds;
   bool _wifiOnly = true;
 
   @override
@@ -39,8 +40,9 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
   Future<void> _loadSettings() async {
     final prefs = await SharedPreferences.getInstance();
     setState(() {
-      _backupFrequency = prefs.getInt('backup_frequency_seconds') ?? -1;
-      _wifiOnly = prefs.getBool('backup_wifi_only') ?? true;
+      _backupFrequency = prefs.getInt(BackupPreferences.frequencyKey) ??
+          BackupPreferences.defaultFrequencySeconds;
+      _wifiOnly = prefs.getBool(BackupPreferences.wifiOnlyKey) ?? true;
     });
   }
 
@@ -176,21 +178,39 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
         context: context,
         builder: (ctx) => AlertDialog(
           title: const Text('Geri Yükleme Noktası Seçin'),
-          content: SizedBox(
-            width: double.maxFinite,
-            child: ListView.builder(
-              shrinkWrap: true,
-              itemCount: snapshots.length,
-              itemBuilder: (context, index) {
-                final ref = snapshots[index];
-                final rawName = ref.name.replaceAll('backup_', '').replaceAll('.json', '');
-                return ListTile(
-                  leading: const Icon(Icons.history, color: Colors.blue),
-                  title: Text(rawName.replaceAll('_', ' ')),
-                  onTap: () => Navigator.pop(ctx, ref),
-                );
-              },
-            ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'En üstteki kayıt en güncel yedek noktasıdır.',
+                style: TextStyle(fontSize: 13, color: Colors.grey[700]),
+              ),
+              const SizedBox(height: 12),
+              SizedBox(
+                width: double.maxFinite,
+                child: ListView.builder(
+                  shrinkWrap: true,
+                  itemCount: snapshots.length,
+                  itemBuilder: (context, index) {
+                    final ref = snapshots[index];
+                    final rawName =
+                        ref.name.replaceAll('backup_', '').replaceAll('.json', '');
+                    return ListTile(
+                      leading: Icon(
+                        index == 0 ? Icons.star : Icons.history,
+                        color: index == 0 ? Colors.amber : Colors.blue,
+                      ),
+                      title: Text(rawName.replaceAll('_', ' ')),
+                      subtitle: index == 0
+                          ? const Text('En güncel yedek noktası')
+                          : null,
+                      onTap: () => Navigator.pop(ctx, ref),
+                    );
+                  },
+                ),
+              ),
+            ],
           ),
           actions: [
             TextButton(
@@ -347,29 +367,42 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                               textAlign: TextAlign.center,
                             ),
                             if (_lastBackupInfo != null) ...[
+                              const SizedBox(height: 8),
+                              Text(
+                                _lastBackupInfo!.typeLabel,
+                                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                                  color: Colors.grey[600],
+                                ),
+                              ),
                               const SizedBox(height: 16),
                               const Divider(),
                               const SizedBox(height: 16),
                               Row(
                                 mainAxisAlignment: MainAxisAlignment.spaceAround,
                                 children: [
-                                  _buildStatItem(
-                                    context,
-                                    Icons.folder,
-                                    '${_lastBackupInfo!.projectCount}',
-                                    'Proje',
+                                  Expanded(
+                                    child: _buildStatItem(
+                                      context,
+                                      Icons.folder,
+                                      '${_lastBackupInfo!.projectCount}',
+                                      'Proje',
+                                    ),
                                   ),
-                                  _buildStatItem(
-                                    context,
-                                    Icons.photo,
-                                    '${_lastBackupInfo!.photoCount}',
-                                    'Fotoğraf',
+                                  Expanded(
+                                    child: _buildStatItem(
+                                      context,
+                                      Icons.photo,
+                                      '${_lastBackupInfo!.photoCount}',
+                                      'Fotoğraf',
+                                    ),
                                   ),
-                                  _buildStatItem(
-                                    context,
-                                    Icons.storage,
-                                    _formatSize(_lastBackupInfo!.totalSizeBytes),
-                                    'Boyut',
+                                  Expanded(
+                                    child: _buildStatItem(
+                                      context,
+                                      Icons.storage,
+                                      _formatSize(_lastBackupInfo!.totalSizeBytes),
+                                      'Boyut',
+                                    ),
                                   ),
                                 ],
                               ),
@@ -416,8 +449,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                                   ],
                                   onChanged: (value) async {
                                     if (value != null) {
-                                      final prefs = await SharedPreferences.getInstance();
-                                      await prefs.setInt('backup_frequency_seconds', value);
+                                      await BackupPreferences.setFrequencySeconds(value);
                                       setState(() => _backupFrequency = value);
                                       _showSnackBar(
                                         value == -1 
@@ -441,7 +473,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                               value: _wifiOnly,
                               onChanged: (value) async {
                                 final prefs = await SharedPreferences.getInstance();
-                                await prefs.setBool('backup_wifi_only', value);
+                                await prefs.setBool(BackupPreferences.wifiOnlyKey, value);
                                 setState(() => _wifiOnly = value);
                                 _showSnackBar(
                                   value 

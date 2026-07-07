@@ -5,6 +5,7 @@ import 'package:uuid/uuid.dart';
 import '../models/task_item.dart';
 import '../../auth/auth_controller.dart';
 import '../../../services/backup/backup_service.dart';
+import '../../../services/backup/delta_sync_manager.dart';
 import '../../../models/backup/backup_enums.dart';
 
 class TaskState {
@@ -91,8 +92,16 @@ class TaskController extends Notifier<TaskState> {
     final sp = await SharedPreferences.getInstance();
     await sp.setString(_tasksKey, jsonEncode(state.tasks.map((e) => e.toJson()).toList()));
     await sp.setString(_foldersKey, jsonEncode(state.folders));
-    
-    // Trigger automatic backup after task changes
+
+    try {
+      final deltaSyncManager = DeltaSyncManager(sp);
+      await deltaSyncManager.markChanged(
+        dataType: DataType.task,
+        itemId: '__tasks__',
+        changeType: ChangeType.updated,
+      );
+    } catch (_) {}
+
     _scheduleBackup();
   }
   

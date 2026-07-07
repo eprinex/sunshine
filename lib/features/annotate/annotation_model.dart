@@ -1,5 +1,6 @@
 import 'dart:ui';
 import 'package:sunshine_life_hub/core/units/units.dart';
+import 'package:sunshine_life_hub/core/utils/text_sanitizer.dart';
 
 // Sentinel value for copyWith to distinguish between "not provided" and "explicitly null"
 const _undefined = Object();
@@ -139,6 +140,7 @@ class Annotation {
   final double? boxHeight;          // Box height for note
   final bool locked;                // Locked (cannot be edited)
   final DateTime? deletedAt;        // For trash functionality
+  final String? parentId;           // Parent node ID for mind-map branching
 
   const Annotation({
     required this.id,
@@ -186,6 +188,7 @@ class Annotation {
     this.boxHeight,
     this.locked = false,
     this.deletedAt,
+    this.parentId,
   });
 
   Annotation copyWith({
@@ -234,6 +237,7 @@ class Annotation {
     Object? boxHeight = _undefined,
     bool? locked,
     Object? deletedAt = _undefined,
+    Object? parentId = _undefined,
   }) => Annotation(
         id: id ?? this.id,
         type: type ?? this.type,
@@ -280,6 +284,7 @@ class Annotation {
         boxHeight: boxHeight == _undefined ? this.boxHeight : boxHeight as double?,
         locked: locked ?? this.locked,
         deletedAt: deletedAt == _undefined ? this.deletedAt : deletedAt as DateTime?,
+        parentId: parentId == _undefined ? this.parentId : parentId as String?,
       );
 
   Offset get center {
@@ -337,6 +342,7 @@ class Annotation {
         if (boxHeight != null) 'boxHeight': boxHeight,
         'locked': locked,
         if (deletedAt != null) 'deletedAt': deletedAt!.toIso8601String(),
+        if (parentId != null) 'parentId': parentId,
       };
 
   static Annotation fromJson(Map<String, dynamic> m) => Annotation(
@@ -347,9 +353,9 @@ class Annotation {
             .toList(),
         colorValue: (m['colorValue'] as num).toInt(),
         strokeWidth: (m['strokeWidth'] as num).toDouble(),
-        label: m['label'] as String?,
-        name: m['name'] as String?,
-        description: m['description'] as String?,
+        label: sanitizeOptionalText(m['label'] as String?),
+        name: sanitizeOptionalText(m['name'] as String?),
+        description: sanitizeOptionalText(m['description'] as String?),
         unit: m['unit'] != null ? UnitType.values.firstWhere((e) => e.name == m['unit']) : null,
         showHandles: m['showHandles'] as bool? ?? false,
         labelPlacement: m['labelPlacement'] != null
@@ -389,7 +395,7 @@ class Annotation {
         side4Measurement: (m['side4Measurement'] as num?)?.toDouble(),
         radiusMeasurement: (m['radiusMeasurement'] as num?)?.toDouble(),
         diameterMeasurement: (m['diameterMeasurement'] as num?)?.toDouble(),
-        counterName: m['counterName'] as String?,
+        counterName: sanitizeOptionalText(m['counterName'] as String?),
         counterSymbol: m['counterSymbol'] != null
             ? CounterSymbol.values.firstWhere((e) => e.name == m['counterSymbol'])
             : null,
@@ -402,5 +408,6 @@ class Annotation {
         boxHeight: (m['boxHeight'] as num?)?.toDouble(),
         locked: m['locked'] as bool? ?? false,
         deletedAt: m['deletedAt'] != null ? DateTime.parse(m['deletedAt'] as String) : null,
+        parentId: m['parentId'] as String?,
       );
 }

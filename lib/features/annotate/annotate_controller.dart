@@ -10,6 +10,7 @@ import 'package:sunshine_life_hub/features/annotate/models/drawing_change.dart';
 import 'package:sunshine_life_hub/features/team_collab/controllers/team_draw_controller.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:uuid/uuid.dart';
+import 'package:sunshine_life_hub/features/annotate/canvas_sheet_constants.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 export 'package:sunshine_life_hub/features/annotate/annotation_model.dart' show ArrowEndStyle;
@@ -297,10 +298,38 @@ class AnnotateController extends Notifier<AnnotateState> {
     final mh = viewport.height - margin * 2;
     if (mw <= 0 || mh <= 0) return;
     final z = (mw / sheetW < mh / sheetH ? mw / sheetW : mh / sheetH)
-        .clamp(0.05, 50.0);
+        .clamp(0.0001, 50.0);
     final panX = (viewport.width - sheetW * z) / 2;
     final panY = (viewport.height - sheetH * z) / 2;
     state = state.copyWith(pan: Offset(panX, panY), zoom: z);
+  }
+
+  /// Fit the full 30000x30000 canvas into the viewport
+  void fitFullCanvasToViewport(Size viewport, {double margin = 20}) {
+    final sheetW = kTeamCanvasSheetSize;
+    final sheetH = kTeamCanvasSheetSize;
+    final mw = viewport.width - margin * 2;
+    final mh = viewport.height - margin * 2;
+    if (mw <= 0 || mh <= 0) return;
+    final z = (mw / sheetW < mh / sheetH ? mw / sheetW : mh / sheetH);
+    final panX = (viewport.width - sheetW * z) / 2;
+    final panY = (viewport.height - sheetH * z) / 2;
+    state = state.copyWith(pan: Offset(panX, panY), zoom: z);
+  }
+
+  /// Resize note box
+  void resizeNote(String id, {double? width, double? height}) {
+    final index = state.annotations.indexWhere((a) => a.id == id);
+    if (index == -1) return;
+    final ann = state.annotations[index];
+    final updated = ann.copyWith(
+      boxWidth: width ?? ann.boxWidth,
+      boxHeight: height ?? ann.boxHeight,
+    );
+    final newAnnotations = [...state.annotations];
+    newAnnotations[index] = updated;
+    state = state.copyWith(annotations: newAnnotations);
+    _autoSave();
   }
 
   Future<void> _loadProject() async {
@@ -621,16 +650,19 @@ class AnnotateController extends Notifier<AnnotateState> {
         }
         break;
       case DrawTool.note:
-        // Note starts as resizable box
+        // Note: drag from anchor, box placed at drop point
+        // points[0] = anchor (drag start), points[1] = current drag end (line tip = box position)
         state = state.copyWith(
           inProgress: Annotation(
             id: id,
             type: AnnotationType.note,
-            points: [pos, pos],
+            points: [pos, pos],  // start with anchor == tip
             colorValue: state.colorValue,
             strokeWidth: 2.0,
             name: 'click to enter text',
             isResizable: true,
+            boxWidth: 200.0,
+            boxHeight: 80.0,
           ),
         );
         break;
@@ -705,9 +737,12 @@ class AnnotateController extends Notifier<AnnotateState> {
         break;
       
       case AnnotationType.note:
-        // Note updates like rectangle
+        // Note: points[0] = anchor, points[1] = box tip (follows drag)
         final updatedPoints = [...ip.points];
-        if (updatedPoints.length < 2) {
+        if (updatedPoints.isEmpty) {
+          updatedPoints.add(pos);
+          updatedPoints.add(pos);
+        } else if (updatedPoints.length < 2) {
           updatedPoints.add(pos);
         } else {
           updatedPoints[1] = pos;
@@ -908,7 +943,7 @@ class AnnotateController extends Notifier<AnnotateState> {
   }
 
   void setZoom(double z) {
-    state = state.copyWith(zoom: z.clamp(0.5, 5.0));
+    state = state.copyWith(zoom: z.clamp(0.0001, 50.0));
   }
 
   void setPan(Offset p) {
@@ -1253,5 +1288,44 @@ class AnnotateController extends Notifier<AnnotateState> {
     newAnnotations[index] = annotation.copyWith(points: newPoints);
     state = state.copyWith(annotations: newAnnotations);
     _autoSave();
+  }
+
+  // Add Note Branch (Mind-map)
+  void addNoteBranch(String parentId) {
+    final index = state.annotations.indexWhere((a) => a.id == parentId);
+    if (index == -1) return;
+    
+    final parent = state.annotations[index];
+    final parentEnd = parent.points.length >= 2 ? parent.points.last : parent.points[0];
+    
+    // Position the new branch below the parent
+    final childStart = Offset(parentEnd.dx, parentEnd.dy + 60);
+    final childEnd = Offset(parentEnd.dx + 100, parentEnd.dy + 60); // draw line to right
+    
+    final id = const Uuid().v4();
+    final childNote = Annotation(
+      id: id,
+      type: AnnotationType.note,
+      points: [childStart, childEnd],
+      colorValue: parent.colorValue,
+      strokeWidth: parent.strokeWidth,
+      name: 'click to enter text',
+      isResizable: true,
+      parentId: parentId,
+    );
+    
+    _pushUndoSnapshot();
+    state = state.copyWith(annotations: [...state.annotations, childNote]);
+    _autoSave();
+    _broadcastChange(ChangeType.add, childNote.toJson());
+  }
+  
+  // Remove Last Note Branch
+  void removeLastNoteBranch(String parentId) {
+    final children = state.annotations.where((a) => a.parentId == parentId).toList();
+    if (children.isEmpty) return;
+    
+    final lastChild = children.last;
+    permanentlyDeleteAnnotation(lastChild.id);
   }
 }

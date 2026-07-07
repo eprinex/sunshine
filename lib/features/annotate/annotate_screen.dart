@@ -16,8 +16,6 @@ import 'package:sunshine_life_hub/features/annotate/touch_magnifier.dart';
 import 'package:sunshine_life_hub/features/annotate/trash_screen.dart';
 import 'package:sunshine_life_hub/features/annotate/controllers/realtime_sync_controller.dart';
 import 'package:sunshine_life_hub/features/annotate/controllers/user_activity_controller.dart';
-import 'package:sunshine_life_hub/features/annotate/widgets/active_users_widget.dart';
-import 'package:sunshine_life_hub/features/annotate/widgets/video_call_screen.dart';
 import 'package:sunshine_life_hub/features/annotate/canvas_sheet_constants.dart';
 
 class _MeasurementValue {
@@ -52,6 +50,8 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
   Offset? _lastDragPos;
   DateTime? _lastCenterTapTime; // For double-tap detection on center handle
   String? _lastCenterTapAnnotationId; // Track which annotation was tapped
+  DateTime? _lastNoteTapTime; // For double-tap detection on note box/body
+  String? _lastNoteTapAnnotationId; // Track which note annotation was tapped
   Offset? _rotationCenter; // Center of annotation being rotated
   double? _lastRotationAngle; // Last angle during rotation drag
   bool _isEditLocked = false; // Global edit lock — when true, only zoom/pan and read settings
@@ -60,6 +60,13 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
   // SharedPreferences key for lock state per project
   String get _lockPrefKey => 'edit_locked_${widget.projectItem.id}';
 
+  bool get _interactionLocked => _isEditLocked || widget.readOnly;
+
+  void _selectTool(AnnotateController ctrl, DrawTool tool, DrawTool current) {
+    if (_interactionLocked) return;
+    ctrl.selectTool(current == tool ? DrawTool.none : tool);
+  }
+
   Size? _imageSize;
   Rect? _imageBounds;
   ui.Image? _uiImage;
@@ -67,7 +74,6 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
   String? _fittedTeamCanvasProjectId;
 
   bool get _useTeamSharedSheet =>
-      widget.teamCollaborationMode &&
       widget.projectItem.type == ProjectType.canvas;
 
   Rect? get _coordImageBounds =>
@@ -85,6 +91,9 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
         oldWidget.teamCollaborationMode != widget.teamCollaborationMode ||
         oldWidget.projectItem.type != widget.projectItem.type) {
       _fittedTeamCanvasProjectId = null;
+    }
+    if (oldWidget.readOnly != widget.readOnly || widget.teamCollaborationMode) {
+      _isEditLocked = widget.readOnly;
     }
   }
 
@@ -104,8 +113,7 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
           .setProject(
             widget.projectItem,
             loadLocal: !widget.teamCollaborationMode,
-            teamSharedCanvas: widget.teamCollaborationMode &&
-                widget.projectItem.type == ProjectType.canvas,
+            teamSharedCanvas: widget.projectItem.type == ProjectType.canvas,
           );
       ref.read(annotateControllerProvider.notifier).reloadUnitPreference();
       if (!widget.teamCollaborationMode) {
@@ -162,6 +170,10 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
 
   Future<void> _loadLockState() async {
     try {
+      if (widget.teamCollaborationMode) {
+        setState(() => _isEditLocked = widget.readOnly);
+        return;
+      }
       final prefs = await SharedPreferences.getInstance();
       final locked = prefs.getBool(_lockPrefKey) ?? false;
       if (mounted && !widget.readOnly) {
@@ -243,9 +255,8 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
     // Transform to annotation space
     final annotationPos = _screenToAnnotation(details.localFocalPoint, state);
 
-    // Check for handle interaction — only on ALREADY SELECTED annotation (unless locked)
-    // If locked: no dragging at all. If unlocked: must select first, then drag.
-    if (!_isEditLocked) {
+    // Check for handle interaction — only in selection/pan mode (DrawTool.none) and if not locked
+    if (state.tool == DrawTool.none && !_interactionLocked) {
       final activeAnnotations = state.annotations
           .where((a) => a.deletedAt == null)
           .toList();
@@ -253,9 +264,11 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
         // Only allow handle interaction on already-selected annotation, and not if it's locked
         if (!a.selected || a.locked) continue;
         final handle = InteractivePainter.getTappedHandle(
-          annotationPos,
+          details.localFocalPoint,
           a,
           state.zoom,
+          state.pan,
+          _coordImageBounds,
         );
         if (handle != null) {
           _draggingHandle = handle;
@@ -265,16 +278,18 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
             _rotationCenter = a.center;
             _lastRotationAngle = (annotationPos - a.center).direction;
           }
-          setState(
-            () => _currentTouchPosition = details.localFocalPoint,
-          ); // Show magnifier for handle dragging
+          setState(() => _currentTouchPosition = details.localFocalPoint);
           return;
         }
       }
     }
 
-    // Start drawing if tool is selected
-    if (state.tool != DrawTool.none) {
+    // Start drawing if tool is selected and not locked
+    if (!_interactionLocked && state.tool != DrawTool.none) {
+      // Auto deselect selected annotation when starting a new drawing
+      if (state.selectedAnnotationId != null) {
+        ref.read(annotateControllerProvider.notifier).selectAnnotation(null);
+      }
       setState(() => _currentTouchPosition = details.localFocalPoint);
       ref.read(annotateControllerProvider.notifier).startStroke(annotationPos);
     }
@@ -304,16 +319,24 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
     }
     _isMultiTouch = isCurrentlyMultiTouch;
 
+    if (_interactionLocked) {
+      if (state.inProgress != null) {
+        ctrl.cancelStroke();
+      }
+      if (_draggingHandle != null) {
+        _draggingHandle = null;
+        _lastDragPos = null;
+      }
+    }
+
     // If multi-touch, only do zoom/pan, no drawing
     if (_isMultiTouch) {
       if (details.scale != 1.0) {
-        final newZoom = (_scaleZoomStart * details.scale).clamp(0.5, 5.0);
+        final newZoom = (_scaleZoomStart * details.scale).clamp(0.0001, 50.0);
         final focalPoint = details.localFocalPoint;
-
-        // Calculate zoom towards focal point
-        final focalInWorld = (focalPoint - state.pan) / state.zoom;
+        // Consistent world-space formula (same as single-touch path)
+        final focalInWorld = (focalPoint - _scalePanStart) / _scaleZoomStart;
         final newPan = focalPoint - (focalInWorld * newZoom);
-
         ctrl.setZoom(newZoom);
         ctrl.setPan(newPan);
       } else if (details.focalPointDelta != Offset.zero) {
@@ -322,8 +345,9 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
       return;
     }
 
+
     // Handle dragging
-    if (_draggingHandle != null && _lastDragPos != null) {
+    if (!_interactionLocked && _draggingHandle != null && _lastDragPos != null) {
       final currentPos = _screenToAnnotation(details.localFocalPoint, state);
 
       // Center handle — drag starts immediately, no threshold
@@ -342,7 +366,7 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
           }
           ctrl.moveAnnotation(selected.id, delta);
         }
-      } else if (_draggingHandle!.startsWith('point_')) {
+      } else if (_draggingHandle!.startsWith('point_') || _draggingHandle!.startsWith('note_resize_')) {
         if (!_hasPushedSnapshotForCurrentDrag) {
           ctrl.pushUndoSnapshot();
           _hasPushedSnapshotForCurrentDrag = true;
@@ -420,27 +444,34 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
             // Counter doesn't have handles - no update
             break;
           case AnnotationType.note:
-            // Note behaves like rectangle
-            if (idx >= 0 && idx < 4) {
-              final rect = Rect.fromPoints(
-                selected.points[0],
-                selected.points[1],
-              );
-              late Offset opposite;
-              if (idx == 0) {
-                opposite = rect.bottomRight;
-              } else if (idx == 1) {
-                opposite = rect.bottomLeft;
-              } else if (idx == 2) {
-                opposite = rect.topLeft;
-              } else {
-                opposite = rect.topRight;
+            // Note resize: move tip (points[1]) for center, resize box for resize handles
+            if (_draggingHandle == 'center') {
+              // Already handled above by moveAnnotation
+            } else {
+              final canvasWidth = _coordImageSize?.width ?? 1000.0;
+              final canvasHeight = _coordImageSize?.height ?? 1000.0;
+              final scaleFactorX = canvasWidth / 1000.0;
+              final scaleFactorY = canvasHeight / 1000.0;
+
+              if (_draggingHandle == 'note_resize_right') {
+                final delta = currentPos - _lastDragPos!;
+                final newW = ((selected.boxWidth ?? 200.0) + delta.dx * scaleFactorX).clamp(60.0, 2000.0);
+                ctrl.resizeNote(selected.id, width: newW);
+              } else if (_draggingHandle == 'note_resize_left') {
+                final delta = currentPos - _lastDragPos!;
+                final newW = ((selected.boxWidth ?? 200.0) - delta.dx * scaleFactorX).clamp(60.0, 2000.0);
+                ctrl.resizeNote(selected.id, width: newW);
+              } else if (_draggingHandle == 'note_resize_bottom') {
+                final delta = currentPos - _lastDragPos!;
+                final newH = ((selected.boxHeight ?? 80.0) + delta.dy * scaleFactorY).clamp(40.0, 2000.0);
+                ctrl.resizeNote(selected.id, height: newH);
+              } else if (_draggingHandle == 'note_resize_top') {
+                final delta = currentPos - _lastDragPos!;
+                final newH = ((selected.boxHeight ?? 80.0) - delta.dy * scaleFactorY).clamp(40.0, 2000.0);
+                ctrl.resizeNote(selected.id, height: newH);
+              } else if (_draggingHandle!.startsWith('point_')) {
+                ctrl.updateAnnotationPoint(selected.id, idx, currentPos);
               }
-              final newRect = Rect.fromPoints(currentPos, opposite);
-              ctrl.updateAnnotationPoints(selected.id, [
-                newRect.topLeft,
-                newRect.bottomRight,
-              ]);
             }
             break;
           case AnnotationType.text:
@@ -467,21 +498,20 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
       return;
     }
 
-    // Two finger zoom/pan
+    // Two finger zoom/pan (single-touch scale path — treat same as multi-touch)
     if (details.scale != 1.0) {
-      final newZoom = (_scaleZoomStart * details.scale).clamp(0.5, 5.0);
-      ctrl.setZoom(newZoom);
-
-      // Adjust pan to zoom around focal point
+      final newZoom = (_scaleZoomStart * details.scale).clamp(0.0001, 50.0);
       final focalPoint = details.localFocalPoint;
-      final scaleDelta = newZoom / _scaleZoomStart;
-      final newPan = focalPoint - (focalPoint - _scalePanStart) * scaleDelta;
+      // Always zoom towards focal point using world-space formula (no jumping)
+      final focalInWorld = (focalPoint - _scalePanStart) / _scaleZoomStart;
+      final newPan = focalPoint - (focalInWorld * newZoom);
+      ctrl.setZoom(newZoom);
       ctrl.setPan(newPan);
     } else if (state.tool == DrawTool.none && _draggingHandle == null) {
       // Single finger pan (when no tool selected)
       final delta = details.localFocalPoint - _scaleStart!;
       ctrl.setPan(_scalePanStart + delta);
-    } else if (state.tool != DrawTool.none) {
+    } else if (!_interactionLocked && state.tool != DrawTool.none) {
       // Drawing
       final annotationPos = _screenToAnnotation(details.localFocalPoint, state);
       ctrl.updateStroke(annotationPos);
@@ -489,7 +519,7 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
   }
 
   void _onScaleEnd(ScaleEndDetails details) async {
-
+    // Clear both active and pending handles
     _draggingHandle = null;
     _lastDragPos = null;
     _rotationCenter = null;
@@ -500,12 +530,22 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
 
     // Center handle tap no longer opens settings — double-tap in _onTapDown does that
 
-    if (state.tool != DrawTool.none && state.inProgress != null) {
+    if (!_interactionLocked && state.tool != DrawTool.none && state.inProgress != null) {
       final ctrl = ref.read(annotateControllerProvider.notifier);
       ctrl.endStroke();
       // Open settings for most tools automatically after adding the shape
       final t = state.tool;
-      if ({
+      if (t == DrawTool.note) {
+        Future.delayed(const Duration(milliseconds: 50), () {
+          if (!mounted) return;
+          final s = ref.read(annotateControllerProvider);
+          if (s.annotations.isNotEmpty) {
+            final lastNote = s.annotations.last;
+            ctrl.selectAnnotation(lastNote.id);
+            _showNoteTextEditDialog(lastNote);
+          }
+        });
+      } else if ({
         DrawTool.line,
         DrawTool.rectangle,
         DrawTool.circle,
@@ -514,9 +554,7 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
         DrawTool.dimension,
         DrawTool.triangle,
         DrawTool.polygon,
-        DrawTool.polyline,
         DrawTool.angle,
-        DrawTool.text,
       }.contains(t)) {
         Future.delayed(const Duration(milliseconds: 50), () {
           if (!mounted) return;
@@ -537,6 +575,10 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
   }
 
   void _onTapDown(TapDownDetails details) {
+    _draggingHandle = null;
+
+    if (_interactionLocked) return;
+
     final ctrl = ref.read(annotateControllerProvider.notifier);
     final state = ref.read(annotateControllerProvider);
     final annotationPos = _screenToAnnotation(details.localPosition, state);
@@ -548,9 +590,11 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
     // Check if tapping a handle on any annotation
     for (final a in activeAnnotations.reversed) {
       final handle = InteractivePainter.getTappedHandle(
-        annotationPos,
+        details.localPosition,
         a,
         state.zoom,
+        state.pan,
+        _coordImageBounds,
       );
       if (handle != null) {
         if (a.locked) return; // Ignore handle taps for locked annotations
@@ -578,6 +622,20 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
           }
           return;
         }
+        if (handle == 'note_plus') {
+          ctrl.addNoteBranch(a.id);
+          return;
+        }
+        if (handle == 'note_minus') {
+          ctrl.removeLastNoteBranch(a.id);
+          return;
+        }
+        // Resize handles — handled in onScaleUpdate via pending handle system
+        if (handle.startsWith('note_resize_')) {
+          _draggingHandle = handle;
+          _lastDragPos = annotationPos;
+          return;
+        }
         return;
       }
     }
@@ -585,21 +643,39 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
     // Check if tapping any annotation to select it
     Annotation? tapped;
     for (final a in state.annotations.reversed) {
-      if (_isTapOnAnnotation(annotationPos, a, state.zoom)) {
+      if (_isTapOnAnnotation(details.localPosition, a, state.zoom)) {
         tapped = a;
         break;
       }
     }
 
     if (tapped != null) {
-      ctrl.selectAnnotation(tapped.id);
+      if (tapped.type == AnnotationType.note) {
+        final now = DateTime.now();
+        if (_lastNoteTapTime != null &&
+            _lastNoteTapAnnotationId == tapped.id &&
+            now.difference(_lastNoteTapTime!).inMilliseconds < 500) {
+          _lastNoteTapTime = null;
+          _lastNoteTapAnnotationId = null;
+          _showNoteTextEditDialog(tapped);
+        } else {
+          _lastNoteTapTime = now;
+          _lastNoteTapAnnotationId = tapped.id;
+          ctrl.selectAnnotation(tapped.id);
+        }
+      } else {
+        ctrl.selectAnnotation(tapped.id);
+      }
 
       // Show context menu in selection mode
       if (state.selectionMode) {
         _showContextMenu(details.globalPosition, tapped);
       }
     } else {
-      ctrl.selectAnnotation(null);
+      // Only deselect on empty tap if no drawing tool is active
+      if (state.tool == DrawTool.none) {
+        ctrl.selectAnnotation(null);
+      }
     }
   }
 
@@ -770,97 +846,106 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
     return (point - projection).distance;
   }
 
-  bool _isTapOnAnnotation(Offset pos, Annotation a, double zoom) {
-    final tol = 18.0 / zoom;
+  bool _isTapOnAnnotation(Offset posScreen, Annotation a, double zoom) {
+    final state = ref.read(annotateControllerProvider);
+    const tol = 18.0; // constant screen pixels tolerance
+
+    // Map all annotation points to screen space
+    final pts = a.points.map((p) => _annotationToScreen(p, state)).toList();
+
     switch (a.type) {
       case AnnotationType.line:
       case AnnotationType.dimension:
       case AnnotationType.dashedLine:
       case AnnotationType.arrow:
-        if (a.points.length < 2) return false;
-        return _pointToLineDistance(pos, a.points[0], a.points[1]) < tol;
+        if (pts.length < 2) return false;
+        return _pointToLineDistance(posScreen, pts[0], pts[1]) < tol;
       case AnnotationType.rectangle:
-        if (a.points.length < 2) return false;
-        final rect = Rect.fromPoints(a.points[0], a.points[1]);
+        if (pts.length < 2) return false;
+        final rect = Rect.fromPoints(pts[0], pts[1]);
         final r = Rect.fromLTRB(
           math.min(rect.left, rect.right),
           math.min(rect.top, rect.bottom),
           math.max(rect.left, rect.right),
           math.max(rect.top, rect.bottom),
         );
-        if (r.inflate(tol).contains(pos)) {
+        if (r.inflate(tol).contains(posScreen)) {
           // near edges
-          final d1 = _pointToLineDistance(pos, r.topLeft, r.topRight);
-          final d2 = _pointToLineDistance(pos, r.topRight, r.bottomRight);
-          final d3 = _pointToLineDistance(pos, r.bottomRight, r.bottomLeft);
-          final d4 = _pointToLineDistance(pos, r.bottomLeft, r.topLeft);
-          return [d1, d2, d3, d4].any((d) => d < tol) || r.contains(pos);
+          final d1 = _pointToLineDistance(posScreen, r.topLeft, r.topRight);
+          final d2 = _pointToLineDistance(posScreen, r.topRight, r.bottomRight);
+          final d3 = _pointToLineDistance(posScreen, r.bottomRight, r.bottomLeft);
+          final d4 = _pointToLineDistance(posScreen, r.bottomLeft, r.topLeft);
+          return [d1, d2, d3, d4].any((d) => d < tol) || r.contains(posScreen);
         }
         return false;
       case AnnotationType.circle:
-        if (a.points.length < 2) return false;
-        final c = a.points[0];
-        final r = (a.points[1] - c).distance;
-        final d = (pos - c).distance;
+        if (pts.length < 2) return false;
+        final c = pts[0];
+        final r = (pts[1] - c).distance;
+        final d = (posScreen - c).distance;
         return (d - r).abs() < tol || d < r; // on ring or inside
       case AnnotationType.triangle:
       case AnnotationType.polygon:
-        if (a.points.length < 3) return false;
+        if (pts.length < 3) return false;
         // near any edge
-        for (int i = 0; i < a.points.length; i++) {
-          final j = (i + 1) % a.points.length;
-          if (_pointToLineDistance(pos, a.points[i], a.points[j]) < tol) {
+        for (int i = 0; i < pts.length; i++) {
+          final j = (i + 1) % pts.length;
+          if (_pointToLineDistance(posScreen, pts[i], pts[j]) < tol) {
             return true;
           }
         }
         // basic inside test (winding not required here)
         return Rect.fromPoints(
-          a.points.reduce(
+          pts.reduce(
             (p, q) => Offset(math.min(p.dx, q.dx), math.min(p.dy, q.dy)),
           ),
-          a.points.reduce(
+          pts.reduce(
             (p, q) => Offset(math.max(p.dx, q.dx), math.max(p.dy, q.dy)),
           ),
-        ).inflate(tol).contains(pos);
+        ).inflate(tol).contains(posScreen);
       case AnnotationType.polyline:
-        if (a.points.length < 2) return false;
-        for (int i = 0; i < a.points.length - 1; i++) {
-          if (_pointToLineDistance(pos, a.points[i], a.points[i + 1]) < tol) {
+        if (pts.length < 2) return false;
+        for (int i = 0; i < pts.length - 1; i++) {
+          if (_pointToLineDistance(posScreen, pts[i], pts[i + 1]) < tol) {
             return true;
           }
         }
         return false;
       case AnnotationType.point:
-        if (a.points.isEmpty) return false;
-        return (pos - a.points[0]).distance < tol;
+        if (pts.isEmpty) return false;
+        return (posScreen - pts[0]).distance < tol;
       case AnnotationType.angle:
-        if (a.points.length < 3) return false;
-        return _pointToLineDistance(pos, a.points[1], a.points[0]) < tol ||
-            _pointToLineDistance(pos, a.points[1], a.points[2]) < tol;
+        if (pts.length < 3) return false;
+        return _pointToLineDistance(posScreen, pts[1], pts[0]) < tol ||
+            _pointToLineDistance(posScreen, pts[1], pts[2]) < tol;
       case AnnotationType.freehand:
         // near any segment of the path
-        if (a.points.length < 2) return false;
-        for (int i = 0; i < a.points.length - 1; i++) {
-          if (_pointToLineDistance(pos, a.points[i], a.points[i + 1]) < tol) {
+        if (pts.length < 2) return false;
+        for (int i = 0; i < pts.length - 1; i++) {
+          if (_pointToLineDistance(posScreen, pts[i], pts[i + 1]) < tol) {
             return true;
           }
         }
         return false;
       case AnnotationType.counter:
-        if (a.points.isEmpty) return false;
+        if (pts.isEmpty) return false;
         // Counter symbol hitbox
-        final base = a.points[0];
-        return (pos - base).distance < 25 / zoom;
+        final base = pts[0];
+        return (posScreen - base).distance < 25.0;
       case AnnotationType.note:
-        if (a.points.length < 2) return false;
-        // Note box hitbox
-        final rect = Rect.fromPoints(a.points[0], a.points[1]);
-        return rect.inflate(tol).contains(pos);
+        if (pts.length < 2) return false;
+        final tip = pts[1];
+        final w = (a.boxWidth ?? 200.0) * state.zoom;
+        final h = (a.boxHeight ?? 80.0) * state.zoom;
+        final boxRect = Rect.fromLTWH(tip.dx, tip.dy, w, h);
+        final onBox = boxRect.inflate(tol).contains(posScreen);
+        final onLine = _pointToLineDistance(posScreen, pts[0], tip) < tol;
+        return onBox || onLine;
       case AnnotationType.text:
-        if (a.points.isEmpty) return false;
+        if (pts.isEmpty) return false;
         // simple hitbox around base point
-        final base = a.points[0];
-        return (pos - base).distance < 30 / zoom;
+        final base = pts[0];
+        return (posScreen - base).distance < 30.0;
     }
   }
 
@@ -872,12 +957,12 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
       backgroundColor: Colors.transparent,
       builder: (ctx) => AnnotationSettingsDialog(
         annotation: annotation,
-        readOnly: _isEditLocked, // view-only when locked (team freeze or manual lock)
+        readOnly: _interactionLocked,
       ),
     );
 
     // If readOnly or locked, ignore any result (no save)
-    if (result == null || !mounted || _isEditLocked) return;
+    if (result == null || !mounted || _interactionLocked) return;
 
     final ctrl = ref.read(annotateControllerProvider.notifier);
 
@@ -936,6 +1021,49 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
     // Hide handles after save if showHandles is false
     if (!result.showHandles) {
       ref.read(annotateControllerProvider.notifier).deselectAll();
+    }
+  }
+
+  Future<void> _showNoteTextEditDialog(Annotation note) async {
+    if (_interactionLocked) return;
+    final textController = TextEditingController(
+      text: note.name == 'click to enter text' ? '' : (note.name ?? ''),
+    );
+    final result = await showDialog<String>(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          title: const Text('Notu Düzenle'),
+          content: TextField(
+            controller: textController,
+            maxLines: 4,
+            autofocus: true,
+            decoration: const InputDecoration(
+              hintText: 'Notunuzu yazın...',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('İptal'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(context, textController.text),
+              child: const Text('Kaydet'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (result != null && mounted) {
+      final ctrl = ref.read(annotateControllerProvider.notifier);
+      ctrl.updateAnnotation(
+        id: note.id,
+        name: result,
+        label: result,
+      );
     }
   }
 
@@ -1093,53 +1221,70 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
                 final newLocked = !_isEditLocked;
                 setState(() => _isEditLocked = newLocked);
                 _saveLockState(newLocked);
+                if (newLocked) {
+                  ctrl.selectTool(DrawTool.none);
+                  ctrl.selectAnnotation(null);
+                }
               },
               icon: Icon(
                 _isEditLocked ? Icons.lock : Icons.lock_open,
                 color: _isEditLocked ? Colors.orange : null,
               ),
             ),
-          const ActiveUsersAvatarBar(),
-          const SizedBox(width: 4),
-          IconButton(
-            tooltip: 'Video Konferans',
-            onPressed: () {
-              Navigator.push(context, MaterialPageRoute(builder: (_) => const VideoCallScreen()));
-            },
-            icon: const Icon(Icons.videocam_outlined),
-          ),
           IconButton(
             tooltip: 'Geri Al',
-            onPressed: state.undoStack.isNotEmpty ? ctrl.undo : null,
+            onPressed: !_interactionLocked && state.undoStack.isNotEmpty
+                ? ctrl.undo
+                : null,
             icon: const Icon(Icons.undo),
           ),
           IconButton(
             tooltip: 'İleri Al',
-            onPressed: state.redoStack.isNotEmpty ? ctrl.redo : null,
+            onPressed: !_interactionLocked && state.redoStack.isNotEmpty
+                ? ctrl.redo
+                : null,
             icon: const Icon(Icons.redo),
           ),
           IconButton(
-            tooltip: 'Çöp Kutusu',
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => TrashScreen(projectItem: widget.projectItem),
-                ),
-              );
-            },
-            icon: const Icon(Icons.delete_outline),
+            tooltip: 'Silinenler',
+            onPressed: !_interactionLocked
+                ? () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => TrashScreen(projectItem: widget.projectItem),
+                      ),
+                    );
+                  }
+                : null,
+            icon: const Icon(Icons.restore_from_trash),
           ),
           if (state.selectedAnnotationId != null)
             IconButton(
               tooltip: 'Seçili Ölçümü Sil',
-              onPressed: () =>
-                  ctrl.softDeleteAnnotation(state.selectedAnnotationId!),
-              icon: const Icon(Icons.delete, color: Colors.red),
+              onPressed: !_interactionLocked
+                  ? () => ctrl.softDeleteAnnotation(state.selectedAnnotationId!)
+                  : null,
+              icon: const Icon(Icons.delete_outline, color: Colors.orange),
             ),
         ],
       ),
-      body: _buildCanvas(state, ctrl),
+      body: Column(
+        children: [
+          if (_isEditLocked && !widget.readOnly)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              color: Colors.orange.shade100,
+              child: const Text(
+                'Kilitli mod — sadece görüntüleme',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12, color: Colors.orange),
+              ),
+            ),
+          Expanded(child: _buildCanvas(state, ctrl)),
+        ],
+      ),
     );
   }
 
@@ -1154,6 +1299,7 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
     ];
     // Auto-hide toolbar when drawing - use state.toolbarExpanded
     final shouldShowToolbar = state.inProgress == null && state.toolbarExpanded;
+    final toolsEnabled = !_interactionLocked;
     return LayoutBuilder(
       builder: (context, constraints) {
         if (_useTeamSharedSheet) {
@@ -1306,7 +1452,7 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
             imageSize: _coordImageSize,
             annotations: state.annotations,
             showGrid: state.showGrid || widget.projectItem.type == ProjectType.canvas,
-            gridStep: widget.teamCollaborationMode ? 32 : 30,
+            gridStep: 32,
           ),
         // Mini Toolbar - collapsed state with sun + last tool
         if (!state.toolbarExpanded && state.inProgress == null)
@@ -1470,55 +1616,40 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
                             icon: Icons.gesture,
                             selected: state.tool == DrawTool.freehand,
                             label: 'Serbest',
-                            onTap: () => ctrl.selectTool(
-                              state.tool == DrawTool.freehand
-                                  ? DrawTool.none
-                                  : DrawTool.freehand,
-                            ),
+                            enabled: toolsEnabled,
+                            onTap: () => _selectTool(ctrl, DrawTool.freehand, state.tool),
                           ),
                           const SizedBox(width: 6),
                           _ToolButton(
                             icon: Icons.show_chart,
                             selected: state.tool == DrawTool.line,
                             label: 'Çizgi',
-                            onTap: () => ctrl.selectTool(
-                              state.tool == DrawTool.line
-                                  ? DrawTool.none
-                                  : DrawTool.line,
-                            ),
+                            enabled: toolsEnabled,
+                            onTap: () => _selectTool(ctrl, DrawTool.line, state.tool),
                           ),
                           const SizedBox(width: 6),
                           _ToolButton(
                             icon: Icons.crop_square,
                             selected: state.tool == DrawTool.rectangle,
                             label: 'Kare',
-                            onTap: () => ctrl.selectTool(
-                              state.tool == DrawTool.rectangle
-                                  ? DrawTool.none
-                                  : DrawTool.rectangle,
-                            ),
+                            enabled: toolsEnabled,
+                            onTap: () => _selectTool(ctrl, DrawTool.rectangle, state.tool),
                           ),
                           const SizedBox(width: 6),
                           _ToolButton(
                             icon: Icons.circle_outlined,
                             selected: state.tool == DrawTool.circle,
                             label: 'Daire',
-                            onTap: () => ctrl.selectTool(
-                              state.tool == DrawTool.circle
-                                  ? DrawTool.none
-                                  : DrawTool.circle,
-                            ),
+                            enabled: toolsEnabled,
+                            onTap: () => _selectTool(ctrl, DrawTool.circle, state.tool),
                           ),
                           const SizedBox(width: 6),
                           _ToolButton(
                             icon: Icons.arrow_forward,
                             selected: state.tool == DrawTool.arrow,
                             label: 'Ok',
-                            onTap: () => ctrl.selectTool(
-                              state.tool == DrawTool.arrow
-                                  ? DrawTool.none
-                                  : DrawTool.arrow,
-                            ),
+                            enabled: toolsEnabled,
+                            onTap: () => _selectTool(ctrl, DrawTool.arrow, state.tool),
                           ),
                           const Spacer(),
                         ],
@@ -1531,84 +1662,80 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
                             icon: Icons.change_history,
                             selected: state.tool == DrawTool.triangle,
                             label: 'Üçgen',
-                            onTap: () => ctrl.selectTool(
-                              state.tool == DrawTool.triangle
-                                  ? DrawTool.none
-                                  : DrawTool.triangle,
-                            ),
+                            enabled: toolsEnabled,
+                            onTap: () => _selectTool(ctrl, DrawTool.triangle, state.tool),
                           ),
                           const SizedBox(width: 6),
                           _ToolButton(
                             icon: Icons.horizontal_rule,
                             selected: state.tool == DrawTool.dashedLine,
                             label: 'Kesikli',
-                            onTap: () => ctrl.selectTool(
-                              state.tool == DrawTool.dashedLine
-                                  ? DrawTool.none
-                                  : DrawTool.dashedLine,
-                            ),
+                            enabled: toolsEnabled,
+                            onTap: () => _selectTool(ctrl, DrawTool.dashedLine, state.tool),
                           ),
                           const SizedBox(width: 6),
                           _ToolButton(
                             icon: Icons.straighten,
                             selected: state.tool == DrawTool.dimension,
                             label: 'Ölçü',
-                            onTap: () => ctrl.selectTool(
-                              state.tool == DrawTool.dimension
-                                  ? DrawTool.none
-                                  : DrawTool.dimension,
-                            ),
+                            enabled: toolsEnabled,
+                            onTap: () => _selectTool(ctrl, DrawTool.dimension, state.tool),
                           ),
                           const Spacer(),
                         ],
                       ),
                       const SizedBox(height: 8),
-                      // Third row of tools (new tools)
+                      // Third row of tools
                       Row(
                         children: [
-                          _ToolButton(
-                            icon: Icons.timeline,
-                            selected: state.tool == DrawTool.polyline,
-                            label: 'Çizgiler',
-                            onTap: () => ctrl.selectTool(
-                              state.tool == DrawTool.polyline
-                                  ? DrawTool.none
-                                  : DrawTool.polyline,
-                            ),
-                          ),
-                          const SizedBox(width: 6),
                           _ToolButton(
                             icon: Icons.circle,
                             selected: state.tool == DrawTool.point,
                             label: 'Nokta',
-                            onTap: () => ctrl.selectTool(
-                              state.tool == DrawTool.point
-                                  ? DrawTool.none
-                                  : DrawTool.point,
-                            ),
+                            enabled: toolsEnabled,
+                            onTap: () => _selectTool(ctrl, DrawTool.point, state.tool),
                           ),
                           const SizedBox(width: 6),
                           _ToolButton(
                             icon: Icons.architecture,
                             selected: state.tool == DrawTool.angle,
                             label: 'Açı',
-                            onTap: () => ctrl.selectTool(
-                              state.tool == DrawTool.angle
-                                  ? DrawTool.none
-                                  : DrawTool.angle,
-                            ),
+                            enabled: toolsEnabled,
+                            onTap: () => _selectTool(ctrl, DrawTool.angle, state.tool),
                           ),
                           const SizedBox(width: 6),
                           _ToolButton(
-                            icon: Icons.text_fields,
-                            selected: state.tool == DrawTool.text,
-                            label: 'Metin',
-                            onTap: () => ctrl.selectTool(
-                              state.tool == DrawTool.text
-                                  ? DrawTool.none
-                                  : DrawTool.text,
-                            ),
+                            icon: Icons.note,
+                            selected: state.tool == DrawTool.note,
+                            label: 'Not Al',
+                            enabled: toolsEnabled,
+                            onTap: () => _selectTool(ctrl, DrawTool.note, state.tool),
                           ),
+                          if (state.selectedAnnotationId != null &&
+                              state.annotations.any((a) =>
+                                  a.id == state.selectedAnnotationId &&
+                                  a.type == AnnotationType.note)) ...[
+                            const SizedBox(width: 6),
+                            _ToolButton(
+                              icon: Icons.text_decrease,
+                              selected: false,
+                              label: 'T-',
+                              enabled: toolsEnabled,
+                              onTap: () => ctrl.removeLastNoteBranch(
+                                state.selectedAnnotationId!,
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            _ToolButton(
+                              icon: Icons.text_increase,
+                              selected: false,
+                              label: 'T+',
+                              enabled: toolsEnabled,
+                              onTap: () => ctrl.addNoteBranch(
+                                state.selectedAnnotationId!,
+                              ),
+                            ),
+                          ],
                           const Spacer(),
                           if (state.unitsPerPixel != null)
                             Padding(
@@ -1630,7 +1757,7 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
                                 final cv = colors[i];
                                 final sel = state.colorValue == cv;
                                 return GestureDetector(
-                                  onTap: () => ctrl.setColor(cv),
+                                  onTap: toolsEnabled ? () => ctrl.setColor(cv) : null,
                                   child: Container(
                                     width: 28,
                                     height: 28,
@@ -1663,7 +1790,7 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
                                 value: state.strokeWidth,
                                 min: 1,
                                 max: 12,
-                                onChanged: ctrl.setStrokeWidth,
+                                onChanged: toolsEnabled ? ctrl.setStrokeWidth : null,
                               ),
                             ),
                             Text(state.strokeWidth.toStringAsFixed(0)),
@@ -1747,18 +1874,22 @@ class _ToolButton extends StatelessWidget {
   final bool selected;
   final VoidCallback onTap;
   final String? label;
+  final bool enabled;
   const _ToolButton({
     required this.icon,
     required this.selected,
     required this.onTap,
     this.label,
+    this.enabled = true,
   });
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    return InkWell(
-      onTap: onTap,
+    return Opacity(
+      opacity: enabled ? 1.0 : 0.4,
+      child: InkWell(
+      onTap: enabled ? onTap : null,
       borderRadius: BorderRadius.circular(8),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -1794,6 +1925,7 @@ class _ToolButton extends StatelessWidget {
           ],
         ),
       ),
+    ),
     );
   }
 }

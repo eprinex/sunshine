@@ -7,7 +7,7 @@ import 'package:sunshine_life_hub/core/theme/accent_controller.dart';
 import 'package:sunshine_life_hub/core/utils/geometry_calculator.dart';
 
 /// Hangi slider şu an aktif — diğerleri soluklaşır
-enum _ActiveSlider { none, stroke, fontSize, boxOpacity }
+enum _ActiveSlider { none, stroke, fontSize, boxOpacity, strokeOpacity }
 
 class AnnotationSettingsDialog extends ConsumerStatefulWidget {
   final Annotation annotation;
@@ -49,6 +49,7 @@ class _AnnotationSettingsDialogState
   late Color _labelColor;
   late double _labelFontSize;
   late double _labelBoxOpacity;
+  late double _strokeOpacity;
   late Color _labelBoxColor;
   late double _labelBoxPadding;
   late bool _labelSeparate;
@@ -88,7 +89,8 @@ class _AnnotationSettingsDialogState
     final existingVal = a.label?.split(' ').firstOrNull ?? '';
     _valueCtrl = TextEditingController(text: existingVal);
     _unit = a.unit ?? UnitType.cm;
-    _color = Color(a.colorValue);
+    _color = Color(a.colorValue).withValues(alpha: 1.0);
+    _strokeOpacity = Color(a.colorValue).a;
     _strokeWidth = a.strokeWidth;
     _showHandles = a.showHandles;
     _placement = a.labelPlacement;
@@ -145,6 +147,7 @@ class _AnnotationSettingsDialogState
   bool get _isRect      => _type == AnnotationType.rectangle;
   bool get _isArrow     => _type == AnnotationType.arrow;
   bool get _isText      => _type == AnnotationType.text;
+  bool get _isNote      => _type == AnnotationType.note;
 
   void _save() {
     Navigator.pop(
@@ -154,7 +157,7 @@ class _AnnotationSettingsDialogState
         description: _descCtrl.text,
         value: double.tryParse(_valueCtrl.text) ?? 0,
         unit: _unit,
-        color: _color,
+        color: _color.withValues(alpha: _strokeOpacity),
         strokeWidth: _strokeWidth,
         showHandles: _showHandles,
         placement: _placement,
@@ -257,10 +260,12 @@ class _AnnotationSettingsDialogState
                   _buildLabelField(accent),
                   const SizedBox(height: 10),
                   // ── AÇIKLAMA ─────────────────────────────────────────────
-                  _buildDescField(accent),
-                  const SizedBox(height: 16),
+                  if (!_isNote) ...[
+                    _buildDescField(accent),
+                    const SizedBox(height: 16),
+                  ],
                   // ── ETİKET KONUMU ─────────────────────────────────────────
-                  if (!_isText) ...[
+                  if (!_isText && !_isNote) ...[
                     _sectionLabel('Etiket Konumu', Icons.label_outline, accent),
                     const SizedBox(height: 8),
                     _buildPlacementWrap(accent),
@@ -272,8 +277,8 @@ class _AnnotationSettingsDialogState
                     _buildRotationSlider(accent),
                     const SizedBox(height: 16),
                   ],
-                  // ── BİRİM + DEĞER (kare/üçgen/daire hariç) ───────────
-                  if (!_isCircle && !_isTriangle && !_isRect) ...[
+                  // ── BİRİM + DEĞER (kare/üçgen/daire/not hariç) ───────────
+                  if (!_isCircle && !_isTriangle && !_isRect && !_isNote) ...[
                     _sectionLabel('Ölçüm', Icons.straighten, accent),
                     const SizedBox(height: 8),
                     _buildUnitRow(accent),
@@ -393,32 +398,47 @@ class _AnnotationSettingsDialogState
             valueLabel: '${_strokeWidth.toStringAsFixed(1)}px',
             accent: accent,
           ),
-          // ── Yazı boyutu slider ───────────────────────────────────────────
-          _buildQuickSlider(
-            label: 'Yazı',
-            value: _labelFontSize,
-            min: 10, max: 24,
-            active: _activeSlider == _ActiveSlider.fontSize,
-            dimmed: dimmed && _activeSlider != _ActiveSlider.fontSize,
-            onStart: () => setState(() { _activeSlider = _ActiveSlider.fontSize; _isDragging = true; }),
-            onEnd: () => setState(() { _activeSlider = _ActiveSlider.none; _isDragging = false; }),
-            onChanged: (v) => setState(() => _labelFontSize = v),
-            valueLabel: '${_labelFontSize.toStringAsFixed(0)}px',
-            accent: accent,
-          ),
-          // ── Şeffaflık slider ─────────────────────────────────────────────
+          // ── Şeffaflık slider (Çizgi/Şekil şeffaflığı) ─────────────────────
           _buildQuickSlider(
             label: 'Şeffaflık',
-            value: _labelBoxOpacity,
-            min: 0, max: 1,
-            active: _activeSlider == _ActiveSlider.boxOpacity,
-            dimmed: dimmed && _activeSlider != _ActiveSlider.boxOpacity,
-            onStart: () => setState(() { _activeSlider = _ActiveSlider.boxOpacity; _isDragging = true; }),
+            value: _strokeOpacity,
+            min: 0.1, max: 1.0,
+            active: _activeSlider == _ActiveSlider.strokeOpacity,
+            dimmed: dimmed && _activeSlider != _ActiveSlider.strokeOpacity,
+            onStart: () => setState(() { _activeSlider = _ActiveSlider.strokeOpacity; _isDragging = true; }),
             onEnd: () => setState(() { _activeSlider = _ActiveSlider.none; _isDragging = false; }),
-            onChanged: (v) => setState(() => _labelBoxOpacity = v),
-            valueLabel: '${(_labelBoxOpacity * 100).toStringAsFixed(0)}%',
+            onChanged: (v) => setState(() => _strokeOpacity = v),
+            valueLabel: '${(_strokeOpacity * 100).toStringAsFixed(0)}%',
             accent: accent,
           ),
+          // ── Yazı boyutu slider (Note hariç) ───────────────────────────────
+          if (!_isNote)
+            _buildQuickSlider(
+              label: 'Yazı',
+              value: _labelFontSize,
+              min: 10, max: 24,
+              active: _activeSlider == _ActiveSlider.fontSize,
+              dimmed: dimmed && _activeSlider != _ActiveSlider.fontSize,
+              onStart: () => setState(() { _activeSlider = _ActiveSlider.fontSize; _isDragging = true; }),
+              onEnd: () => setState(() { _activeSlider = _ActiveSlider.none; _isDragging = false; }),
+              onChanged: (v) => setState(() => _labelFontSize = v),
+              valueLabel: '${_labelFontSize.toStringAsFixed(0)}px',
+              accent: accent,
+            ),
+          // ── Kutu Şeffaflığı slider (Note için veya etiket arka planı için) ───────────────────
+          if (_isNote || (!_isText && _nameCtrl.text.isNotEmpty))
+            _buildQuickSlider(
+              label: _isNote ? 'Kutu Şeffaflığı' : 'Etiket Arka Plan Şeffaflığı',
+              value: _labelBoxOpacity,
+              min: 0, max: 1,
+              active: _activeSlider == _ActiveSlider.boxOpacity,
+              dimmed: dimmed && _activeSlider != _ActiveSlider.boxOpacity,
+              onStart: () => setState(() { _activeSlider = _ActiveSlider.boxOpacity; _isDragging = true; }),
+              onEnd: () => setState(() { _activeSlider = _ActiveSlider.none; _isDragging = false; }),
+              onChanged: (v) => setState(() => _labelBoxOpacity = v),
+              valueLabel: '${(_labelBoxOpacity * 100).toStringAsFixed(0)}%',
+              accent: accent,
+            ),
         ],
       ),
     );
@@ -505,14 +525,16 @@ class _AnnotationSettingsDialogState
   // Label / description / unit
   // ---------------------------------------------------------------------------
   Widget _buildLabelField(Color accent) {
+    final isNote = _isNote;
     return TextField(
       controller: _nameCtrl,
       enabled: !widget.readOnly,
-      autofocus: _isText && !widget.readOnly,
+      autofocus: (_isText || isNote) && !widget.readOnly,
+      maxLines: isNote ? 4 : 1,
       onChanged: (_) => setState(() {}),
       decoration: InputDecoration(
-        labelText: _isText ? 'Metin' : 'Etiket',
-        hintText: 'Örn: Duvar uzunluğu',
+        labelText: isNote ? 'Not İçeriği' : (_isText ? 'Metin' : 'Etiket'),
+        hintText: isNote ? 'Notunuzu buraya girin...' : 'Örn: Duvar uzunluğu',
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
@@ -548,20 +570,19 @@ class _AnnotationSettingsDialogState
   }
 
   Widget _buildUnitRow(Color accent) {
-    return Row(
+    return Wrap(
+      spacing: 8.0,
+      runSpacing: 4.0,
       children: UnitType.values.map((u) {
         final sel = _unit == u;
-        return Padding(
-          padding: const EdgeInsets.only(right: 8),
-          child: ChoiceChip(
-            label: Text(u.label),
-            selected: sel,
-            onSelected: (_) => setState(() => _unit = u),
-            selectedColor: accent.withValues(alpha: 0.18),
-            side: BorderSide(color: sel ? accent : Colors.grey.withValues(alpha: 0.35)),
-            labelStyle: TextStyle(fontWeight: sel ? FontWeight.w700 : FontWeight.normal,
-              color: sel ? accent : null),
-          ),
+        return ChoiceChip(
+          label: Text(u.label),
+          selected: sel,
+          onSelected: (_) => setState(() => _unit = u),
+          selectedColor: accent.withValues(alpha: 0.18),
+          side: BorderSide(color: sel ? accent : Colors.grey.withValues(alpha: 0.35)),
+          labelStyle: TextStyle(fontWeight: sel ? FontWeight.w700 : FontWeight.normal,
+            color: sel ? accent : null),
         );
       }).toList(),
     );

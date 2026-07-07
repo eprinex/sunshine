@@ -8,7 +8,6 @@ import 'package:sunshine_life_hub/features/annotate/services/project_share_servi
 import 'package:sunshine_life_hub/features/auth/providers/auth_provider.dart';
 import 'package:sunshine_life_hub/features/auth/services/post_login_backup_gate.dart';
 import 'package:sunshine_life_hub/features/cloud/widgets/sync_status_widget.dart';
-import 'package:sunshine_life_hub/features/assistant/sun_assistant.dart';
 
 class NavigationHubScreen extends ConsumerStatefulWidget {
   const NavigationHubScreen({super.key});
@@ -326,11 +325,6 @@ class _NavigationHubScreenState extends ConsumerState<NavigationHubScreen>
           ),
         ),
           ],
-        ),
-        floatingActionButton: SunAssistantWidget(
-          onTap: () {
-            context.push('/sun-chat');
-          },
         ),
       ),
     );

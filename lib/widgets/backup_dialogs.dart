@@ -36,8 +36,15 @@ class RestoreConfirmDialog extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Text(
-            'Buluttaki veriler geri yüklenecek. Bu işlem mevcut verilerinizi etkilemez.',
+            'Buluttaki en güncel veriler geri yüklenecek. Bu işlem mevcut verilerinizi etkilemez.',
           ),
+          if (backupInfo != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              'Gösterilen tarih ve içerik, buluttaki son kayıttır (elle veya otomatik).',
+              style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+            ),
+          ],
           if (backupInfo != null) ...[
             const SizedBox(height: 16),
             const Divider(),
@@ -45,8 +52,15 @@ class RestoreConfirmDialog extends StatelessWidget {
             _buildInfoRow(
               context,
               Icons.calendar_today,
-              'Yedekleme Tarihi',
+              'Son Güncelleme',
               _formatDate(backupInfo!.timestamp),
+            ),
+            const SizedBox(height: 8),
+            _buildInfoRow(
+              context,
+              Icons.sync,
+              'Yedek Türü',
+              backupInfo!.typeLabel,
             ),
             const SizedBox(height: 8),
             _buildInfoRow(
@@ -226,8 +240,13 @@ class FirstTimeBackupFoundDialog extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Text(
-            'Bulutta yedeklenmiş verileriniz var. Geri yüklemek ister misiniz?',
+            'Bulutta kayıtlı en güncel verileriniz bulundu. Geri yüklemek ister misiniz?',
             style: TextStyle(fontSize: 16),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Bu, elle veya otomatik yedeklemeden sonra buluta yazılan son halinizdir.',
+            style: TextStyle(fontSize: 13, color: Colors.grey[600]),
           ),
           const SizedBox(height: 20),
           Container(
@@ -242,8 +261,43 @@ class FirstTimeBackupFoundDialog extends StatelessWidget {
                 _buildInfoRow(
                   context,
                   Icons.calendar_today,
-                  'Yedekleme Tarihi',
+                  'Son Güncelleme',
                   _formatDate(backupInfo.timestamp),
+                ),
+                const SizedBox(height: 8),
+                _buildInfoRow(
+                  context,
+                  Icons.sync,
+                  'Yedek Türü',
+                  backupInfo.typeLabel,
+                ),
+                const SizedBox(height: 8),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: Colors.green.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(Icons.check_circle_outline,
+                          size: 18, color: Colors.green[700]),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          backupInfo.isAutoBackup
+                              ? 'Otomatik yedekleme ile güncellenmiş veri'
+                              : 'Tam yedek noktası',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.green[800],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
                 const SizedBox(height: 12),
                 Row(

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sunshine_life_hub/core/utils/text_sanitizer.dart';
 import 'package:sunshine_life_hub/features/annotate/annotation_storage_service.dart';
 import 'package:sunshine_life_hub/features/annotate/annotation_model.dart';
 import 'package:sunshine_life_hub/features/annotate/folder_storage_service.dart';
@@ -305,7 +306,7 @@ class RestoreService {
           if (!restoredFolderItems.containsKey(folderId)) {
             restoredFolderItems[folderId] = FolderItem(
               id: folderId,
-              name: projectMeta.name,
+              name: sanitizeDisplayText(projectMeta.name),
               type: FolderItemType.folder,
               parentId: projectMeta.parentId,
               createdAt: projectMeta.createdAt,
@@ -326,7 +327,7 @@ class RestoreService {
 
         final project = ProjectItem(
           id: projectMeta.id,
-          name: projectMeta.name,
+          name: sanitizeDisplayText(projectMeta.name),
           type: projectMeta.type,
           imagePath: photoPathMap[projectMeta.id],
           createdAt: projectMeta.createdAt,
@@ -352,7 +353,7 @@ class RestoreService {
                   : FolderItemType.canvas);
           restoredFolderItems[folderItemId] = FolderItem(
             id: folderItemId,
-            name: projectMeta.name,
+            name: sanitizeDisplayText(projectMeta.name),
             type: folderItemType,
             parentId: projectMeta.parentId,
             createdAt: projectMeta.createdAt,

@@ -8,7 +8,6 @@ import 'package:sunshine_life_hub/features/team_collab/models/team_model.dart';
 import 'package:sunshine_life_hub/features/team_collab/widgets/drawing_users_bar.dart';
 import 'package:sunshine_life_hub/features/team_collab/widgets/freeze_button.dart';
 import 'package:sunshine_life_hub/features/team_collab/widgets/role_badge.dart';
-import 'package:sunshine_life_hub/features/annotate/widgets/video_call_screen.dart';
 
 class TeamDrawScreen extends ConsumerStatefulWidget {
   final String teamId;
@@ -31,11 +30,14 @@ class TeamDrawScreen extends ConsumerStatefulWidget {
 }
 
 class _TeamDrawScreenState extends ConsumerState<TeamDrawScreen> {
+  late final TeamDrawController _teamDrawController;
+
   @override
   void initState() {
     super.initState();
+    _teamDrawController = ref.read(teamDrawControllerProvider.notifier);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      ref.read(teamDrawControllerProvider.notifier).joinProject(
+      _teamDrawController.joinProject(
             teamId: widget.teamId,
             projectId: widget.projectId,
             role: widget.role,
@@ -45,10 +47,11 @@ class _TeamDrawScreenState extends ConsumerState<TeamDrawScreen> {
 
   @override
   void dispose() {
-    final notifier = ref.read(teamDrawControllerProvider.notifier);
+    Future.microtask(() {
+      _teamDrawController.saveAnnotations();
+      _teamDrawController.leaveProject();
+    });
     super.dispose();
-    notifier.saveAnnotations();
-    notifier.leaveProject();
   }
 
   @override
@@ -107,18 +110,6 @@ class _TeamDrawScreenState extends ConsumerState<TeamDrawScreen> {
             ),
           if (drawState.canFreeze) FreezeButton(teamId: widget.teamId, projectId: widget.projectId),
           IconButton(
-            icon: const Icon(Icons.video_call_rounded),
-            tooltip: 'Video Konferans',
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => VideoCallScreen(teamId: widget.teamId),
-                ),
-              );
-            },
-          ),
-          IconButton(
             tooltip: 'Geri Al',
             onPressed: annotateState.undoStack.isNotEmpty && !drawState.isViewOnly ? annotateCtrl.undo : null,
             icon: const Icon(Icons.undo),
@@ -133,7 +124,7 @@ class _TeamDrawScreenState extends ConsumerState<TeamDrawScreen> {
               tooltip: 'Seçili Ölçümü Sil',
               onPressed: () =>
                   annotateCtrl.softDeleteAnnotation(annotateState.selectedAnnotationId!),
-              icon: const Icon(Icons.delete, color: Colors.red),
+              icon: const Icon(Icons.delete_outline, color: Colors.orange),
             ),
         ],
       ),
@@ -174,4 +165,3 @@ class _TeamDrawScreenState extends ConsumerState<TeamDrawScreen> {
     );
   }
 }
-

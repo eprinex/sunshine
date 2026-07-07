@@ -46,4 +46,10 @@ class BackupMetadata {
         totalSizeBytes: json['totalSizeBytes'] as int,
         type: BackupType.values.firstWhere((e) => e.name == json['type']),
       );
+
+  /// Kullanıcıya gösterilecek yedek türü etiketi.
+  String get typeLabel =>
+      type == BackupType.full ? 'Tam yedek' : 'Otomatik güncelleme';
+
+  bool get isAutoBackup => type == BackupType.delta;
 }

@@ -124,6 +124,9 @@ class _MagnifierPainter extends CustomPainter {
 
     final halfW = size.width / 2;
     final halfH = size.height / 2;
+    
+    // Effective magnification includes the current canvas zoom
+    final effectiveMag = magnification * zoom;
 
     // ── Image layer (safe: only render the small visible portion) ──────────
     if (image != null && imageBounds != null && imageSize != null) {
@@ -132,8 +135,8 @@ class _MagnifierPainter extends CustomPainter {
       final imgScaleY = image!.height / imageBounds!.height;
 
       // The visible radius in world space
-      final visRadiusW = halfW / magnification;
-      final visRadiusH = halfH / magnification;
+      final visRadiusW = halfW / effectiveMag;
+      final visRadiusH = halfH / effectiveMag;
 
       // Source rect in image pixel coordinates
       final srcCenterX = (wx - imageBounds!.left) * imgScaleX;
@@ -154,10 +157,10 @@ class _MagnifierPainter extends CustomPainter {
     if (showGrid) {
       canvas.save();
       canvas.translate(halfW, halfH);
-      canvas.scale(magnification);
+      canvas.scale(effectiveMag);
       canvas.translate(-worldTouch.dx, -worldTouch.dy);
 
-      final visR = halfW / magnification;
+      final visR = halfW / effectiveMag;
       final left = worldTouch.dx - visR;
       final top = worldTouch.dy - visR;
       final right = worldTouch.dx + visR;
@@ -165,7 +168,7 @@ class _MagnifierPainter extends CustomPainter {
 
       final gridPaint = Paint()
         ..color = Colors.indigo.withValues(alpha: 0.18)
-        ..strokeWidth = 0.4 / magnification;
+        ..strokeWidth = 0.4 / effectiveMag;
 
       final startX = (left / gridStep).floor() * gridStep;
       for (double x = startX; x <= right; x += gridStep) {
@@ -181,7 +184,7 @@ class _MagnifierPainter extends CustomPainter {
     // ── Annotation layer (in world space via transform) ───────────────────
     canvas.save();
     canvas.translate(halfW, halfH);
-    canvas.scale(magnification);
+    canvas.scale(effectiveMag);
     canvas.translate(-worldTouch.dx, -worldTouch.dy);
 
     for (final ann in annotations.where((a) => a.deletedAt == null)) {
@@ -197,7 +200,7 @@ class _MagnifierPainter extends CustomPainter {
 
       final paint = Paint()
         ..color = Color(ann.colorValue)
-        ..strokeWidth = ann.strokeWidth / magnification
+        ..strokeWidth = ann.strokeWidth / effectiveMag
         ..strokeCap = StrokeCap.round
         ..style = PaintingStyle.stroke;
 
@@ -222,7 +225,7 @@ class _MagnifierPainter extends CustomPainter {
             canvas.drawLine(worldPts.first, worldPts.last, paint);
         }
         // Endpoint dots
-        final dotR = 2.0 / magnification;
+        final dotR = 2.0 / effectiveMag;
         final dotPaint = Paint()..color = Color(ann.colorValue);
         canvas.drawCircle(worldPts.first, dotR, dotPaint);
         canvas.drawCircle(worldPts.last, dotR, dotPaint);
