@@ -1,11 +1,15 @@
 import 'dart:convert';
+import 'dart:async';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 import '../models/task_item.dart';
-import '../../auth/auth_controller.dart';
+import '../../../core/auth/backup_user_id.dart';
 import '../../../services/backup/backup_service.dart';
 import '../../../services/backup/delta_sync_manager.dart';
+import '../../../services/backup/restore_signal.dart';
+import '../../../services/diagnostics/app_error_reporter.dart';
 import '../../../models/backup/backup_enums.dart';
 
 class TaskState {
@@ -13,6 +17,8 @@ class TaskState {
   final Set<String> selectedIds;
   final String? activeFolder;
   final List<String> folders;
+
+  static const Object _unset = Object();
 
   const TaskState({
     this.tasks = const [],
@@ -24,13 +30,15 @@ class TaskState {
   TaskState copyWith({
     List<TaskItem>? tasks,
     Set<String>? selectedIds,
-    String? activeFolder,
+    Object? activeFolder = _unset,
     List<String>? folders,
   }) {
     return TaskState(
       tasks: tasks ?? this.tasks,
       selectedIds: selectedIds ?? this.selectedIds,
-      activeFolder: activeFolder ?? this.activeFolder,
+      activeFolder: identical(activeFolder, _unset)
+          ? this.activeFolder
+          : activeFolder as String?,
       folders: folders ?? this.folders,
     );
   }
@@ -40,8 +48,10 @@ class TaskState {
     return tasks.where((t) => t.folder == activeFolder).toList();
   }
 
-  List<TaskItem> get todos => filteredTasks.where((t) => t.type == TaskType.todo).toList();
-  List<TaskItem> get notes => filteredTasks.where((t) => t.type == TaskType.note).toList();
+  List<TaskItem> get todos =>
+      filteredTasks.where((t) => t.type == TaskType.todo).toList();
+  List<TaskItem> get notes =>
+      filteredTasks.where((t) => t.type == TaskType.note).toList();
 }
 
 final taskControllerProvider = NotifierProvider<TaskController, TaskState>(TaskController.new);
@@ -51,47 +61,122 @@ class TaskController extends Notifier<TaskState> {
   static const _kFoldersKeyPrefix = 'folders_storage_';
   final _uuid = const Uuid();
 
-  String get _userId => ref.read(authControllerProvider).user?.id.toString() ?? 'guest';
-  String get _tasksKey => '$_kTasksKeyPrefix$_userId';
-  String get _foldersKey => '$_kFoldersKeyPrefix$_userId';
+  String? get _userId => getBackupUserId();
 
   @override
   TaskState build() {
-    final userId = ref.watch(authControllerProvider.select((s) => s.user?.id));
-    
-    // Kullanıcı değiştiğinde verileri yükle
-    Future.microtask(() async {
-      final sp = await SharedPreferences.getInstance();
-      final currentUserId = userId?.toString() ?? 'guest';
-      final tasksKey = '$_kTasksKeyPrefix$currentUserId';
-      final foldersKey = '$_kFoldersKeyPrefix$currentUserId';
-      
-      final tasksJson = sp.getString(tasksKey);
-      final foldersJson = sp.getString(foldersKey);
+    final authAsync = ref.watch(taskAuthUserIdProvider);
+    final uid = authAsync.value;
 
-      List<TaskItem> tasks = [];
-      List<String> folders = [];
-
-      if (tasksJson != null) {
-        final List<dynamic> decoded = jsonDecode(tasksJson);
-        tasks = decoded.map((e) => TaskItem.fromJson(e as Map<String, dynamic>)).toList();
+    ref.listen(taskAuthUserIdProvider, (previous, next) {
+      final prevUid = previous?.value;
+      final nextUid = next.value;
+      if (nextUid != null && nextUid != prevUid) {
+        unawaited(reloadFromStorage(userId: nextUid));
       }
-
-      if (foldersJson != null) {
-        final List<dynamic> decoded = jsonDecode(foldersJson);
-        folders = decoded.cast<String>();
-      }
-
-      state = TaskState(tasks: tasks, folders: folders);
     });
+
+    ref.listen(restoreGenerationProvider, (previous, next) {
+      final prevGen = previous?.value;
+      final nextGen = next.value;
+      if (nextGen != null && nextGen != prevGen) {
+        unawaited(reloadFromStorage());
+      }
+    });
+
+    if (uid != null) {
+      Future.microtask(() => reloadFromStorage(userId: uid));
+    }
 
     return const TaskState();
   }
 
-  Future<void> _save() async {
+  /// Reload tasks from SharedPreferences (e.g. after cloud restore).
+  Future<void> reloadFromStorage({String? userId}) async {
+    final uid = userId ?? _userId ?? 'guest';
+    await _migrateGuestDataIfNeeded(uid);
+
     final sp = await SharedPreferences.getInstance();
-    await sp.setString(_tasksKey, jsonEncode(state.tasks.map((e) => e.toJson()).toList()));
-    await sp.setString(_foldersKey, jsonEncode(state.folders));
+    await sp.reload();
+    final tasksKey = '$_kTasksKeyPrefix$uid';
+    final foldersKey = '$_kFoldersKeyPrefix$uid';
+
+    final tasksJson = sp.getString(tasksKey);
+    final foldersJson = sp.getString(foldersKey);
+
+    List<TaskItem> tasks = [];
+    List<String> folders = [];
+    var failed = 0;
+
+    if (tasksJson != null && tasksJson.isNotEmpty) {
+      try {
+        final List<dynamic> decoded = jsonDecode(tasksJson);
+        for (final e in decoded) {
+          try {
+            tasks.add(TaskItem.fromJson(e as Map<String, dynamic>));
+          } catch (err) {
+            failed++;
+          }
+        }
+      } catch (e, st) {
+        AppErrorReporter.record(
+          source: 'restore_tasks',
+          message:
+              'Görevler yerel depodan okunamadı (uid=$uid). JSON bozuk olabilir.',
+          error: e,
+          stackTrace: st,
+          fatal: false,
+        );
+      }
+    } else if (_userId != null) {
+      // Only report after auth — guest empty is normal
+      // Soft note when explicitly reloading after restore signal
+    }
+
+    if (foldersJson != null && foldersJson.isNotEmpty) {
+      try {
+        final List<dynamic> decoded = jsonDecode(foldersJson);
+        folders = decoded.map((e) => e.toString()).toList();
+      } catch (_) {}
+    }
+
+    if (failed > 0) {
+      AppErrorReporter.record(
+        source: 'restore_tasks',
+        message:
+            '$failed görev/not yerel okumada atlandı (bozuk kayıt). ${tasks.length} görev yüklendi.',
+        fatal: false,
+      );
+    }
+
+    state = TaskState(tasks: tasks, folders: folders);
+  }
+
+  Future<void> _migrateGuestDataIfNeeded(String uid) async {
+    if (uid == 'guest') return;
+    final sp = await SharedPreferences.getInstance();
+    final guestTasksKey = '${_kTasksKeyPrefix}guest';
+    final guestFoldersKey = '${_kFoldersKeyPrefix}guest';
+    final uidTasksKey = '$_kTasksKeyPrefix$uid';
+    final uidFoldersKey = '$_kFoldersKeyPrefix$uid';
+
+    if (!sp.containsKey(uidTasksKey) && sp.containsKey(guestTasksKey)) {
+      await sp.setString(uidTasksKey, sp.getString(guestTasksKey)!);
+    }
+    if (!sp.containsKey(uidFoldersKey) && sp.containsKey(guestFoldersKey)) {
+      await sp.setString(uidFoldersKey, sp.getString(guestFoldersKey)!);
+    }
+  }
+
+  Future<void> _save() async {
+    final uid = _userId;
+    if (uid == null) return;
+
+    final sp = await SharedPreferences.getInstance();
+    final tasksKey = '$_kTasksKeyPrefix$uid';
+    final foldersKey = '$_kFoldersKeyPrefix$uid';
+    await sp.setString(tasksKey, jsonEncode(state.tasks.map((e) => e.toJson()).toList()));
+    await sp.setString(foldersKey, jsonEncode(state.folders));
 
     try {
       final deltaSyncManager = DeltaSyncManager(sp);
@@ -125,7 +210,8 @@ class TaskController extends Notifier<TaskState> {
       type: task.type,
       priority: task.priority,
       color: task.color,
-      folder: task.folder,
+      // Klasör filtresi açıksa yeni öğe o klasöre yazılsın (görünür kalsın)
+      folder: task.folder ?? state.activeFolder,
       fontSize: task.fontSize,
       fontWeight: task.fontWeight,
       createdAt: DateTime.now(),
@@ -186,13 +272,19 @@ class TaskController extends Notifier<TaskState> {
 
   Future<void> addFolder(String name) async {
     if (state.folders.contains(name)) return;
-    state = state.copyWith(folders: [...state.folders, name]);
+    // Yeni klasör otomatik seçilmesin — Tümü görünümü kalsın
+    state = state.copyWith(
+      folders: [...state.folders, name],
+      activeFolder: state.activeFolder,
+    );
     await _save();
   }
 
   Future<void> deleteFolder(String name) async {
-    // Also remove folder from tasks
-    final updated = state.tasks.map((t) => t.folder == name ? t.copyWith(folder: null) : t).toList();
+    // Klasör silinince içindeki görev/notlar klasörsüz kalır (silinmez)
+    final updated = state.tasks
+        .map((t) => t.folder == name ? t.copyWith(folder: null) : t)
+        .toList();
     state = state.copyWith(
       folders: state.folders.where((f) => f != name).toList(),
       tasks: updated,
@@ -201,3 +293,12 @@ class TaskController extends Notifier<TaskState> {
     await _save();
   }
 }
+
+/// Firebase auth UID for task storage — keeps backup/restore keys aligned.
+final taskAuthUserIdProvider = StreamProvider<String?>((ref) {
+  return FirebaseAuth.instance.authStateChanges().map((user) => user?.uid);
+});
+
+final restoreGenerationProvider = StreamProvider<int>((ref) {
+  return RestoreSignal.events;
+});

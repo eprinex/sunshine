@@ -55,6 +55,12 @@ class TeamService {
     });
   }
 
+  Future<Team?> getTeam(String teamId) async {
+    final doc = await _teamsRef.doc(teamId).get();
+    if (!doc.exists) return null;
+    return Team.fromFirestore(doc);
+  }
+
   Future<void> addMember({
     required String teamId,
     required String uid,
@@ -135,6 +141,7 @@ class TeamService {
             'displayName': u.displayName,
             'email': u.email,
             'photoUrl': u.photoUrl,
+            'username': u.username,
           },
         )
         .toList();

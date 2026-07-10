@@ -11,6 +11,7 @@ import 'package:sunshine_life_hub/widgets/backup_dialogs.dart';
 import 'package:intl/intl.dart';
 import 'package:sunshine_life_hub/features/annotate/folder_storage_service.dart';
 import 'package:sunshine_life_hub/services/backup/firestore_service.dart';
+import 'package:sunshine_life_hub/features/work/controllers/task_controller.dart';
 import 'package:sunshine_life_hub/services/backup/backup_preferences.dart';
 
 class BackupScreen extends ConsumerStatefulWidget {
@@ -229,9 +230,30 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
 
       snapshotData = await _restoreService!.downloadSnapshot(selectedSnapshot);
       if (snapshotData == null) {
+        if (!mounted) return;
         setState(() => _isLoading = false);
-        _showSnackBar('Yedek indirilemedi!', isError: true);
-        return;
+        final useFirestore = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('JSON yedeği indirilemedi'),
+            content: const Text(
+              'Seçilen yedekleme noktası Storage\'dan okunamadı.\n\n'
+              'Firestore\'daki canlı yedekten geri yüklemeyi denemek ister misiniz?',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('İptal'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('Firestore\'dan devam et'),
+              ),
+            ],
+          ),
+        );
+        if (useFirestore != true) return;
+        // snapshotData stays null → restoreAll uses Firestore
       }
     }
 
@@ -259,10 +281,14 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       });
 
       if (result.success) {
+        ref.invalidate(taskControllerProvider);
+        final photoNote = result.photosRestored == 0 && result.projectsRestored > 0
+            ? ' (Görseller Storage\'dan inemedi — kuralları kontrol edin)'
+            : '';
         _showSnackBar(
-          '✓ Geri yükleme başarılı! ${result.projectsRestored} proje, '
-          '${result.photosRestored} fotoğraf geri yüklendi',
-          isError: false,
+          '✓ Geri yükleme tamamlandı! ${result.projectsRestored} proje, '
+          '${result.tasksRestored} görev, ${result.photosRestored} fotoğraf$photoNote',
+          isError: result.photosRestored == 0 && result.projectsRestored > 0,
         );
       } else {
         _showSnackBar('Geri yükleme başarısız: ${result.errorMessage}', isError: true);

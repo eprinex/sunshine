@@ -33,6 +33,15 @@ migrate_working_dir/
 /build/
 /coverage/
 
+# Dependencies
+**/node_modules/
+/package-lock.json
+
+# Local secrets / keystores (do not re-add if already tracked)
+*.env
+.env.*
+
+
 # Symbolication related
 app.*.symbols
 

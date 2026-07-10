@@ -1,13 +1,17 @@
+import 'dart:convert';
 import 'dart:io';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:image/image.dart' as img;
+import 'package:path_provider/path_provider.dart';
 import 'package:sunshine_life_hub/models/backup/progress_info.dart';
 import 'package:sunshine_life_hub/services/backup/chunk_uploader.dart';
 import 'package:sunshine_life_hub/services/backup/chunk_downloader.dart';
 import 'package:sunshine_life_hub/services/backup/retry_handler.dart';
 import 'package:sunshine_life_hub/services/backup/backup_logger.dart';
+import 'package:sunshine_life_hub/services/backup/storage_error_utils.dart';
+import 'package:sunshine_life_hub/firebase_options.dart';
 
 /// Parameters for isolate-based image compression.
 class _CompressParams {
@@ -37,12 +41,16 @@ class PhotoUploadTask {
 }
 
 class PhotoDownloadTask {
-  final String storageUrl;
+  final String projectId;
+  final String? storageUrl;
   final String localPath;
+  final String? storagePath;
 
   const PhotoDownloadTask({
-    required this.storageUrl,
+    required this.projectId,
+    this.storageUrl,
     required this.localPath,
+    this.storagePath,
   });
 }
 
@@ -59,7 +67,10 @@ class StorageService {
     ChunkUploader? chunkUploader,
     ChunkDownloader? chunkDownloader,
     RetryHandler? retryHandler,
-  })  : _storage = storage ?? FirebaseStorage.instance,
+  })  : _storage = storage ??
+            FirebaseStorage.instanceFor(
+              bucket: DefaultFirebaseOptions.currentPlatform.storageBucket,
+            ),
         _auth = auth ?? FirebaseAuth.instance,
         _chunkUploader = chunkUploader ?? ChunkUploader(),
         _chunkDownloader = chunkDownloader ?? ChunkDownloader(),
@@ -110,99 +121,188 @@ class StorageService {
     );
   }
 
-  /// Upload multiple photos in parallel (max 3)
-  Future<List<String>> uploadPhotos({
+  /// Upload multiple photos — individual failures do not abort the batch.
+  Future<Map<String, String>> uploadPhotos({
     required List<PhotoUploadTask> tasks,
     required ProgressCallback onProgress,
-    int maxParallel = 3,
   }) async {
-    final results = <String>[];
-    final batches = <List<PhotoUploadTask>>[];
-
-    // Split into batches
-    for (var i = 0; i < tasks.length; i += maxParallel) {
-      batches.add(tasks.sublist(i, i + maxParallel > tasks.length ? tasks.length : i + maxParallel));
-    }
-
-    // Process batches
+    final results = <String, String>{};
     var completedCount = 0;
-    for (final batch in batches) {
-      final batchResults = await Future.wait(
-        batch.map((task) => uploadPhoto(
-              file: task.file,
-              projectId: task.projectId,
-              onProgress: (info) {
-                onProgress(ProgressInfo(
-                  operation: 'upload_photos',
-                  current: completedCount + 1,
-                  total: tasks.length,
-                  currentItem: task.projectId,
-                ));
-              },
-            )),
-      );
-      results.addAll(batchResults);
-      completedCount += batch.length;
+
+    for (final task in tasks) {
+      try {
+        final url = await uploadPhoto(
+          file: task.file,
+          projectId: task.projectId,
+          onProgress: (info) {
+            onProgress(ProgressInfo(
+              operation: 'upload_photos',
+              current: completedCount + 1,
+              total: tasks.length,
+              currentItem: task.projectId,
+            ));
+          },
+        );
+        results[task.projectId] = url;
+      } catch (e) {
+        if (isBillingStorageError(e)) {
+          BackupLogger.warning(
+            'Fotoğraf yüklenemedi (Firebase ödeme hesabı): ${task.projectId}',
+          );
+        } else if (!isBenignStorageError(e)) {
+          BackupLogger.warning(
+            'Photo upload failed for ${task.projectId}: $e',
+            report: false,
+          );
+        }
+      }
+      completedCount++;
     }
 
+    BackupLogger.info(
+      'Photo upload finished: ${results.length}/${tasks.length} succeeded',
+    );
     return results;
   }
 
-  /// Download photo with chunk download
+  /// Download photo with chunk download (no retry — caller handles misses).
   Future<File> downloadPhoto({
     required String storageUrl,
     required String localPath,
     required ProgressCallback onProgress,
   }) async {
-    return await _retryHandler.execute(
-      operation: () async {
-        return await _chunkDownloader.downloadInChunks(
-          storageUrl: storageUrl,
-          localPath: localPath,
-          onProgress: onProgress,
-        );
-      },
-      operationName: 'downloadPhoto',
+    return _chunkDownloader.downloadInChunks(
+      storageUrl: storageUrl,
+      localPath: localPath,
+      onProgress: onProgress,
     );
   }
 
-  /// Download multiple photos in parallel (max 3)
-  Future<List<File>> downloadPhotos({
+  Future<File?> _tryDownloadFromRef(Reference ref, String localPath) async {
+    final file = File(localPath);
+    try {
+      await ref.writeToFile(file);
+      if (await file.exists() && await file.length() > 0) {
+        return file;
+      }
+    } on FirebaseException catch (e) {
+      if (!isBenignStorageError(e)) rethrow;
+    } catch (e) {
+      if (!isBenignStorageError(e)) rethrow;
+    }
+    if (await file.exists()) {
+      await file.delete();
+    }
+    return null;
+  }
+
+  /// Download photo — tries storage paths first, then download URL.
+  Future<File?> downloadPhotoResilient({
+    required PhotoDownloadTask task,
+    required ProgressCallback onProgress,
+  }) async {
+    final userId = _userId;
+    if (userId != null) {
+      final baseDir = task.localPath.contains(RegExp(r'[/\\]'))
+          ? task.localPath.replaceAll(RegExp(r'[/\\][^/\\]+$'), '')
+          : task.localPath;
+
+      for (final ext in ['jpg', 'jpeg', 'png']) {
+        final storagePath = 'users/$userId/photos/${task.projectId}.$ext';
+        final localPath = '$baseDir/${task.projectId}.$ext';
+        final file = await _tryDownloadFromRef(_storage.ref(storagePath), localPath);
+        if (file != null) {
+          BackupLogger.info('Downloaded via path: $storagePath');
+          return file;
+        }
+      }
+    }
+
+    if (task.storagePath != null) {
+      final file = await _tryDownloadFromRef(
+        _storage.ref(task.storagePath!),
+        task.localPath,
+      );
+      if (file != null) {
+        BackupLogger.info('Downloaded via explicit path: ${task.storagePath}');
+        return file;
+      }
+    }
+
+    final url = task.storageUrl;
+    if (url != null && url.isNotEmpty) {
+      try {
+        return await downloadPhoto(
+          storageUrl: url,
+          localPath: task.localPath,
+          onProgress: onProgress,
+        );
+      } catch (e) {
+        if (!isBenignStorageError(e)) {
+          BackupLogger.warning(
+            'URL download failed (${task.localPath}): $e',
+            report: false,
+          );
+        }
+      }
+    }
+
+    return null;
+  }
+
+  /// Download multiple photos — skips failures instead of aborting all.
+  /// Returns map of projectId → downloaded file.
+  Future<Map<String, File>> downloadPhotos({
     required List<PhotoDownloadTask> tasks,
     required ProgressCallback onProgress,
     int maxParallel = 3,
   }) async {
-    final results = <File>[];
-    final batches = <List<PhotoDownloadTask>>[];
+    if (tasks.isEmpty) return {};
 
-    // Split into batches
-    for (var i = 0; i < tasks.length; i += maxParallel) {
-      batches.add(tasks.sublist(i, i + maxParallel > tasks.length ? tasks.length : i + maxParallel));
-    }
-
-    // Process batches
+    final results = <String, File>{};
     var completedCount = 0;
-    for (final batch in batches) {
-      final batchResults = await Future.wait(
-        batch.map((task) => downloadPhoto(
-              storageUrl: task.storageUrl,
-              localPath: task.localPath,
-              onProgress: (info) {
-                onProgress(ProgressInfo(
-                  operation: 'download_photos',
-                  current: completedCount + 1,
-                  total: tasks.length,
-                  currentItem: task.localPath,
-                ));
-              },
-            )),
+
+    for (final batch in _batchTasks(tasks, maxParallel)) {
+      await Future.wait(
+        batch.map((task) async {
+          final file = await downloadPhotoResilient(
+            task: task,
+            onProgress: (info) {
+              onProgress(ProgressInfo(
+                operation: 'download_photos',
+                current: completedCount + 1,
+                total: tasks.length,
+                currentItem: task.localPath,
+              ));
+            },
+          );
+          completedCount++;
+          if (file != null) {
+            results[task.projectId] = file;
+          }
+        }),
       );
-      results.addAll(batchResults);
-      completedCount += batch.length;
     }
 
+    BackupLogger.info(
+      'Photo download finished: ${results.length}/${tasks.length} succeeded',
+    );
     return results;
   }
+
+  Iterable<List<PhotoDownloadTask>> _batchTasks(
+    List<PhotoDownloadTask> tasks,
+    int maxParallel,
+  ) sync* {
+    for (var i = 0; i < tasks.length; i += maxParallel) {
+      yield tasks.sublist(
+        i,
+        i + maxParallel > tasks.length ? tasks.length : i + maxParallel,
+      );
+    }
+  }
+
+  /// Legacy single-photo download (URL only).
 
   /// Get storage reference for a project photo
   Reference? getStorageRef(String userId, String projectId) {
@@ -289,49 +389,95 @@ class StorageService {
     }
   }
 
-  /// Create a JSON snapshot of all backup metadata
-  Future<void> createJsonSnapshot(String jsonString, String timestamp) async {
-    if (_userId == null) throw Exception('User not authenticated');
+  /// Create a JSON snapshot of all backup metadata (non-fatal on failure).
+  Future<bool> createJsonSnapshot(String jsonString, String timestamp) async {
+    if (_userId == null) return false;
     final storagePath = 'users/$_userId/snapshots/backup_$timestamp.json';
     BackupLogger.info('Creating JSON snapshot: $storagePath');
-    
-    await _retryHandler.execute(
-      operation: () async {
-        final ref = _storage.ref(storagePath);
-        await ref.putString(jsonString);
-      },
-      operationName: 'createJsonSnapshot',
-    );
+
+    try {
+      final ref = _storage.ref(storagePath);
+      await ref.putData(
+        utf8.encode(jsonString),
+        SettableMetadata(
+          contentType: 'application/json',
+          cacheControl: 'no-cache',
+        ),
+      );
+      BackupLogger.info('JSON snapshot created: $storagePath');
+      return true;
+    } catch (e, st) {
+      BackupLogger.warning('JSON snapshot upload failed: $e', report: false);
+      BackupLogger.error('JSON snapshot detail', e, st, false);
+      return false;
+    }
   }
 
   /// List available JSON snapshots (sorted descending by name/timestamp)
   Future<List<Reference>> listJsonSnapshots() async {
-    if (_userId == null) throw Exception('User not authenticated');
+    if (_userId == null) return [];
+
     final storagePath = 'users/$_userId/snapshots/';
-    
-    return await _retryHandler.execute(
-      operation: () async {
-        final ref = _storage.ref(storagePath);
-        final result = await ref.listAll();
-        final items = result.items.toList();
-        // Sort descending so newest is first
-        items.sort((a, b) => b.name.compareTo(a.name));
-        return items;
-      },
-      operationName: 'listJsonSnapshots',
-    );
+
+    try {
+      final ref = _storage.ref(storagePath);
+      final result = await ref.listAll();
+      final items = result.items.toList();
+      items.sort((a, b) => b.name.compareTo(a.name));
+      return items;
+    } catch (e) {
+      BackupLogger.warning('listJsonSnapshots failed: $e', report: false);
+      return [];
+    }
   }
 
   /// Download a specific JSON snapshot
   Future<String> downloadJsonSnapshot(Reference ref) async {
-    return await _retryHandler.execute(
-      operation: () async {
-        final data = await ref.getData();
-        if (data == null) throw Exception('Snapshot data is null');
-        return String.fromCharCodes(data);
-      },
-      operationName: 'downloadJsonSnapshot',
+    BackupLogger.info('Downloading JSON snapshot: ${ref.fullPath}');
+
+    // 1) writeToFile — most reliable on Android (getData often throws unknown)
+    try {
+      final content = await _downloadSnapshotViaTempFile(ref);
+      if (content.isNotEmpty) return content;
+    } catch (e, st) {
+      BackupLogger.warning('Snapshot writeToFile failed: $e', report: false);
+      BackupLogger.error('Snapshot writeToFile detail', e, st);
+    }
+
+    // 2) getData with generous limit
+    try {
+      final data = await ref.getData(100 * 1024 * 1024);
+      if (data != null && data.isNotEmpty) {
+        return utf8.decode(data, allowMalformed: true);
+      }
+    } catch (e, st) {
+      BackupLogger.warning('Snapshot getData failed: $e', report: false);
+      BackupLogger.error('Snapshot getData detail', e, st);
+    }
+
+    throw Exception(
+      'Snapshot okunamadı (${ref.name}). Storage kurallarını kontrol edin.',
     );
+  }
+
+  Future<String> _downloadSnapshotViaTempFile(Reference ref) async {
+    final tempDir = await getTemporaryDirectory();
+    final safeName = ref.name.replaceAll(RegExp(r'[^\w\.\-]'), '_');
+    final tempFile = File('${tempDir.path}/snapshot_$safeName');
+
+    try {
+      await ref.writeToFile(tempFile);
+      if (!await tempFile.exists()) {
+        throw Exception('Temp snapshot file was not created');
+      }
+      final bytes = await tempFile.readAsBytes();
+      if (bytes.isEmpty) throw Exception('Snapshot file is empty');
+      return utf8.decode(bytes, allowMalformed: true);
+    } finally {
+      if (await tempFile.exists()) {
+        await tempFile.delete();
+      }
+    }
   }
   
   /// Delete a snapshot

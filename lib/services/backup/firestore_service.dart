@@ -11,6 +11,7 @@ import 'package:sunshine_life_hub/services/backup/backup_logger.dart';
 class CloudBackupData {
   final List<ProjectMetadata> projects;
   final List<TaskMetadata> tasks;
+  final List<String> taskFolders;
   final List<AnnotationMetadata> annotations;
   final UserPreferences? preferences;
   final BackupMetadata? metadata;
@@ -18,6 +19,7 @@ class CloudBackupData {
   const CloudBackupData({
     required this.projects,
     required this.tasks,
+    this.taskFolders = const [],
     required this.annotations,
     this.preferences,
     this.metadata,
@@ -26,6 +28,7 @@ class CloudBackupData {
   Map<String, dynamic> toJson() => {
         'projects': projects.map((e) => e.toJson()).toList(),
         'tasks': tasks.map((e) => e.toJson()).toList(),
+        'taskFolders': taskFolders,
         'annotations': annotations.map((e) => e.toJson()).toList(),
         if (preferences != null) 'preferences': preferences!.toJson(),
         if (metadata != null) 'metadata': metadata!.toJson(),
@@ -40,6 +43,7 @@ class CloudBackupData {
                 ?.map((e) => TaskMetadata.fromJson(e as Map<String, dynamic>))
                 .toList() ??
             [],
+        taskFolders: (json['taskFolders'] as List<dynamic>?)?.cast<String>() ?? [],
         annotations: (json['annotations'] as List<dynamic>?)
                 ?.map((e) => AnnotationMetadata.fromJson(e as Map<String, dynamic>))
                 .toList() ??
@@ -174,13 +178,20 @@ class FirestoreService {
   }
 
   /// Save backup metadata
-  Future<void> saveBackupMetadata(BackupMetadata metadata) async {
+  Future<void> saveBackupMetadata(
+    BackupMetadata metadata, {
+    List<String> taskFolders = const [],
+  }) async {
     if (_userId == null) throw Exception('User not authenticated');
 
     return await _retryHandler.execute(
       operation: () async {
         await _firestore.collection('user_backups').doc(_userId).set(
-              metadata.toJson(),
+              {
+                ...metadata.toJson(),
+                'taskFolders': taskFolders,
+              },
+              SetOptions(merge: true),
             );
       },
       operationName: 'saveBackupMetadata',
@@ -196,17 +207,48 @@ class FirestoreService {
       operation: () async {
         // Fetch backup metadata
         final backupDoc = await _firestore.collection('user_backups').doc(_userId).get();
-        final backupMetadata = backupDoc.exists ? BackupMetadata.fromJson(backupDoc.data()!) : null;
+        BackupMetadata? backupMetadata;
+        List<String> taskFolders = [];
+        if (backupDoc.exists) {
+          final raw = Map<String, dynamic>.from(backupDoc.data()!);
+          taskFolders =
+              (raw.remove('taskFolders') as List<dynamic>?)?.cast<String>() ??
+                  [];
+          backupMetadata = BackupMetadata.fromJson(raw);
+        }
 
         // Fetch projects
         final projectsSnapshot = await _firestore.collection('user_backups').doc(_userId).collection('projects').get();
         final projects = projectsSnapshot.docs.map((doc) => ProjectMetadata.fromJson(doc.data())).toList();
         BackupLogger.info('Fetched ${projects.length} projects');
 
-        // Fetch tasks
-        final tasksSnapshot = await _firestore.collection('user_backups').doc(_userId).collection('tasks').get();
-        final tasks = tasksSnapshot.docs.map((doc) => TaskMetadata.fromJson(doc.data())).toList();
-        BackupLogger.info('Fetched ${tasks.length} tasks');
+        // Fetch tasks (skip corrupt docs instead of failing entire restore)
+        final tasksSnapshot = await _firestore
+            .collection('user_backups')
+            .doc(_userId)
+            .collection('tasks')
+            .get();
+        final tasks = <TaskMetadata>[];
+        var skippedTasks = 0;
+        for (final doc in tasksSnapshot.docs) {
+          try {
+            final data = Map<String, dynamic>.from(doc.data());
+            data.putIfAbsent('id', () => doc.id);
+            tasks.add(TaskMetadata.fromJson(data));
+          } catch (e, st) {
+            skippedTasks++;
+            BackupLogger.error(
+              'Skipping corrupt task doc ${doc.id}',
+              e,
+              st,
+              false,
+            );
+          }
+        }
+        BackupLogger.info(
+          'Fetched ${tasks.length} tasks'
+          '${skippedTasks > 0 ? ' ($skippedTasks skipped)' : ''}',
+        );
 
         // Fetch annotations for all projects
         final annotations = <AnnotationMetadata>[];
@@ -232,6 +274,7 @@ class FirestoreService {
         return CloudBackupData(
           projects: projects,
           tasks: tasks,
+          taskFolders: taskFolders,
           annotations: annotations,
           preferences: preferences,
           metadata: backupMetadata,

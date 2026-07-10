@@ -1,7 +1,9 @@
 import 'dart:io';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_storage/firebase_storage.dart';
 import 'package:sunshine_life_hub/models/backup/backup_enums.dart';
 import 'package:sunshine_life_hub/services/backup/exceptions/backup_exception.dart';
+import 'package:sunshine_life_hub/services/backup/storage_error_utils.dart';
 
 class RetryHandler {
   final int maxRetries;
@@ -124,9 +126,15 @@ class RetryHandler {
       if (error.code == 'quota-exceeded' || error.code == 'resource-exhausted') {
         return BackupErrorType.quotaExceeded;
       }
-      if (error.code == 'not-found') {
+      if (error.code == 'not-found' ||
+          error.code == 'object-not-found' ||
+          error.code == '-13010') {
         return BackupErrorType.fileNotFound;
       }
+    }
+
+    if (isBenignStorageError(error)) {
+      return BackupErrorType.fileNotFound;
     }
 
     if (error is BackupException) {
@@ -142,7 +150,7 @@ class RetryHandler {
       case BackupErrorType.networkError:
         return true;
       case BackupErrorType.fileNotFound:
-        return true;
+        return false;
       case BackupErrorType.unknown:
         return true;
       case BackupErrorType.authenticationError:

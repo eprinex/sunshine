@@ -12,7 +12,7 @@ class BackupLogger {
   }
 
   /// Log error messages with optional error object and stack trace
-  static void error(String message, [dynamic error, StackTrace? stackTrace]) {
+  static void error(String message, [dynamic error, StackTrace? stackTrace, bool fatal = false]) {
     if (kDebugMode) {
       print('[BACKUP ERROR] $message');
       if (error != null) print('Error: $error');
@@ -23,10 +23,8 @@ class BackupLogger {
       message: message,
       error: error,
       stackTrace: stackTrace,
-      fatal: true,
+      fatal: fatal,
     );
-    // In production, send to Firebase Crashlytics
-    // FirebaseCrashlytics.instance.recordError(error, stackTrace, reason: message);
   }
 
   /// Log warning messages. [report] false = sadece debug (ör. eksik fotoğraf).

@@ -9,6 +9,7 @@ class ProjectMetadata {
   final DateTime createdAt;
   final DateTime? lastModified;
   final int annotationCount;
+  final bool editLocked;
 
   // Folder hierarchy fields
   final String? folderItemId;   // FolderItem.id (may differ from projectId)
@@ -25,6 +26,7 @@ class ProjectMetadata {
     required this.createdAt,
     this.lastModified,
     required this.annotationCount,
+    this.editLocked = false,
     this.folderItemId,
     this.parentId,
     this.childIds = const [],
@@ -40,6 +42,7 @@ class ProjectMetadata {
         'createdAt': createdAt.toIso8601String(),
         if (lastModified != null) 'lastModified': lastModified!.toIso8601String(),
         'annotationCount': annotationCount,
+        'editLocked': editLocked,
         if (folderItemId != null) 'folderItemId': folderItemId,
         if (parentId != null) 'parentId': parentId,
         'childIds': childIds,
@@ -55,6 +58,7 @@ class ProjectMetadata {
         createdAt: DateTime.parse(json['createdAt'] as String),
         lastModified: json['lastModified'] != null ? DateTime.parse(json['lastModified'] as String) : null,
         annotationCount: json['annotationCount'] as int,
+        editLocked: json['editLocked'] as bool? ?? false,
         folderItemId: json['folderItemId'] as String?,
         parentId: json['parentId'] as String?,
         childIds: (json['childIds'] as List?)?.cast<String>() ?? [],

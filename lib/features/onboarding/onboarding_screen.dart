@@ -29,9 +29,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       color: Color(0xFF6366F1),
     ),
     OnboardingPage(
-      title: 'Takım İşbirliği',
+      title: 'Team',
       description:
-          'Ekibinizle gerçek zamanlı çizim yapın ve tasarımlarınızı paylaşın.',
+          'Takım çalışması, takım sohbeti ve kullanıcı adı ile kişisel mesajlaşma.',
       icon: Icons.groups_rounded,
       color: Color(0xFF06B6D4),
     ),

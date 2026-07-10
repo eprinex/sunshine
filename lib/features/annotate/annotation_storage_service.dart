@@ -45,10 +45,23 @@ class AnnotationStorageService {
   }
 
   // Save project with annotations
-  Future<void> saveProject(ProjectItem project, List<Annotation> annotations) async {
+  Future<void> saveProject(
+    ProjectItem project,
+    List<Annotation> annotations, {
+    bool? editLocked,
+  }) async {
     final dir = await _appDir;
     final projectFile = File('${dir.path}/${project.id}.json');
-    
+
+    bool locked = editLocked ?? false;
+    if (editLocked == null && await projectFile.exists()) {
+      try {
+        locked = await loadEditLocked(project.id);
+      } catch (_) {}
+    } else if (editLocked != null) {
+      locked = editLocked;
+    }
+
     final data = {
       'project': {
         'id': project.id,
@@ -58,6 +71,7 @@ class AnnotationStorageService {
         'createdAt': project.createdAt.toIso8601String(),
       },
       'annotations': annotations.map((a) => a.toJson()).toList(),
+      'editLocked': locked,
     };
     
     await projectFile.writeAsString(jsonEncode(data), encoding: utf8);
@@ -119,8 +133,22 @@ class AnnotationStorageService {
     }
   }
 
+  Future<bool> loadEditLocked(String projectId) async {
+    try {
+      final dir = await _appDir;
+      final projectFile = File('${dir.path}/$projectId.json');
+      if (!await projectFile.exists()) return false;
+      final bytes = await projectFile.readAsBytes();
+      final jsonStr = utf8.decode(bytes, allowMalformed: true);
+      final data = jsonDecode(jsonStr) as Map<String, dynamic>;
+      return data['editLocked'] as bool? ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   // Load project with annotations
-  Future<({ProjectItem project, List<Annotation> annotations})?> loadProject(String projectId) async {
+  Future<({ProjectItem project, List<Annotation> annotations, bool editLocked})?> loadProject(String projectId) async {
     if (_corruptProjectIds.contains(projectId)) {
       return null;
     }
@@ -151,14 +179,16 @@ class AnnotationStorageService {
           .map((a) => Annotation.fromJson(a as Map<String, dynamic>))
           .toList();
 
+      final editLocked = data['editLocked'] as bool? ?? false;
+
       final originalName = projectData['name'] as String;
       final needsMigration = sanitizedProjectName != originalName ||
           _annotationsNeedSanitization(annotationsData, annotations);
       if (needsMigration) {
-        await saveProject(project, annotations);
+        await saveProject(project, annotations, editLocked: editLocked);
       }
-      
-      return (project: project, annotations: annotations);
+
+      return (project: project, annotations: annotations, editLocked: editLocked);
     } catch (e, stackTrace) {
       // Avoid repeating the same corruption log on every refresh/backup cycle.
       if (_corruptProjectIds.add(projectId)) {

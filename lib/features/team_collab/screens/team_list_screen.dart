@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:sunshine_life_hub/features/team_collab/controllers/team_controller.dart';
 import 'package:sunshine_life_hub/features/team_collab/models/team_model.dart';
 import 'package:sunshine_life_hub/features/team_collab/screens/team_home_screen.dart';
@@ -16,7 +17,14 @@ class TeamListScreen extends ConsumerWidget {
       appBar: AppBar(
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
-          onPressed: () => Navigator.pop(context),
+          onPressed: () {
+            // go() ile stack silinmişse pop siyah ekran verir → ana menüye git
+            if (context.canPop()) {
+              context.pop();
+            } else {
+              context.go('/');
+            }
+          },
         ),
         title: const Text('Takımlarım'),
       ),

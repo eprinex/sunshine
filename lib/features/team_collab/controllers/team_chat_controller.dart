@@ -63,7 +63,7 @@ class TeamChatController extends Notifier<TeamChatState> {
   }
 
   Future<void> sendText(String text) async {
-    if (_currentTeamId == null || text.trim().isEmpty) return;
+    if (_currentTeamId == null || text.trim().isEmpty || state.isSending) return;
     state = state.copyWith(isSending: true);
     try {
       await _chatService.sendTextMessage(_currentTeamId!, text.trim());
@@ -74,7 +74,7 @@ class TeamChatController extends Notifier<TeamChatState> {
   }
 
   Future<void> sendImage(File imageFile) async {
-    if (_currentTeamId == null) return;
+    if (_currentTeamId == null || state.isSending) return;
     state = state.copyWith(isSending: true);
     try {
       final url = await _storageService.uploadChatImage(_currentTeamId!, imageFile);

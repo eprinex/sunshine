@@ -163,6 +163,7 @@ class AnnotateController extends Notifier<AnnotateState> {
   final AnnotationStorageService _storage = AnnotationStorageService();
   ProjectItem? _currentProject;
   bool _localPersistenceEnabled = true;
+  bool _editLocked = false;
   Timer? _autoSaveDebounce;
   bool _isSaving = false;
   bool _saveQueued = false;
@@ -267,6 +268,19 @@ class AnnotateController extends Notifier<AnnotateState> {
     await _loadUnitPreference();
   }
 
+  bool get editLocked => _editLocked;
+
+  Future<void> setEditLocked(bool locked) async {
+    _editLocked = locked;
+    if (_currentProject != null && _localPersistenceEnabled) {
+      await _storage.saveProject(
+        _currentProject!,
+        state.annotations,
+        editLocked: locked,
+      );
+    }
+  }
+
   void setProject(ProjectItem project,
       {bool loadLocal = true, bool teamSharedCanvas = false}) {
     _currentProject = project;
@@ -336,6 +350,7 @@ class AnnotateController extends Notifier<AnnotateState> {
     if (_currentProject == null) return;
     final data = await _storage.loadProject(_currentProject!.id);
     if (data != null) {
+      _editLocked = data.editLocked;
       // Build undo stack so each annotation can be undone individually
       final undoStack = <List<Annotation>>[];
       for (int i = 0; i < data.annotations.length; i++) {
@@ -347,6 +362,7 @@ class AnnotateController extends Notifier<AnnotateState> {
         redoStack: const [],
       );
     } else {
+      _editLocked = false;
       state = state.copyWith(
         annotations: const [],
         undoStack: const [],
@@ -376,7 +392,11 @@ class AnnotateController extends Notifier<AnnotateState> {
 
     _isSaving = true;
     try {
-      await _storage.saveProject(_currentProject!, state.annotations);
+      await _storage.saveProject(
+        _currentProject!,
+        state.annotations,
+        editLocked: _editLocked,
+      );
     } finally {
       _isSaving = false;
       if (_saveQueued) {

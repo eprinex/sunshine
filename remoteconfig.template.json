@@ -1,0 +1,32 @@
+{
+  "parameters": {
+    "android_update_enabled": {
+      "defaultValue": { "value": "true" },
+      "description": "Android uygulama içi güncelleme açık/kapalı"
+    },
+    "android_latest_build": {
+      "defaultValue": { "value": "3" },
+      "description": "En son APK build numarası (pubspec.yaml +N kısmı)"
+    },
+    "android_min_build": {
+      "defaultValue": { "value": "1" },
+      "description": "Bu build altındakiler zorunlu güncelleme görür"
+    },
+    "android_apk_url": {
+      "defaultValue": {
+        "value": "https://firebasestorage.googleapis.com/v0/b/superapp-9d985.firebasestorage.app/o/app-release.apk?alt=media&token=250a3164-f8a8-4fcd-a762-ae5434050e3f"
+      },
+      "description": "Firebase Storage veya HTTPS APK indirme linki — APK yükledikten sonra token değişirse güncelle"
+    },
+    "update_title": {
+      "defaultValue": { "value": "SunDraw 1.0.1 — neler yeni?" },
+      "description": "Güncelleme diyalog başlığı"
+    },
+    "update_message": {
+      "defaultValue": {
+        "value": "• Benzersiz kullanıcı adı + profilde Düzenle\n• Takım içi kişisel sohbet (DM) ve bildirimler\n• Sohbetten geri: siyah ekran düzeltildi\n• Not/görev klasör filtresi (Tümü) düzeltildi\n• Uygulama içi güncelleme ve bildirim kutusu"
+      },
+      "description": "Güncelleme diyalog mesajı"
+    }
+  }
+}

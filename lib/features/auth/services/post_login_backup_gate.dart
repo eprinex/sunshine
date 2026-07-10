@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sunshine_life_hub/services/backup/restore_service.dart';
+import 'package:sunshine_life_hub/services/backup/restore_signal.dart';
 import 'package:sunshine_life_hub/widgets/backup_dialogs.dart';
 import 'package:uuid/uuid.dart';
 
@@ -45,6 +46,13 @@ class PostLoginBackupGate {
 
       // SharedPreferences'daki task verilerini de sil
       final prefs = await SharedPreferences.getInstance();
+      final uid = FirebaseAuth.instance.currentUser?.uid;
+      if (uid != null) {
+        await prefs.remove('tasks_storage_$uid');
+        await prefs.remove('folders_storage_$uid');
+      }
+      await prefs.remove('tasks_storage_guest');
+      await prefs.remove('folders_storage_guest');
       await prefs.remove('tasks_v2');
       await prefs.remove('task_folders');
       debugPrint('[PostLoginBackupGate] Cleared task data from SharedPreferences');
@@ -76,6 +84,7 @@ class PostLoginBackupGate {
           );
           if (shouldRestore == true && context.mounted) {
             await restoreService.restoreAll(onProgress: (_) {});
+            RestoreSignal.notifyDataRestored();
           }
         }
       }

@@ -12,6 +12,7 @@ import '../services/auth_error_handler.dart';
 import 'package:sunshine_life_hub/services/backup/restore_service.dart';
 import 'package:sunshine_life_hub/services/backup/backup_logger.dart';
 import 'package:sunshine_life_hub/widgets/backup_dialogs.dart';
+import 'package:sunshine_life_hub/features/work/controllers/task_controller.dart';
 
 /// Zorunlu Google Authentication ekranı
 class CloudAuthScreen extends ConsumerStatefulWidget {
@@ -195,6 +196,7 @@ class _CloudAuthScreenState extends ConsumerState<CloudAuthScreen> {
 
       if (result.success) {
         if (mounted) {
+          ref.invalidate(taskControllerProvider);
           // Flag'i set et - bir daha sorma
           final prefs = await SharedPreferences.getInstance();
           await prefs.setBool('backup_restore_checked', true);
@@ -202,7 +204,7 @@ class _CloudAuthScreenState extends ConsumerState<CloudAuthScreen> {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text(
-                '${result.projectsRestored} proje, ${result.photosRestored} fotoğraf geri yüklendi',
+                '${result.projectsRestored} proje, ${result.tasksRestored} görev, ${result.photosRestored} fotoğraf geri yüklendi',
               ),
               backgroundColor: Colors.green,
               duration: const Duration(seconds: 3),

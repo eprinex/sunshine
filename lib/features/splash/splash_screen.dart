@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sunshine_life_hub/core/config/app_bootstrap.dart';
 import 'package:sunshine_life_hub/services/backup/restore_service.dart';
 import 'package:sunshine_life_hub/widgets/backup_dialogs.dart';
+import 'package:sunshine_life_hub/services/backup/restore_signal.dart';
 
 class SplashScreen extends ConsumerStatefulWidget {
   const SplashScreen({super.key});
@@ -135,6 +136,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
 
               if (shouldRestore == true) {
                 await restoreService.restoreAll(onProgress: (_) {});
+                RestoreSignal.notifyDataRestored();
               }
             }
           }

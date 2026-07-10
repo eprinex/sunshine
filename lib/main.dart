@@ -16,6 +16,10 @@ import 'package:sunshine_life_hub/core/theme/accent_controller.dart';
 import 'package:sunshine_life_hub/features/annotate/services/project_share_service.dart';
 import 'package:sunshine_life_hub/features/auth/services/post_login_backup_gate.dart';
 import 'package:sunshine_life_hub/services/diagnostics/app_error_reporter.dart';
+import 'package:sunshine_life_hub/services/notifications/push_notification_service.dart';
+import 'package:sunshine_life_hub/services/notifications/chat_notification_listener.dart';
+import 'package:sunshine_life_hub/services/notifications/notification_inbox.dart';
+import 'package:sunshine_life_hub/services/updates/app_update_service.dart';
 
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/services.dart';
@@ -48,6 +52,10 @@ void main() {
       );
       AppBootstrap.firebaseReady = true;
       await BackupBootstrap.initialize();
+      await PushNotificationService.initialize();
+      ChatNotificationListener.instance.attach();
+      await NotificationInbox.ensureLoaded();
+      await AppUpdateService.instance.initialize();
       // Fresh install tespiti — yeniden yüklemede local veriyi temizle
       await PostLoginBackupGate.clearLocalDataOnFreshInstall();
       // Kullanıcı zaten giriş yapmışsa Firestore'a kaydet (paylaşım için)

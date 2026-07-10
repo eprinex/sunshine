@@ -43,6 +43,12 @@ service cloud.firestore {
       }
     }
 
+    match /usernames/{usernameId} {
+      allow read: if signedIn();
+      allow create: if signedIn() && request.resource.data.uid == request.auth.uid;
+      allow update, delete: if signedIn() && resource.data.uid == request.auth.uid;
+    }
+
     // ─── PAYLAŞILAN PROJELER ─────────────────────────────────────────────────
     match /shared_projects/{shareId} {
       allow read: if signedIn() && (
@@ -91,11 +97,26 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Takım + tüm alt koleksiyonlar (chat, dm_conversations/messages, folders, …)
     match /teams/{teamId} {
       allow read, write: if signedIn();
-      match /{subcollection}/{docId} {
+    }
+    match /teams/{teamId}/{document=**} {
+      allow read, write: if signedIn();
+    }
+
+    // Kişisel sohbet mesajları — açık kural (iç içe path)
+    match /teams/{teamId}/dm_conversations/{conversationId} {
+      allow read, write: if signedIn();
+      match /messages/{messageId} {
         allow read, write: if signedIn();
       }
+    }
+    match /teams/{teamId}/dm_requests/{requestId} {
+      allow read, write: if signedIn();
+    }
+    match /teams/{teamId}/chat/{messageId} {
+      allow read, write: if signedIn();
     }
 
     match /projects/{projectId} {

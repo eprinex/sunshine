@@ -251,11 +251,13 @@ class BackupService {
       // Load annotations per project and track which project they belong to
       final allAnnotations = <Annotation>[];
       final annotationProjectMap = <String, String>{}; // annotationId -> projectId
+      final editLockedByProject = <String, bool>{};
       
       for (final project in projects) {
         if (project.folderItemType == FolderItemType.folder) continue; // folders have no annotations
         final projectData = await _localStorage.loadProject(project.id);
         if (projectData != null) {
+          editLockedByProject[project.id] = projectData.editLocked;
           for (final annotation in projectData.annotations) {
             allAnnotations.add(annotation);
             annotationProjectMap[annotation.id] = project.id;
@@ -267,6 +269,7 @@ class BackupService {
       BackupLogger.info('Loading local tasks and notes');
       onProgress(ProgressInfo(operation: 'backup', current: 3, total: 12, currentItem: 'Loading tasks'));
       final taskMetadataList = await _loadLocalTasks();
+      final taskFolders = await _loadLocalTaskFolders();
       BackupLogger.info('Loaded ${taskMetadataList.length} tasks/notes from local storage');
 
       // 2. Convert to metadata — update annotation counts
@@ -282,6 +285,7 @@ class BackupService {
             createdAt: p.createdAt,
             lastModified: null,
             annotationCount: allAnnotations.where((a) => annotationProjectMap[a.id] == p.id).length,
+            editLocked: editLockedByProject[p.id] ?? false,
             folderItemId: p.folderItemId,
             parentId: p.parentId,
             childIds: p.childIds,
@@ -318,7 +322,7 @@ class BackupService {
       }
 
       BackupLogger.info('Uploading ${photoTasks.length} photos');
-      final photoUrls = await _storageService.uploadPhotos(
+      final photoUrlMap = await _storageService.uploadPhotos(
         tasks: photoTasks,
         onProgress: (info) {
           onProgress(ProgressInfo(
@@ -330,10 +334,18 @@ class BackupService {
         },
       );
 
+      if (photoTasks.isNotEmpty && photoUrlMap.isEmpty) {
+        BackupLogger.warning(
+          'Hiçbir fotoğraf Storage\'a yüklenemedi. Firebase Storage kurallarını ve '
+          'Storage\'ın aktif olduğunu kontrol edin.',
+        );
+      }
+
       // Update project metadata with photo URLs
-      for (var i = 0; i < photoTasks.length; i++) {
-        final projectId = photoTasks[i].projectId;
-        final photoUrl = photoUrls[i];
+      for (final task in photoTasks) {
+        final projectId = task.projectId;
+        final photoUrl = photoUrlMap[projectId];
+        if (photoUrl == null) continue;
         BackupLogger.info('Setting photoStorageUrl for project $projectId: $photoUrl');
         final index = projectMetadata.indexWhere((p) => p.id == projectId);
         if (index != -1) {
@@ -398,11 +410,15 @@ class BackupService {
         type: BackupType.full,
       );
 
-      await _firestoreService.saveBackupMetadata(metadata);
+      await _firestoreService.saveBackupMetadata(
+        metadata,
+        taskFolders: taskFolders,
+      );
 
       await _persistJsonSnapshot(
         projects: projectMetadata,
         tasks: taskMetadataList,
+        taskFolders: taskFolders,
         annotations: annotationMetadata,
         metadata: metadata,
       );
@@ -602,6 +618,7 @@ class BackupService {
       }
 
       final taskMetadataList = await _loadLocalTasks();
+      final taskFolders = await _loadLocalTaskFolders();
       if (taskMetadataList.isNotEmpty) {
         await _firestoreService.saveTasks(taskMetadataList);
       }
@@ -620,11 +637,15 @@ class BackupService {
         totalSizeBytes: 0,
         type: BackupType.delta,
       );
-      await _firestoreService.saveBackupMetadata(metadata);
+      await _firestoreService.saveBackupMetadata(
+        metadata,
+        taskFolders: taskFolders,
+      );
 
       await _persistJsonSnapshot(
         projects: projectMetadata,
         tasks: taskMetadataList,
+        taskFolders: taskFolders,
         annotations: snapshotAnnotations,
         metadata: metadata,
       );
@@ -679,35 +700,77 @@ class BackupService {
     if (_userId == null) return [];
 
     final prefs = await SharedPreferences.getInstance();
-    final tasksKey = 'tasks_storage_$_userId';
-    final tasksJson = prefs.getString(tasksKey);
+    var tasksKey = 'tasks_storage_$_userId';
+    var tasksJson = prefs.getString(tasksKey);
+
+    // Migrate legacy guest-key tasks into Firebase UID key.
+    if (tasksJson == null) {
+      final guestJson = prefs.getString('tasks_storage_guest');
+      if (guestJson != null) {
+        await prefs.setString(tasksKey, guestJson);
+        tasksJson = guestJson;
+      }
+    }
 
     final taskMetadataList = <TaskMetadata>[];
     if (tasksJson == null) return taskMetadataList;
 
-    final List<dynamic> decoded = json.decode(tasksJson);
-    for (final taskJson in decoded) {
-      final taskMap = taskJson as Map<String, dynamic>;
-      taskMetadataList.add(TaskMetadata(
-        id: taskMap['id'] as String,
-        userId: _userId!,
-        title: taskMap['title'] as String,
-        description: taskMap['description'] as String?,
-        type: taskMap['type'] as String,
-        isCompleted: taskMap['isCompleted'] as bool? ?? false,
-        priority: taskMap['priority'] as String? ?? 'medium',
-        colorValue: (taskMap['color'] as num?)?.toInt() ?? 0xFF2196F3,
-        folder: taskMap['folder'] as String?,
-        fontSize: (taskMap['fontSize'] as num?)?.toDouble() ?? 16.0,
-        fontWeight: (taskMap['fontWeight'] as num?)?.toInt() ?? 3,
-        createdAt: DateTime.parse(taskMap['createdAt'] as String),
-        dueDate: taskMap['dueDate'] != null
-            ? DateTime.parse(taskMap['dueDate'] as String)
-            : null,
-        tags: (taskMap['tags'] as List<dynamic>?)?.cast<String>() ?? [],
-      ));
+    try {
+      final List<dynamic> decoded = json.decode(tasksJson);
+      for (final taskJson in decoded) {
+        try {
+          final taskMap = Map<String, dynamic>.from(taskJson as Map);
+          taskMetadataList.add(
+            TaskMetadata(
+              id: (taskMap['id'] as String?) ?? '',
+              userId: _userId!,
+              title: (taskMap['title'] as String?) ?? '',
+              description: taskMap['description'] as String?,
+              type: (taskMap['type'] as String?) ?? 'todo',
+              isCompleted: taskMap['isCompleted'] as bool? ?? false,
+              priority: taskMap['priority'] as String? ?? 'medium',
+              colorValue: (taskMap['color'] as num?)?.toInt() ??
+                  (taskMap['colorValue'] as num?)?.toInt() ??
+                  0xFF2196F3,
+              folder: taskMap['folder'] as String?,
+              fontSize: (taskMap['fontSize'] as num?)?.toDouble() ?? 16.0,
+              fontWeight: (taskMap['fontWeight'] as num?)?.toInt() ?? 3,
+              createdAt: DateTime.tryParse(taskMap['createdAt'] as String? ?? '') ??
+                  DateTime.now(),
+              dueDate: taskMap['dueDate'] != null
+                  ? DateTime.tryParse(taskMap['dueDate'] as String)
+                  : null,
+              tags: (taskMap['tags'] as List<dynamic>?)
+                      ?.map((e) => e.toString())
+                      .toList() ??
+                  const [],
+            ),
+          );
+        } catch (_) {}
+      }
+    } catch (e, st) {
+      BackupLogger.error('Failed to load local tasks', e, st, false);
     }
     return taskMetadataList;
+  }
+
+  Future<List<String>> _loadLocalTaskFolders() async {
+    if (_userId == null) return [];
+
+    final prefs = await SharedPreferences.getInstance();
+    var foldersKey = 'folders_storage_$_userId';
+    var foldersJson = prefs.getString(foldersKey);
+
+    if (foldersJson == null) {
+      final guestJson = prefs.getString('folders_storage_guest');
+      if (guestJson != null) {
+        await prefs.setString(foldersKey, guestJson);
+        foldersJson = guestJson;
+      }
+    }
+
+    if (foldersJson == null) return [];
+    return (json.decode(foldersJson) as List<dynamic>).cast<String>();
   }
 
   Future<List<AnnotationMetadata>> _loadAllAnnotationMetadata(
@@ -741,6 +804,7 @@ class BackupService {
   Future<void> _persistJsonSnapshot({
     required List<ProjectMetadata> projects,
     required List<TaskMetadata> tasks,
+    List<String> taskFolders = const [],
     required List<AnnotationMetadata> annotations,
     required BackupMetadata metadata,
   }) async {
@@ -749,24 +813,38 @@ class BackupService {
       final cloudData = CloudBackupData(
         projects: projects,
         tasks: tasks,
+        taskFolders: taskFolders,
         annotations: annotations,
         metadata: metadata,
       );
       final timestamp = DateFormat('yyyy-MM-dd_HH-mm-ss').format(DateTime.now());
       final jsonString = jsonEncode(cloudData.toJson());
-      await _storageService.createJsonSnapshot(jsonString, timestamp);
-
-      final snapshots = await _storageService.listJsonSnapshots();
-      if (snapshots.length > 5) {
-        BackupLogger.info(
-          'Cleaning up old snapshots. Keeping 5 out of ${snapshots.length}',
+      final snapshotOk = await _storageService.createJsonSnapshot(jsonString, timestamp);
+      if (!snapshotOk) {
+        BackupLogger.warning(
+          'JSON snapshot skipped — Storage upload failed (Firestore backup is still valid)',
+          report: false,
         );
-        for (int i = 5; i < snapshots.length; i++) {
-          await _storageService.deleteSnapshot(snapshots[i]);
+      }
+
+      if (snapshotOk) {
+        try {
+          final snapshots = await _storageService.listJsonSnapshots();
+          if (snapshots.length > 5) {
+            BackupLogger.info(
+              'Cleaning up old snapshots. Keeping 5 out of ${snapshots.length}',
+            );
+            for (int i = 5; i < snapshots.length; i++) {
+              await _storageService.deleteSnapshot(snapshots[i]);
+            }
+          }
+        } catch (e, st) {
+          BackupLogger.warning('Snapshot cleanup failed: $e', report: false);
+          BackupLogger.error('Snapshot cleanup detail', e, st, false);
         }
       }
     } catch (e, st) {
-      BackupLogger.error('Failed to create JSON snapshot', e, st);
+      BackupLogger.error('Failed to create JSON snapshot', e, st, false);
     }
   }
 }

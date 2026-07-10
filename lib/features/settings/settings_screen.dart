@@ -599,12 +599,30 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                     overflow: TextOverflow.ellipsis,
                   ),
                   const SizedBox(height: 2),
-                  Text(
-                    '${e.source} • ${_formatErrorTime(e.timestamp)}',
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: isDark ? Colors.grey[500] : Colors.grey[500],
-                    ),
+                  Row(
+                    children: [
+                      Text(
+                        e.source == 'restore_tasks'
+                            ? 'Görev geri yükleme'
+                            : e.source,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: e.source == 'restore_tasks'
+                              ? FontWeight.w600
+                              : FontWeight.normal,
+                          color: e.source == 'restore_tasks'
+                              ? Colors.orange
+                              : (isDark ? Colors.grey[500] : Colors.grey[500]),
+                        ),
+                      ),
+                      Text(
+                        ' • ${_formatErrorTime(e.timestamp)}',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: isDark ? Colors.grey[500] : Colors.grey[500],
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),

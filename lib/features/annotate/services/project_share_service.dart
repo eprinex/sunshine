@@ -59,7 +59,8 @@ class ProjectShareService {
           .map((doc) => ShareableUser.fromFirestore(doc))
           .where((user) =>
               user.displayName.toLowerCase().contains(q) ||
-              user.email.toLowerCase().contains(q))
+              user.email.toLowerCase().contains(q) ||
+              (user.username?.toLowerCase().contains(q) ?? false))
           .toList();
 
       return SearchResult.success(users);
@@ -335,12 +336,14 @@ class ShareableUser {
   final String displayName;
   final String email;
   final String? photoUrl;
+  final String? username;
 
   const ShareableUser({
     required this.uid,
     required this.displayName,
     required this.email,
     this.photoUrl,
+    this.username,
   });
 
   factory ShareableUser.fromFirestore(DocumentSnapshot doc) {
@@ -350,6 +353,7 @@ class ShareableUser {
       displayName: d['displayName'] ?? '',
       email: d['email'] ?? '',
       photoUrl: d['photoUrl'],
+      username: d['username'] as String?,
     );
   }
 }

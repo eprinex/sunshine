@@ -136,19 +136,24 @@ class _WorkScreenState extends ConsumerState<WorkScreen>
                   vertical: 8,
                 ),
                 children: [
-                  FilterChip(
+                  ChoiceChip(
                     label: const Text('Tümü'),
                     selected: state.activeFolder == null,
-                    onSelected: (_) => controller.setActiveFolder(null),
+                    onSelected: (selected) {
+                      if (selected) controller.setActiveFolder(null);
+                    },
                   ),
                   const SizedBox(width: 8),
                   ...state.folders.map(
                     (f) => Padding(
                       padding: const EdgeInsets.only(right: 8),
-                      child: FilterChip(
+                      child: ChoiceChip(
                         label: Text(f),
                         selected: state.activeFolder == f,
-                        onSelected: (_) => controller.setActiveFolder(f),
+                        onSelected: (selected) {
+                          // Seçili klasöre tekrar basınca Tümü'ye dön
+                          controller.setActiveFolder(selected ? f : null);
+                        },
                       ),
                     ),
                   ),
@@ -206,16 +211,31 @@ class _TaskList extends ConsumerWidget {
     final items = state.todos;
 
     if (items.isEmpty) {
+      final inFolder = state.activeFolder != null;
       return Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.task_alt_rounded, size: 64, color: Colors.grey[300]),
+            Icon(
+              inFolder ? Icons.folder_open_rounded : Icons.task_alt_rounded,
+              size: 64,
+              color: Colors.grey[300],
+            ),
             const SizedBox(height: 12),
             Text(
-              'Henüz görev yok',
+              inFolder
+                  ? '"${state.activeFolder}" klasörü boş'
+                  : 'Henüz görev yok',
               style: TextStyle(color: Colors.grey[500], fontSize: 16),
+              textAlign: TextAlign.center,
             ),
+            if (inFolder) ...[
+              const SizedBox(height: 16),
+              FilledButton.tonal(
+                onPressed: () => controller.setActiveFolder(null),
+                child: const Text('Tümüne dön'),
+              ),
+            ],
           ],
         ),
       );
@@ -308,21 +328,39 @@ class _NoteGrid extends ConsumerWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     if (notes.isEmpty) {
+      final inFolder = state.activeFolder != null;
       return Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.sticky_note_2_rounded, size: 64, color: Colors.grey[300]),
+            Icon(
+              inFolder ? Icons.folder_open_rounded : Icons.sticky_note_2_rounded,
+              size: 64,
+              color: Colors.grey[300],
+            ),
             const SizedBox(height: 12),
             Text(
-              'Henüz not yok',
+              inFolder
+                  ? '"${state.activeFolder}" klasörü boş'
+                  : 'Henüz not yok',
               style: TextStyle(color: Colors.grey[500], fontSize: 16),
+              textAlign: TextAlign.center,
             ),
             const SizedBox(height: 8),
             Text(
-              'Sağ alttaki butona basarak not ekleyin',
+              inFolder
+                  ? 'Tüm notları görmek için Tümü\'ye dönün'
+                  : 'Sağ alttaki butona basarak not ekleyin',
               style: TextStyle(color: Colors.grey[400], fontSize: 13),
+              textAlign: TextAlign.center,
             ),
+            if (inFolder) ...[
+              const SizedBox(height: 16),
+              FilledButton.tonal(
+                onPressed: () => controller.setActiveFolder(null),
+                child: const Text('Tümüne dön'),
+              ),
+            ],
           ],
         ),
       );

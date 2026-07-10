@@ -174,8 +174,10 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
         setState(() => _isEditLocked = widget.readOnly);
         return;
       }
+      final storage = AnnotationStorageService();
+      final locked = await storage.loadEditLocked(widget.projectItem.id);
       final prefs = await SharedPreferences.getInstance();
-      final locked = prefs.getBool(_lockPrefKey) ?? false;
+      await prefs.setBool(_lockPrefKey, locked);
       if (mounted && !widget.readOnly) {
         setState(() => _isEditLocked = locked);
       }
@@ -186,6 +188,7 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool(_lockPrefKey, locked);
+      await ref.read(annotateControllerProvider.notifier).setEditLocked(locked);
     } catch (_) {}
   }
 

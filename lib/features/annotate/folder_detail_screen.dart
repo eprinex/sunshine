@@ -591,6 +591,21 @@ class _ProjectCard extends ConsumerStatefulWidget {
 }
 
 class _ProjectCardState extends ConsumerState<_ProjectCard> {
+  bool _isEditLocked = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadEditLocked();
+  }
+
+  Future<void> _loadEditLocked() async {
+    final projectId = widget.item.projectId;
+    if (projectId == null) return;
+    final locked = await AnnotationStorageService().loadEditLocked(projectId);
+    if (mounted) setState(() => _isEditLocked = locked);
+  }
+
   void _showContextMenu(BuildContext context) {
     final item = widget.item;
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -1146,6 +1161,20 @@ class _ProjectCardState extends ConsumerState<_ProjectCard> {
                 ],
               ),
             ),
+            // Lock badge (salt okunur / yedekten geri yüklendi)
+            if (_isEditLocked && widget.item.type != FolderItemType.folder)
+              Positioned(
+                top: 8,
+                left: 8,
+                child: Container(
+                  padding: const EdgeInsets.all(4),
+                  decoration: BoxDecoration(
+                    color: Colors.orange.withValues(alpha: 0.9),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: const Icon(Icons.lock, size: 14, color: Colors.white),
+                ),
+              ),
             // Badge with measurement count
             Positioned(
               bottom: 8,

@@ -16,6 +16,9 @@ import 'package:sunshine_life_hub/models/backup/progress_info.dart';
 import 'package:sunshine_life_hub/services/backup/firestore_service.dart';
 import 'package:sunshine_life_hub/services/backup/storage_service.dart';
 import 'package:sunshine_life_hub/services/backup/backup_logger.dart';
+import 'package:sunshine_life_hub/services/backup/restore_signal.dart';
+import 'package:sunshine_life_hub/services/backup/storage_error_utils.dart';
+import 'package:sunshine_life_hub/services/diagnostics/app_error_reporter.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 class RestoreService {
@@ -98,7 +101,7 @@ class RestoreService {
       final jsonString = await _storageService.downloadJsonSnapshot(ref);
       return CloudBackupData.fromJson(jsonDecode(jsonString));
     } catch (e, st) {
-      BackupLogger.error('Failed to download snapshot', e, st);
+      BackupLogger.error('Failed to download snapshot (${ref.fullPath})', e, st);
       return null;
     }
   }
@@ -128,10 +131,28 @@ class RestoreService {
           currentItem: 'Fetching metadata',
         ),
       );
-      final cloudData = snapshotData ?? await _firestoreService.fetchAllMetadata();
+      var cloudData = snapshotData ?? await _firestoreService.fetchAllMetadata();
       BackupLogger.info(
         'Fetched ${cloudData.projects.length} projects, ${cloudData.tasks.length} tasks, ${cloudData.annotations.length} annotations',
       );
+
+      // Firestore'da görev yoksa JSON snapshot'tan tamamla
+      if (cloudData.tasks.isEmpty && snapshotData == null) {
+        cloudData = await _mergeTasksFromLatestSnapshot(cloudData);
+      }
+
+      if (cloudData.tasks.isEmpty) {
+        final expected = cloudData.metadata?.taskCount ?? 0;
+        final reason = expected > 0
+            ? 'Bulutta $expected görev görünüyor ama görev koleksiyonu/snapshot boş veya okunamadı. Yeni bir tam yedek alın.'
+            : 'Yedekte görev/not kaydı yok (hiç yedeklenmemiş veya eski yedek). Görev ekleyip tam yedek alın.';
+        BackupLogger.info('Restore tasks empty: $reason');
+        AppErrorReporter.record(
+          source: 'restore_tasks',
+          message: 'Görevler/notlar geri yüklenemedi: $reason',
+          fatal: false,
+        );
+      }
 
       // 2. Clear local data if requested
       if (clearLocalData) {
@@ -173,84 +194,73 @@ class RestoreService {
 
       final photoTasks = <PhotoDownloadTask>[];
       for (final project in cloudData.projects) {
-        if (project.photoStorageUrl != null) {
-          final extension = project.photoStorageUrl!
+        if (project.folderItemType == FolderItemType.folder) continue;
+        if (project.type != ProjectType.image) continue;
+
+        String? storageUrl = project.photoStorageUrl;
+        String? storagePath;
+        String localPath = '${photosDir.path}/${project.id}.jpg';
+
+        if (storageUrl != null && storageUrl.isNotEmpty) {
+          final extension = storageUrl
               .split('.')
               .last
               .split('?')
               .first;
-          final localPath = '${photosDir.path}/${project.id}.$extension';
-          photoTasks.add(
-            PhotoDownloadTask(
-              storageUrl: project.photoStorageUrl!,
-              localPath: localPath,
-            ),
-          );
-        } else if (project.type == ProjectType.image) {
-          // photoStorageUrl null ama resim projesi - Storage'dan URL oluştur
-          // Storage path: users/{userId}/photos/{projectId}.jpg
-          final storagePath = 'users/$_userId/photos/${project.id}.jpg';
-          try {
-            final ref = FirebaseStorage.instance.ref(storagePath);
-            final downloadUrl = await ref.getDownloadURL();
-            final localPath = '${photosDir.path}/${project.id}.jpg';
-            photoTasks.add(
-              PhotoDownloadTask(storageUrl: downloadUrl, localPath: localPath),
-            );
-            BackupLogger.info(
-              'Found photo in Storage for project ${project.id}: $downloadUrl',
-            );
-          } catch (e) {
-            // Try .png extension
-            try {
-              final storagePathPng = 'users/$_userId/photos/${project.id}.png';
-              final refPng = FirebaseStorage.instance.ref(storagePathPng);
-              final downloadUrlPng = await refPng.getDownloadURL();
-              final localPath = '${photosDir.path}/${project.id}.png';
-              photoTasks.add(
-                PhotoDownloadTask(
-                  storageUrl: downloadUrlPng,
-                  localPath: localPath,
-                ),
-              );
-              BackupLogger.info(
-                'Found PNG photo in Storage for project ${project.id}',
-              );
-            } catch (e2) {
-              BackupLogger.warning(
-                'No photo found in Storage for project ${project.id}',
-                report: false,
-              );
-            }
+          localPath = '${photosDir.path}/${project.id}.$extension';
+        } else {
+          // Try common extensions via direct Storage path (more reliable than URL)
+          for (final ext in ['jpg', 'jpeg', 'png']) {
+            storagePath = 'users/$_userId/photos/${project.id}.$ext';
+            localPath = '${photosDir.path}/${project.id}.$ext';
+            break; // first candidate; downloadPhotoResilient tries path then URL
           }
         }
+
+        photoTasks.add(
+          PhotoDownloadTask(
+            projectId: project.id,
+            storageUrl: storageUrl,
+            storagePath: storagePath,
+            localPath: localPath,
+          ),
+        );
       }
 
       BackupLogger.info('Downloading ${photoTasks.length} photos');
-      // Log all projects with their photoStorageUrl
       for (final project in cloudData.projects) {
         BackupLogger.info(
           'Project ${project.id} (${project.name}): photoStorageUrl=${project.photoStorageUrl}',
         );
       }
 
-      final downloadedPhotos = await _storageService.downloadPhotos(
-        tasks: photoTasks,
-        onProgress: (info) {
-          onProgress(
-            ProgressInfo(
-              operation: 'restore',
-              current: 3 + (info.current * 4 ~/ info.total),
-              total: 10,
-              currentItem: 'Downloading photo ${info.current}/${info.total}',
-            ),
+      Map<String, File> downloadedPhotoMap = {};
+      try {
+        downloadedPhotoMap = await _storageService.downloadPhotos(
+          tasks: photoTasks,
+          onProgress: (info) {
+            onProgress(
+              ProgressInfo(
+                operation: 'restore',
+                current: 3 + (info.current * 4 ~/ info.total),
+                total: 10,
+                currentItem: 'Downloading photo ${info.current}/${info.total}',
+              ),
+            );
+          },
+        );
+      } catch (e, st) {
+        if (!isBenignStorageError(e)) {
+          BackupLogger.warning(
+            'Photo download batch issue (continuing restore): $e',
+            report: false,
           );
-        },
-      );
+        }
+      }
 
-      BackupLogger.info('Downloaded ${downloadedPhotos.length} photos');
-      for (var i = 0; i < downloadedPhotos.length; i++) {
-        BackupLogger.info('Downloaded photo $i: ${downloadedPhotos[i].path}');
+      BackupLogger.info('Downloaded ${downloadedPhotoMap.length} photos');
+      for (final entry in downloadedPhotoMap.entries) {
+        BackupLogger.info('Downloaded photo ${entry.key}: ${entry.value.path}');
       }
 
       // 4. Restore projects to local storage
@@ -266,16 +276,9 @@ class RestoreService {
 
       // Create a map of project IDs to downloaded photo paths
       final photoPathMap = <String, String>{};
-      for (
-        var i = 0;
-        i < photoTasks.length && i < downloadedPhotos.length;
-        i++
-      ) {
-        final localPath = downloadedPhotos[i].path;
-        final filename = localPath.split('/').last;
-        final projectId = filename.split('.').first;
-        photoPathMap[projectId] = localPath;
-        BackupLogger.info('Photo path mapped: $projectId → $localPath');
+      for (final entry in downloadedPhotoMap.entries) {
+        photoPathMap[entry.key] = entry.value.path;
+        BackupLogger.info('Photo path mapped: ${entry.key} → ${entry.value.path}');
       }
 
       // Load existing folder items ONCE — we'll update in memory and save once at the end
@@ -300,6 +303,7 @@ class RestoreService {
       });
 
       for (final projectMeta in sortedProjects) {
+        try {
         // --- Pure folder: restore hierarchy only ---
         if (projectMeta.folderItemType == FolderItemType.folder) {
           final folderId = projectMeta.folderItemId ?? projectMeta.id;
@@ -341,7 +345,17 @@ class RestoreService {
         BackupLogger.info(
           'Saving project ${projectMeta.id} with ${annotations.length} annotations',
         );
-        await _localStorage.saveProject(project, annotations);
+        await _localStorage.saveProject(
+          project,
+          annotations,
+          editLocked: projectMeta.editLocked,
+        );
+
+        // Sync lock pref so annotate screen picks it up immediately.
+        if (projectMeta.editLocked) {
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setBool('edit_locked_${projectMeta.id}', true);
+        }
 
         // Add to folder items map
         final folderItemId = projectMeta.folderItemId ?? projectMeta.id;
@@ -370,6 +384,16 @@ class RestoreService {
           restoredFolderItems[folderItemId] = restoredFolderItems[folderItemId]!
               .copyWith(imagePath: photoPathMap[projectMeta.id]);
         }
+        } catch (e, st) {
+          if (!isBenignStorageError(e)) {
+            BackupLogger.error(
+              'Failed to restore project ${projectMeta.id} (${projectMeta.name})',
+              e,
+              st,
+              false,
+            );
+          }
+        }
       }
 
       // Save ALL folder items in one shot — avoids race conditions
@@ -391,50 +415,69 @@ class RestoreService {
         ),
       );
 
+      var tasksRestoredCount = 0;
       if (cloudData.tasks.isNotEmpty) {
         final prefs = await SharedPreferences.getInstance();
+        // Ensure latest values are visible across isolates/caches
+        await prefs.reload();
         final tasksKey = 'tasks_storage_$_userId';
 
-        // Convert TaskMetadata to TaskItem JSON format
-        final tasksJson = cloudData.tasks
-            .map(
-              (taskMeta) => {
-                'id': taskMeta.id,
-                'title': taskMeta.title,
-                if (taskMeta.description != null)
-                  'description': taskMeta.description,
-                'type': taskMeta.type,
-                'isCompleted': taskMeta.isCompleted,
-                'priority': taskMeta.priority,
-                'color': taskMeta.colorValue,
-                if (taskMeta.folder != null) 'folder': taskMeta.folder,
-                'fontSize': taskMeta.fontSize,
-                'fontWeight': taskMeta.fontWeight,
-                'createdAt': taskMeta.createdAt.toIso8601String(),
-                if (taskMeta.dueDate != null)
-                  'dueDate': taskMeta.dueDate!.toIso8601String(),
-                'tags': taskMeta.tags,
-              },
-            )
-            .toList();
+        final tasksJson = <Map<String, dynamic>>[];
+        var parseFailed = 0;
+        for (final taskMeta in cloudData.tasks) {
+          try {
+            tasksJson.add(taskMeta.toTaskItemJson());
+          } catch (e, st) {
+            parseFailed++;
+            BackupLogger.error('Task convert failed ${taskMeta.id}', e, st, false);
+          }
+        }
 
         await prefs.setString(tasksKey, json.encode(tasksJson));
-        BackupLogger.info(
-          'Restored ${cloudData.tasks.length} tasks to SharedPreferences',
-        );
+        // Verify write
+        final verify = prefs.getString(tasksKey);
+        if (verify == null || verify.isEmpty) {
+          AppErrorReporter.record(
+            source: 'restore_tasks',
+            message:
+                'Görevler SharedPreferences\'a yazılamadı (uid=$_userId). Depolama izni veya disk hatası olabilir.',
+            fatal: true,
+          );
+        } else {
+          tasksRestoredCount = tasksJson.length;
+          BackupLogger.info(
+            'Restored $tasksRestoredCount tasks to SharedPreferences ($tasksKey)',
+          );
+          if (parseFailed > 0) {
+            AppErrorReporter.record(
+              source: 'restore_tasks',
+              message:
+                  '$parseFailed görev dönüştürülemedi; $tasksRestoredCount görev yazıldı.',
+              fatal: false,
+            );
+          }
+        }
 
-        // Also restore folders
-        final folders = cloudData.tasks
-            .where((t) => t.folder != null)
-            .map((t) => t.folder!)
-            .toSet()
-            .toList();
+        final folders = cloudData.taskFolders.isNotEmpty
+            ? cloudData.taskFolders
+            : cloudData.tasks
+                .where((t) => t.folder != null)
+                .map((t) => t.folder!)
+                .toSet()
+                .toList();
 
         if (folders.isNotEmpty) {
           final foldersKey = 'folders_storage_$_userId';
           await prefs.setString(foldersKey, json.encode(folders));
           BackupLogger.info('Restored ${folders.length} task folders');
         }
+      } else if (cloudData.taskFolders.isNotEmpty) {
+        final prefs = await SharedPreferences.getInstance();
+        final foldersKey = 'folders_storage_$_userId';
+        await prefs.setString(
+          foldersKey,
+          json.encode(cloudData.taskFolders),
+        );
       }
 
       onProgress(
@@ -450,10 +493,11 @@ class RestoreService {
       BackupLogger.info(
         'Restore completed successfully in ${duration.inSeconds}s',
       );
+      RestoreSignal.notifyDataRestored();
       return RestoreResult.success(
         projectsRestored: cloudData.projects.length,
-        tasksRestored: cloudData.tasks.length,
-        photosRestored: downloadedPhotos.length,
+        tasksRestored: tasksRestoredCount,
+        photosRestored: downloadedPhotoMap.length,
         annotationsRestored: cloudData.annotations.length,
         duration: duration,
       );
@@ -467,9 +511,10 @@ class RestoreService {
         errorMessage =
             'Firebase Firestore API aktif değil. Lütfen Firebase Console\'dan Firestore\'u aktifleştirin.\n\nAdımlar:\n1. https://console.firebase.google.com/ adresine gidin\n2. Projenizi seçin\n3. Firestore Database\'i aktifleştirin\n\nDetaylı bilgi için FIREBASE_SETUP_INSTRUCTIONS.md dosyasına bakın.';
       } else if (errorMessage.contains('storage') ||
-          errorMessage.contains('Storage')) {
+          errorMessage.contains('Storage') ||
+          errorMessage.contains('firebase_storage')) {
         errorMessage =
-            'Firebase Storage aktif değil. Lütfen Firebase Console\'dan Storage\'ı aktifleştirin.\n\nDetaylı bilgi için FIREBASE_SETUP_INSTRUCTIONS.md dosyasına bakın.';
+            'Fotoğraf indirme hatası. Projeler ve görevler yine de geri yüklenebilir — tekrar deneyin. Storage kurallarının yayınlandığından emin olun (firebase deploy --only storage).';
       } else if (errorMessage.contains('permission') ||
           errorMessage.contains('Permission')) {
         errorMessage =
@@ -478,6 +523,71 @@ class RestoreService {
 
       return RestoreResult.failure(errorMessage, duration);
     }
+  }
+
+  /// Firestore görevleri boşsa en son JSON snapshot'tan görevleri birleştir.
+  Future<CloudBackupData> _mergeTasksFromLatestSnapshot(
+    CloudBackupData cloudData,
+  ) async {
+    try {
+      final snapshots = await getAvailableSnapshots();
+      if (snapshots.isEmpty) {
+        AppErrorReporter.record(
+          source: 'restore_tasks',
+          message:
+              'Firestore\'da görev yok ve Storage\'da JSON snapshot bulunamadı. Görevler yedeklenmemiş olabilir — tam yedek alın.',
+          fatal: false,
+        );
+        return cloudData;
+      }
+
+      // En yeni snapshot genelde listenin başında / sonunda — hepsini dene
+      for (final ref in snapshots) {
+        final snap = await downloadSnapshot(ref);
+        if (snap == null || snap.tasks.isEmpty) continue;
+
+        BackupLogger.info(
+          'Merged ${snap.tasks.length} tasks from snapshot ${ref.name}',
+        );
+        AppErrorReporter.record(
+          source: 'restore_tasks',
+          message:
+              'Firestore görevleri boştu; ${snap.tasks.length} görev snapshot (${ref.name}) üzerinden alındı.',
+          fatal: false,
+        );
+        return CloudBackupData(
+          projects: cloudData.projects.isNotEmpty
+              ? cloudData.projects
+              : snap.projects,
+          tasks: snap.tasks,
+          taskFolders: cloudData.taskFolders.isNotEmpty
+              ? cloudData.taskFolders
+              : snap.taskFolders,
+          annotations: cloudData.annotations.isNotEmpty
+              ? cloudData.annotations
+              : snap.annotations,
+          preferences: cloudData.preferences ?? snap.preferences,
+          metadata: cloudData.metadata ?? snap.metadata,
+        );
+      }
+
+      AppErrorReporter.record(
+        source: 'restore_tasks',
+        message:
+            'Snapshot\'larda da görev bulunamadı. Uygulamada görev ekleyip Ayarlar → Yedek → Tam yedek alın.',
+        fatal: false,
+      );
+    } catch (e, st) {
+      BackupLogger.error('Snapshot task merge failed', e, st, false);
+      AppErrorReporter.record(
+        source: 'restore_tasks',
+        message: 'Snapshot\'tan görev birleştirme başarısız: $e',
+        error: e,
+        stackTrace: st,
+        fatal: false,
+      );
+    }
+    return cloudData;
   }
 
   /// Restore selective data types

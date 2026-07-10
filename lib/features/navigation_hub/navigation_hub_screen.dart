@@ -6,8 +6,10 @@ import 'package:sunshine_life_hub/core/theme/app_theme.dart';
 import 'package:sunshine_life_hub/core/widgets/app_drawer.dart';
 import 'package:sunshine_life_hub/features/annotate/services/project_share_service.dart';
 import 'package:sunshine_life_hub/features/auth/providers/auth_provider.dart';
-import 'package:sunshine_life_hub/features/auth/services/post_login_backup_gate.dart';
 import 'package:sunshine_life_hub/features/cloud/widgets/sync_status_widget.dart';
+import 'package:sunshine_life_hub/services/notifications/notification_inbox.dart';
+import 'package:sunshine_life_hub/features/auth/widgets/username_setup_gate.dart';
+import 'package:sunshine_life_hub/widgets/app_update_dialog.dart';
 
 class NavigationHubScreen extends ConsumerStatefulWidget {
   const NavigationHubScreen({super.key});
@@ -17,7 +19,7 @@ class NavigationHubScreen extends ConsumerStatefulWidget {
 }
 
 class _NavigationHubScreenState extends ConsumerState<NavigationHubScreen>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late AnimationController _animController;
   late List<Animation<double>> _cardAnimations;
 
@@ -30,8 +32,8 @@ class _NavigationHubScreenState extends ConsumerState<NavigationHubScreen>
       color: Color(0xFF6366F1),
     ),
     _HubMenuItem(
-      title: 'Takım İşbirliği',
-      subtitle: 'Gerçek zamanlı çizim ve tasarım',
+      title: 'Team',
+      subtitle: 'Takım çalışması ve sohbet',
       icon: Icons.groups_rounded,
       route: '/team-collaboration',
       color: Color(0xFF06B6D4),
@@ -63,6 +65,7 @@ class _NavigationHubScreenState extends ConsumerState<NavigationHubScreen>
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _animController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 500),
@@ -85,14 +88,27 @@ class _NavigationHubScreenState extends ConsumerState<NavigationHubScreen>
 
     _animController.forward();
 
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
-      // Backup check is now handled in SplashScreen
+      await NotificationInbox.refreshFromDisk();
+      if (!mounted) return;
+      // İlk giriş / kullanıcı adı yoksa bir kez sor (Google ve diğer yöntemler)
+      await UsernameSetupGate.maybePrompt(context);
+      if (!mounted) return;
+      AppUpdateChecker.maybePrompt(context);
     });
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      NotificationInbox.refreshFromDisk();
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _animController.dispose();
     super.dispose();
   }
@@ -193,12 +209,46 @@ class _NavigationHubScreenState extends ConsumerState<NavigationHubScreen>
             color: isDark ? Colors.white : Colors.grey[800],
           ),
           actions: [
-            IconButton(
-              icon: const Icon(Icons.notifications_rounded),
-              tooltip: 'Bildirimler',
-              onPressed: () {},
+            ValueListenableBuilder<List<AppNotificationItem>>(
+              valueListenable: NotificationInbox.items,
+              builder: (context, list, _) {
+                final unread = list.where((e) => !e.read).length;
+                return Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    IconButton(
+                      icon: const Icon(Icons.notifications_rounded),
+                      tooltip: 'Bildirimler',
+                      onPressed: () => context.push('/notifications'),
+                    ),
+                    if (unread > 0)
+                      Positioned(
+                        right: 6,
+                        top: 6,
+                        child: Container(
+                          width: 18,
+                          height: 18,
+                          decoration: const BoxDecoration(
+                            color: Colors.red,
+                            shape: BoxShape.circle,
+                          ),
+                          child: Center(
+                            child: Text(
+                              unread > 9 ? '9+' : '$unread',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                );
+              },
             ),
-            
+
             // Gelen paylaşım bildirimi
             StreamBuilder<int>(
               stream: ProjectShareService.getPendingShareCount(),

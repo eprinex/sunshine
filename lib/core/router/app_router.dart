@@ -6,7 +6,7 @@ import 'package:sunshine_life_hub/features/annotate/screens/incoming_shares_scre
 import 'package:sunshine_life_hub/features/navigation_hub/navigation_hub_screen.dart';
 import 'package:sunshine_life_hub/features/settings/settings_screen.dart';
 import 'package:sunshine_life_hub/features/settings/error_report_screen.dart';
-import 'package:sunshine_life_hub/features/team_collab/screens/team_list_screen.dart';
+import 'package:sunshine_life_hub/features/team_collab/screens/team_collaboration_entry.dart';
 import 'package:sunshine_life_hub/features/onboarding/onboarding_screen.dart';
 
 import 'package:sunshine_life_hub/features/work/work_screen.dart';
@@ -16,13 +16,15 @@ import 'package:sunshine_life_hub/features/auth/auth_screen.dart';
 import 'package:sunshine_life_hub/features/auth/screens/google_login_screen.dart';
 import 'package:sunshine_life_hub/features/auth/screens/profile_screen.dart';
 import 'package:sunshine_life_hub/features/cloud/screens/cloud_auth_screen.dart';
+import 'package:sunshine_life_hub/features/notifications/notification_inbox_screen.dart';
+import 'package:sunshine_life_hub/services/notifications/notification_router.dart';
 import 'package:sunshine_life_hub/screens/backup_screen.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
   final authRefresh = AuthRouterRefresh();
   ref.onDispose(authRefresh.dispose);
 
-  return GoRouter(
+  final router = GoRouter(
     initialLocation: '/splash',
     refreshListenable: authRefresh,
     redirect: AuthRouteGuard.redirect,
@@ -49,7 +51,11 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/team-collaboration',
-        builder: (context, state) => const TeamListScreen(),
+        builder: (context, state) => TeamCollaborationEntry(
+          teamId: state.uri.queryParameters['teamId'],
+          tab: state.uri.queryParameters['tab'],
+          conversationId: state.uri.queryParameters['conversationId'],
+        ),
       ),
       GoRoute(path: '/auth', builder: (context, state) => const AuthScreen()),
       GoRoute(
@@ -78,6 +84,13 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/incoming-shares',
         builder: (context, state) => const IncomingSharesScreen(),
       ),
+      GoRoute(
+        path: '/notifications',
+        builder: (context, state) => const NotificationInboxScreen(),
+      ),
     ],
   );
+
+  NotificationRouter.attach(router);
+  return router;
 });

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:sunshine_life_hub/features/team_collab/controllers/direct_chat_controller.dart';
 import 'package:sunshine_life_hub/features/team_collab/controllers/team_controller.dart';
 import 'package:sunshine_life_hub/features/team_collab/models/team_model.dart';
 import 'package:sunshine_life_hub/features/team_collab/widgets/role_badge.dart';
@@ -61,34 +62,46 @@ class TeamMembersScreen extends ConsumerWidget {
                       RoleBadge(role: member.role),
                     ],
                   ),
-                  trailing: isCaptain && !isMe
-                      ? PopupMenuButton<String>(
-                          onSelected: (value) =>
-                              _handleAction(context, ref, member, value),
-                          itemBuilder: (_) => [
-                            if (member.role != TeamRole.captain)
-                              const PopupMenuItem(
-                                value: 'captain',
-                                child: Text('Kaptan Yap'),
-                              ),
-                            if (member.role != TeamRole.senior)
-                              const PopupMenuItem(
-                                value: 'senior',
-                                child: Text('Kıdemli Yap'),
-                              ),
-                            if (member.role != TeamRole.member)
-                              const PopupMenuItem(
-                                value: 'member',
-                                child: Text('Üye Yap'),
-                              ),
-                            const PopupMenuItem(
-                              value: 'remove',
-                              child: Text('Takımdan Çıkar',
-                                  style: TextStyle(color: Colors.red)),
+                  trailing: isMe
+                      ? null
+                      : Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              icon: const Icon(Icons.chat_bubble_outline),
+                              tooltip: 'Kişisel sohbet isteği',
+                              onPressed: () =>
+                                  _sendDmRequest(context, ref, member),
                             ),
+                            if (isCaptain)
+                              PopupMenuButton<String>(
+                                onSelected: (value) => _handleAction(
+                                    context, ref, member, value),
+                                itemBuilder: (_) => [
+                                  if (member.role != TeamRole.captain)
+                                    const PopupMenuItem(
+                                      value: 'captain',
+                                      child: Text('Kaptan Yap'),
+                                    ),
+                                  if (member.role != TeamRole.senior)
+                                    const PopupMenuItem(
+                                      value: 'senior',
+                                      child: Text('Kıdemli Yap'),
+                                    ),
+                                  if (member.role != TeamRole.member)
+                                    const PopupMenuItem(
+                                      value: 'member',
+                                      child: Text('Üye Yap'),
+                                    ),
+                                  const PopupMenuItem(
+                                    value: 'remove',
+                                    child: Text('Takımdan Çıkar',
+                                        style: TextStyle(color: Colors.red)),
+                                  ),
+                                ],
+                              ),
                           ],
-                        )
-                      : null,
+                        ),
                 ),
               );
             },
@@ -104,6 +117,20 @@ class TeamMembersScreen extends ConsumerWidget {
             ),
           ),
       ],
+    );
+  }
+
+  void _sendDmRequest(
+      BuildContext context, WidgetRef ref, TeamMember member) async {
+    ref.read(directChatControllerProvider.notifier).watchHub(teamId);
+    final err = await ref
+        .read(directChatControllerProvider.notifier)
+        .sendChatRequest(member.uid);
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(err ?? '${member.displayName} kullanıcısına istek gönderildi'),
+      ),
     );
   }
 

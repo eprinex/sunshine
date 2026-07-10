@@ -71,12 +71,14 @@ class _QuickNoteDialogState extends ConsumerState<QuickNoteDialog> {
     if (content.isEmpty && title.isEmpty) return;
 
     final controller = ref.read(taskControllerProvider.notifier);
+    final activeFolder = ref.read(taskControllerProvider).activeFolder;
     final item = TaskItem(
       id: widget.task?.id ?? '',
       title: title.isNotEmpty ? title : (content.length > 40 ? '${content.substring(0, 40)}...' : content),
       description: content.isEmpty ? null : content,
       type: TaskType.note,
       color: _color,
+      folder: widget.task?.folder ?? activeFolder,
       createdAt: widget.task?.createdAt ?? DateTime.now(),
       isCompleted: widget.task?.isCompleted ?? false,
     );

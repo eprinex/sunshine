@@ -18,6 +18,8 @@ class TaskItem {
   final DateTime? dueDate;
   final List<String> tags;
 
+  static const Object _unset = Object();
+
   const TaskItem({
     required this.id,
     required this.title,
@@ -36,30 +38,32 @@ class TaskItem {
 
   TaskItem copyWith({
     String? title,
-    String? description,
+    Object? description = _unset,
     TaskType? type,
     bool? isCompleted,
     TaskPriority? priority,
     Color? color,
-    String? folder,
+    Object? folder = _unset,
     double? fontSize,
     FontWeight? fontWeight,
-    DateTime? dueDate,
+    Object? dueDate = _unset,
     List<String>? tags,
   }) {
     return TaskItem(
       id: id,
       title: title ?? this.title,
-      description: description ?? this.description,
+      description: identical(description, _unset)
+          ? this.description
+          : description as String?,
       type: type ?? this.type,
       isCompleted: isCompleted ?? this.isCompleted,
       priority: priority ?? this.priority,
       color: color ?? this.color,
-      folder: folder ?? this.folder,
+      folder: identical(folder, _unset) ? this.folder : folder as String?,
       fontSize: fontSize ?? this.fontSize,
       fontWeight: fontWeight ?? this.fontWeight,
       createdAt: createdAt,
-      dueDate: dueDate ?? this.dueDate,
+      dueDate: identical(dueDate, _unset) ? this.dueDate : dueDate as DateTime?,
       tags: tags ?? this.tags,
     );
   }
@@ -80,19 +84,39 @@ class TaskItem {
         'tags': tags,
       };
 
-  factory TaskItem.fromJson(Map<String, dynamic> json) => TaskItem(
-        id: json['id'] as String,
-        title: json['title'] as String,
-        description: json['description'] as String?,
-        type: TaskType.values.firstWhere((e) => e.name == json['type']),
-        isCompleted: json['isCompleted'] as bool? ?? false,
-        priority: TaskPriority.values.firstWhere((e) => e.name == json['priority'], orElse: () => TaskPriority.medium),
-        color: Color(json['color'] as int? ?? Colors.blue.value),
-        folder: json['folder'] as String?,
-        fontSize: (json['fontSize'] as num?)?.toDouble() ?? 16.0,
-        fontWeight: FontWeight.values[json['fontWeight'] as int? ?? 3],
-        createdAt: DateTime.parse(json['createdAt'] as String),
-        dueDate: json['dueDate'] != null ? DateTime.parse(json['dueDate'] as String) : null,
-        tags: (json['tags'] as List<dynamic>?)?.cast<String>() ?? [],
-      );
+  factory TaskItem.fromJson(Map<String, dynamic> json) {
+    final typeName = (json['type'] as String?)?.toLowerCase();
+    final type = TaskType.values.firstWhere(
+      (e) => e.name == typeName,
+      orElse: () => TaskType.todo,
+    );
+    final priority = TaskPriority.values.firstWhere(
+      (e) => e.name == json['priority'],
+      orElse: () => TaskPriority.medium,
+    );
+    final colorRaw = json['color'] ?? json['colorValue'];
+    final colorInt = colorRaw is num ? colorRaw.toInt() : 0xFF2196F3;
+    final fw = (json['fontWeight'] as num?)?.toInt() ?? 3;
+    final fwIndex = fw.clamp(0, FontWeight.values.length - 1);
+
+    return TaskItem(
+      id: (json['id'] as String?) ?? '',
+      title: (json['title'] as String?) ?? '',
+      description: json['description'] as String?,
+      type: type,
+      isCompleted: json['isCompleted'] as bool? ?? false,
+      priority: priority,
+      color: Color(colorInt),
+      folder: json['folder'] as String?,
+      fontSize: (json['fontSize'] as num?)?.toDouble() ?? 16.0,
+      fontWeight: FontWeight.values[fwIndex],
+      createdAt: DateTime.tryParse(json['createdAt'] as String? ?? '') ??
+          DateTime.now(),
+      dueDate: json['dueDate'] != null
+          ? DateTime.tryParse(json['dueDate'] as String)
+          : null,
+      tags: (json['tags'] as List<dynamic>?)?.map((e) => e.toString()).toList() ??
+          const [],
+    );
+  }
 }
