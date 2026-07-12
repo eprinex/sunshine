@@ -156,6 +156,17 @@ class AppDrawer extends ConsumerWidget {
             ),
 
             _DrawerMenuItem(
+              icon: Icons.support_agent_rounded,
+              title: 'Destek',
+              color: const Color(0xFF0EA5E9),
+              isDark: isDark,
+              onTap: () {
+                Navigator.pop(context);
+                context.push('/support');
+              },
+            ),
+
+            _DrawerMenuItem(
               icon: Icons.settings_rounded,
               title: 'Ayarlar',
               color: const Color(0xFF8B5CF6),

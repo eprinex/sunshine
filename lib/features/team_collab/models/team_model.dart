@@ -72,6 +72,10 @@ class Team {
   final String createdBy;
   final DateTime createdAt;
   final Map<String, TeamMember> members;
+  /// Admin panelden kapatılabilir. Yoksa varsayılan true.
+  final bool active;
+  /// Pasifken üyeye gösterilen bakım / destek notu.
+  final String? maintenanceNote;
 
   const Team({
     required this.id,
@@ -79,6 +83,8 @@ class Team {
     required this.createdBy,
     required this.createdAt,
     this.members = const {},
+    this.active = true,
+    this.maintenanceNote,
   });
 
   factory Team.fromFirestore(DocumentSnapshot doc) {
@@ -93,6 +99,8 @@ class Team {
       createdBy: data['createdBy'] ?? '',
       createdAt: (data['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
       members: members,
+      active: data['active'] != false,
+      maintenanceNote: data['maintenanceNote'] as String?,
     );
   }
 
@@ -100,6 +108,8 @@ class Team {
         'name': name,
         'createdBy': createdBy,
         'createdAt': FieldValue.serverTimestamp(),
+        'active': active,
+        if (maintenanceNote != null) 'maintenanceNote': maintenanceNote,
         'members': members.map((uid, m) => MapEntry(uid, m.toMap())),
       };
 

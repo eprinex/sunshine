@@ -11,6 +11,7 @@ class ChatMessage {
   final String? imageUrl;
   final ChatMessageType type;
   final DateTime createdAt;
+  final bool isAdminSupport;
 
   const ChatMessage({
     required this.id,
@@ -21,6 +22,7 @@ class ChatMessage {
     this.imageUrl,
     required this.type,
     required this.createdAt,
+    this.isAdminSupport = false,
   });
 
   factory ChatMessage.fromFirestore(DocumentSnapshot doc) {
@@ -37,6 +39,7 @@ class ChatMessage {
         orElse: () => ChatMessageType.text,
       ),
       createdAt: (data['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
+      isAdminSupport: data['isAdminSupport'] == true,
     );
   }
 
@@ -48,5 +51,6 @@ class ChatMessage {
         'imageUrl': imageUrl,
         'type': type.name,
         'createdAt': FieldValue.serverTimestamp(),
+        if (isAdminSupport) 'isAdminSupport': true,
       };
 }

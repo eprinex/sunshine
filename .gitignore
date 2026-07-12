@@ -41,6 +41,10 @@ migrate_working_dir/
 *.env
 .env.*
 
+# Admin panel secrets
+admin-panel/service-account.json
+admin-panel/.env.local
+
 
 # Symbolication related
 app.*.symbols

@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sunshine_life_hub/core/config/app_bootstrap.dart';
+import 'package:sunshine_life_hub/features/auth/services/account_access_service.dart';
 import 'package:sunshine_life_hub/services/backup/restore_service.dart';
 import 'package:sunshine_life_hub/widgets/backup_dialogs.dart';
 import 'package:sunshine_life_hub/services/backup/restore_signal.dart';
@@ -110,6 +111,13 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
       final loggedIn = FirebaseAuth.instance.currentUser != null;
 
       if (!loggedIn) {
+        context.go('/cloud-auth');
+        return;
+      }
+
+      final active = await AccountAccessService.ensureActive();
+      if (!mounted) return;
+      if (!active) {
         context.go('/cloud-auth');
         return;
       }

@@ -5,6 +5,7 @@ import 'package:sunshine_life_hub/features/team_collab/controllers/team_controll
 import 'package:sunshine_life_hub/features/team_collab/models/team_model.dart';
 import 'package:sunshine_life_hub/features/team_collab/screens/team_home_screen.dart';
 import 'package:sunshine_life_hub/features/team_collab/widgets/team_create_dialog.dart';
+import 'package:sunshine_life_hub/features/team_collab/widgets/inactive_team_dialog.dart';
 
 class TeamListScreen extends ConsumerWidget {
   const TeamListScreen({super.key});
@@ -96,6 +97,10 @@ class _TeamCard extends ConsumerWidget {
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
         onTap: () {
+          if (!team.active) {
+            showInactiveTeamDialog(context, team: team);
+            return;
+          }
           ref.read(teamControllerProvider.notifier).selectTeam(team);
           Navigator.push(
             context,
@@ -112,10 +117,17 @@ class _TeamCard extends ConsumerWidget {
                 width: 48,
                 height: 48,
                 decoration: BoxDecoration(
-                  color: const Color(0xFF06B6D4).withAlpha(30),
+                  color: team.active
+                      ? const Color(0xFF06B6D4).withAlpha(30)
+                      : Colors.orange.withAlpha(30),
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: const Icon(Icons.groups_rounded, color: Color(0xFF06B6D4)),
+                child: Icon(
+                  team.active ? Icons.groups_rounded : Icons.lock_outline,
+                  color: team.active
+                      ? const Color(0xFF06B6D4)
+                      : Colors.orange,
+                ),
               ),
               const SizedBox(width: 16),
               Expanded(
@@ -130,9 +142,13 @@ class _TeamCard extends ConsumerWidget {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      '${team.memberCount} üye',
+                      team.active
+                          ? '${team.memberCount} üye'
+                          : 'Pasif — erişim kısıtlı · Desteğe yazın',
                       style: theme.textTheme.bodySmall?.copyWith(
-                        color: Colors.grey.shade600,
+                        color: team.active
+                            ? Colors.grey.shade600
+                            : Colors.orange.shade800,
                       ),
                     ),
                   ],

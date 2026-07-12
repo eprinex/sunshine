@@ -10,6 +10,7 @@ import 'package:sunshine_life_hub/features/team_collab/screens/team_direct_hub_s
 import 'package:sunshine_life_hub/features/team_collab/screens/team_members_screen.dart';
 import 'package:sunshine_life_hub/features/annotate/widgets/video_call_screen.dart';
 import 'package:sunshine_life_hub/services/notifications/chat_notification_listener.dart';
+import 'package:sunshine_life_hub/features/team_collab/widgets/inactive_team_dialog.dart';
 
 class TeamHomeScreen extends ConsumerStatefulWidget {
   final String teamId;
@@ -30,6 +31,7 @@ class TeamHomeScreen extends ConsumerStatefulWidget {
 class _TeamHomeScreenState extends ConsumerState<TeamHomeScreen>
     with SingleTickerProviderStateMixin {
   late TabController _tabController;
+  bool _inactiveHandled = false;
 
   @override
   void initState() {
@@ -87,6 +89,14 @@ class _TeamHomeScreenState extends ConsumerState<TeamHomeScreen>
       nav.pop();
       return;
     }
+    // Dosyalar sekmesinde klasör yığını varsa bir üst klasöre dön
+    if (_tabController.index == 0) {
+      final folderState = ref.read(teamFolderControllerProvider);
+      if (folderState.breadcrumb.isNotEmpty) {
+        ref.read(teamFolderControllerProvider.notifier).navigateBack();
+        return;
+      }
+    }
     // Deep-link ile açıldıysa takım listesine dön
     if (widget.showBackToTeamList) {
       context.go('/team-collaboration');
@@ -120,6 +130,38 @@ class _TeamHomeScreenState extends ConsumerState<TeamHomeScreen>
           title: const Text('Takım'),
         ),
         body: const Center(child: CircularProgressIndicator()),
+      );
+    }
+
+    if (!team.active) {
+      if (!_inactiveHandled) {
+        _inactiveHandled = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) async {
+          if (!mounted) return;
+          await showInactiveTeamDialog(context, team: team);
+          if (!mounted) return;
+          if (context.canPop()) {
+            context.pop();
+          } else {
+            context.go('/team-collaboration');
+          }
+        });
+      }
+      return Scaffold(
+        appBar: AppBar(
+          leading: IconButton(
+            icon: const Icon(Icons.arrow_back),
+            onPressed: () {
+              if (context.canPop()) {
+                context.pop();
+              } else {
+                context.go('/team-collaboration');
+              }
+            },
+          ),
+          title: Text(team.name),
+        ),
+        body: const Center(child: Text('Takım pasif — erişim kısıtlı')),
       );
     }
 

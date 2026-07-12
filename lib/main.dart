@@ -13,6 +13,7 @@ import 'package:sunshine_life_hub/core/router/app_router.dart';
 import 'package:sunshine_life_hub/core/theme/app_theme.dart';
 import 'package:sunshine_life_hub/core/theme/theme_controller.dart';
 import 'package:sunshine_life_hub/core/theme/accent_controller.dart';
+import 'package:sunshine_life_hub/features/auth/services/account_access_service.dart';
 import 'package:sunshine_life_hub/features/annotate/services/project_share_service.dart';
 import 'package:sunshine_life_hub/features/auth/services/post_login_backup_gate.dart';
 import 'package:sunshine_life_hub/services/diagnostics/app_error_reporter.dart';
@@ -86,11 +87,35 @@ void main() {
   });
 }
 
-class AppRoot extends ConsumerWidget {
+class AppRoot extends ConsumerStatefulWidget {
   const AppRoot({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<AppRoot> createState() => _AppRootState();
+}
+
+class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && AppBootstrap.firebaseReady) {
+      unawaited(AccountAccessService.ensureActive());
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final themeMode = ref.watch(themeControllerProvider);
     final accent = ref.watch(accentControllerProvider);
     final router = ref.watch(routerProvider);

@@ -244,12 +244,23 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
 
                 const SizedBox(height: 20),
 
-                // 4 — Hakkında + Çıkış
+                // 4 — Destek + Hakkında + Çıkış
                 _animated(
                   4,
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      _buildSectionTitle('Destek', Icons.support_agent_rounded, accentColor),
+                      const SizedBox(height: 12),
+                      _buildGradientActionCard(
+                        icon: Icons.support_agent_rounded,
+                        title: 'Destek talebi',
+                        subtitle: 'Sorun bildir veya yardım iste',
+                        color: const Color(0xFF0EA5E9),
+                        secondaryColor: const Color(0xFF0369A1),
+                        onTap: () => context.push('/support'),
+                      ),
+                      const SizedBox(height: 20),
                       _buildSectionTitle('Hakkında', Icons.info_outline, accentColor),
                       const SizedBox(height: 12),
                       _buildSettingsCard(isDark, [

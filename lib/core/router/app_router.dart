@@ -6,6 +6,7 @@ import 'package:sunshine_life_hub/features/annotate/screens/incoming_shares_scre
 import 'package:sunshine_life_hub/features/navigation_hub/navigation_hub_screen.dart';
 import 'package:sunshine_life_hub/features/settings/settings_screen.dart';
 import 'package:sunshine_life_hub/features/settings/error_report_screen.dart';
+import 'package:sunshine_life_hub/features/settings/support_screen.dart';
 import 'package:sunshine_life_hub/features/team_collab/screens/team_collaboration_entry.dart';
 import 'package:sunshine_life_hub/features/onboarding/onboarding_screen.dart';
 
@@ -75,6 +76,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/error-report',
         builder: (context, state) => const ErrorReportScreen(),
+      ),
+      GoRoute(
+        path: '/support',
+        builder: (context, state) => const SupportScreen(),
       ),
       GoRoute(
         path: '/backup',

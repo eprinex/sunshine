@@ -5,7 +5,7 @@
       "description": "Android uygulama içi güncelleme açık/kapalı"
     },
     "android_latest_build": {
-      "defaultValue": { "value": "3" },
+      "defaultValue": { "value": "4" },
       "description": "En son APK build numarası (pubspec.yaml +N kısmı)"
     },
     "android_min_build": {
@@ -19,12 +19,12 @@
       "description": "Firebase Storage veya HTTPS APK indirme linki — APK yükledikten sonra token değişirse güncelle"
     },
     "update_title": {
-      "defaultValue": { "value": "SunDraw 1.0.1 — neler yeni?" },
+      "defaultValue": { "value": "SunDraw 1.0.2 — neler yeni?" },
       "description": "Güncelleme diyalog başlığı"
     },
     "update_message": {
       "defaultValue": {
-        "value": "• Benzersiz kullanıcı adı + profilde Düzenle\n• Takım içi kişisel sohbet (DM) ve bildirimler\n• Sohbetten geri: siyah ekran düzeltildi\n• Not/görev klasör filtresi (Tümü) düzeltildi\n• Uygulama içi güncelleme ve bildirim kutusu"
+        "value": "• Ayarlar ve menüden Destek talebi\n• Destek konusu seçimi\n• Admin paneli Destek masası ile uyumlu\n• Pasif takım desteği (önceki sürüm)"
       },
       "description": "Güncelleme diyalog mesajı"
     }
