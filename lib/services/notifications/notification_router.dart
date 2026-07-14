@@ -106,7 +106,17 @@ class NotificationRouter {
         case 'backup_progress':
           router.push('/backup');
           return;
+        case 'app_update':
+          router.push('/update-check');
+          return;
         case 'admin_broadcast':
+          // Güncelleme duyuruları da güncelleme ekranına gitsin
+          final title = (data['title'] as String? ?? '').toLowerCase();
+          if (title.contains('güncelle') || title.contains('guncelle')) {
+            router.push('/update-check');
+            return;
+          }
+          return;
         case 'admin_support':
           return;
         default:

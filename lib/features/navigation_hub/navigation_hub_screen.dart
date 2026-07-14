@@ -103,6 +103,11 @@ class _NavigationHubScreenState extends ConsumerState<NavigationHubScreen>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       NotificationInbox.refreshFromDisk();
+      // Uygulama öne gelince güncellemeyi yeniden kontrol et
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        AppUpdateChecker.maybePrompt(context, forceRefresh: true);
+      });
     }
   }
 

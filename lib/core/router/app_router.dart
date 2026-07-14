@@ -8,6 +8,7 @@ import 'package:sunshine_life_hub/features/settings/settings_screen.dart';
 import 'package:sunshine_life_hub/features/settings/error_report_screen.dart';
 import 'package:sunshine_life_hub/features/settings/support_screen.dart';
 import 'package:sunshine_life_hub/features/settings/support_ticket_chat_screen.dart';
+import 'package:sunshine_life_hub/features/settings/update_check_screen.dart';
 import 'package:sunshine_life_hub/features/team_collab/screens/team_collaboration_entry.dart';
 import 'package:sunshine_life_hub/features/onboarding/onboarding_screen.dart';
 
@@ -87,6 +88,10 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => SupportTicketChatScreen(
           ticketId: state.pathParameters['ticketId']!,
         ),
+      ),
+      GoRoute(
+        path: '/update-check',
+        builder: (context, state) => const UpdateCheckScreen(),
       ),
       GoRoute(
         path: '/backup',

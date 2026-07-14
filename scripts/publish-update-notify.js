@@ -43,30 +43,40 @@ function resolveUid(docId, data) {
 
 async function uploadApk(apkPath) {
   const dest = "app-release.apk";
+  const file = bucket.file(dest);
+
+  // Önce mevcut download token'ı koru — her yüklemede yenilenirse RC linkleri 403 verir
+  let token;
+  try {
+    const [existingMeta] = await file.getMetadata();
+    token = existingMeta.metadata?.firebaseStorageDownloadTokens;
+  } catch (_) {}
+  if (!token) token = randomUUID();
+
   await bucket.upload(apkPath, {
     destination: dest,
     metadata: {
       contentType: "application/vnd.android.package-archive",
       cacheControl: "public,max-age=60",
       metadata: {
-        build: "6",
+        firebaseStorageDownloadTokens: token,
+        build: "7",
         version: "1.0.4",
         uploadedAt: new Date().toISOString(),
       },
     },
   });
-  const file = bucket.file(dest);
-  const [meta] = await file.getMetadata();
-  let token = meta.metadata?.firebaseStorageDownloadTokens;
-  if (!token) {
-    token = randomUUID();
-    await file.setMetadata({
-      metadata: {
-        ...(meta.metadata || {}),
-        firebaseStorageDownloadTokens: token,
-      },
-    });
-  }
+
+  // Token'ın metadata'da kaldığından emin ol
+  await file.setMetadata({
+    metadata: {
+      firebaseStorageDownloadTokens: token,
+      build: "7",
+      version: "1.0.4",
+      uploadedAt: new Date().toISOString(),
+    },
+  });
+
   const encoded = encodeURIComponent(dest);
   return `https://firebasestorage.googleapis.com/v0/b/${bucket.name}/o/${encoded}?alt=media&token=${token}`;
 }
@@ -134,12 +144,12 @@ async function sendBroadcast({ title, body }) {
       tokens,
       notification: { title, body },
       data: {
-        type: "admin_broadcast",
+        type: "app_update",
         campaignId,
         recipientUid: uid,
         title,
         body,
-        payload: JSON.stringify({ type: "admin_broadcast", campaignId }),
+        payload: JSON.stringify({ type: "app_update", campaignId }),
       },
       android: {
         priority: "high",

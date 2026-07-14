@@ -32,6 +32,7 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
     });
 
     try {
+      // İndirmeden hemen önce taze Storage / RC URL
       await AppUpdateService.instance.downloadAndInstall(
         widget.info.apkUrl,
         onProgress: (value) {
@@ -44,7 +45,7 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
       if (!mounted) return;
       setState(() {
         _downloading = false;
-        _error = e.toString();
+        _error = e.toString().replaceFirst('Exception: ', '');
       });
     }
   }
@@ -108,9 +109,38 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
 }
 
 class AppUpdateChecker {
-  static Future<void> maybePrompt(BuildContext context) async {
-    final info = await AppUpdateService.instance.checkForUpdate();
-    if (info == null || !context.mounted) return;
-    await AppUpdateDialog.show(context, info);
+  static bool _promptOpen = false;
+
+  /// [forceRefresh] bildirim / Ayarlar için Remote Config’i zorla yeniler.
+  static Future<void> maybePrompt(
+    BuildContext context, {
+    bool forceRefresh = false,
+    bool showUpToDateSnack = false,
+  }) async {
+    if (_promptOpen) return;
+    _promptOpen = true;
+    try {
+      final info = await AppUpdateService.instance.checkForUpdate(
+        forceRefresh: forceRefresh,
+      );
+      if (!context.mounted) return;
+      if (info == null) {
+        if (showUpToDateSnack) {
+          final status = await AppUpdateService.instance.statusSummary();
+          if (!context.mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                'Uygulama güncel (sürüm ${status.version}+${status.current}).',
+              ),
+            ),
+          );
+        }
+        return;
+      }
+      await AppUpdateDialog.show(context, info);
+    } finally {
+      _promptOpen = false;
+    }
   }
 }

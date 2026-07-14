@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:sunshine_life_hub/core/auth/auth_session.dart';
 import 'package:sunshine_life_hub/core/theme/theme_controller.dart';
 import 'package:sunshine_life_hub/core/theme/accent_controller.dart';
@@ -8,7 +9,8 @@ import 'package:sunshine_life_hub/features/auth/providers/auth_provider.dart';
 import 'package:sunshine_life_hub/features/cloud/screens/sync_details_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sunshine_life_hub/services/diagnostics/app_error_reporter.dart';
-
+import 'package:sunshine_life_hub/services/updates/app_update_service.dart';
+import 'package:sunshine_life_hub/widgets/app_update_dialog.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -21,6 +23,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     with SingleTickerProviderStateMixin {
   bool _notificationsEnabled = true;
   bool _hapticFeedback = true;
+  String _versionLabel = '…';
+  bool _checkingUpdate = false;
 
   late AnimationController _animController;
   late List<Animation<double>> _sectionAnimations;
@@ -29,6 +33,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   void initState() {
     super.initState();
     _loadPrefs();
+    _loadVersion();
 
     _animController = AnimationController(
       vsync: this,
@@ -66,6 +71,33 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
         _hapticFeedback = prefs.getBool('pref_haptic') ?? true;
       });
     });
+  }
+
+  Future<void> _loadVersion() async {
+    try {
+      final info = await PackageInfo.fromPlatform();
+      if (!mounted) return;
+      setState(() {
+        _versionLabel = '${info.version}+${info.buildNumber}';
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _versionLabel = '—');
+    }
+  }
+
+  Future<void> _checkForUpdate() async {
+    if (_checkingUpdate) return;
+    setState(() => _checkingUpdate = true);
+    try {
+      await AppUpdateChecker.maybePrompt(
+        context,
+        forceRefresh: true,
+        showUpToDateSnack: true,
+      );
+    } finally {
+      if (mounted) setState(() => _checkingUpdate = false);
+    }
   }
 
   Future<void> _savePrefs() async {
@@ -277,25 +309,35 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                             'Sürüm',
                             style: TextStyle(fontWeight: FontWeight.w500),
                           ),
-                          subtitle: const Text('1.0.0+1'),
-                          trailing: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 4,
-                            ),
+                          subtitle: Text(_versionLabel),
+                        ),
+                        const Divider(height: 1),
+                        ListTile(
+                          leading: Container(
+                            padding: const EdgeInsets.all(6),
                             decoration: BoxDecoration(
-                              color: Colors.green.withValues(alpha: 0.1),
+                              color: const Color(0xFF10B981).withValues(alpha: 0.12),
                               borderRadius: BorderRadius.circular(8),
                             ),
-                            child: Text(
-                              'Güncel',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: Colors.green.shade600,
-                                fontWeight: FontWeight.w600,
-                              ),
+                            child: const Icon(
+                              Icons.system_update_alt_rounded,
+                              color: Color(0xFF059669),
+                              size: 20,
                             ),
                           ),
+                          title: const Text(
+                            'Güncelleme kontrol',
+                            style: TextStyle(fontWeight: FontWeight.w500),
+                          ),
+                          subtitle: const Text('Son sürüme güncelle'),
+                          trailing: _checkingUpdate
+                              ? const SizedBox(
+                                  width: 22,
+                                  height: 22,
+                                  child: CircularProgressIndicator(strokeWidth: 2),
+                                )
+                              : const Icon(Icons.chevron_right),
+                          onTap: _checkingUpdate ? null : _checkForUpdate,
                         ),
                       ]),
 
