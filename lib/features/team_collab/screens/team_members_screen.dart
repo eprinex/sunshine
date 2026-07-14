@@ -24,7 +24,12 @@ class TeamMembersScreen extends ConsumerWidget {
 
     final members = team.memberList
       ..sort((a, b) {
-        const order = {TeamRole.captain: 0, TeamRole.senior: 1, TeamRole.member: 2};
+        const order = {
+          TeamRole.captain: 0,
+          TeamRole.senior: 1,
+          TeamRole.support: 2,
+          TeamRole.member: 3,
+        };
         return (order[a.role] ?? 3).compareTo(order[b.role] ?? 3);
       });
 
@@ -67,13 +72,14 @@ class TeamMembersScreen extends ConsumerWidget {
                       : Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            IconButton(
-                              icon: const Icon(Icons.chat_bubble_outline),
-                              tooltip: 'Kişisel sohbet isteği',
-                              onPressed: () =>
-                                  _sendDmRequest(context, ref, member),
-                            ),
-                            if (isCaptain)
+                            if (!member.isSupport)
+                              IconButton(
+                                icon: const Icon(Icons.chat_bubble_outline),
+                                tooltip: 'Kişisel sohbet isteği',
+                                onPressed: () =>
+                                    _sendDmRequest(context, ref, member),
+                              ),
+                            if (isCaptain && !member.isSupport)
                               PopupMenuButton<String>(
                                 onSelected: (value) => _handleAction(
                                     context, ref, member, value),
@@ -99,6 +105,14 @@ class TeamMembersScreen extends ConsumerWidget {
                                         style: TextStyle(color: Colors.red)),
                                   ),
                                 ],
+                              ),
+                            if (isCaptain && member.isSupport)
+                              IconButton(
+                                icon: const Icon(Icons.person_remove,
+                                    color: Colors.red),
+                                tooltip: 'Takımdan çıkar',
+                                onPressed: () => _handleAction(
+                                    context, ref, member, 'remove'),
                               ),
                           ],
                         ),

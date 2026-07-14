@@ -14,6 +14,7 @@ import 'package:sunshine_life_hub/core/theme/app_theme.dart';
 import 'package:sunshine_life_hub/core/theme/theme_controller.dart';
 import 'package:sunshine_life_hub/core/theme/accent_controller.dart';
 import 'package:sunshine_life_hub/features/auth/services/account_access_service.dart';
+import 'package:sunshine_life_hub/services/backup/backup_run_tracker.dart';
 import 'package:sunshine_life_hub/features/annotate/services/project_share_service.dart';
 import 'package:sunshine_life_hub/features/auth/services/post_login_backup_gate.dart';
 import 'package:sunshine_life_hub/services/diagnostics/app_error_reporter.dart';
@@ -111,6 +112,14 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && AppBootstrap.firebaseReady) {
       unawaited(AccountAccessService.ensureActive());
+    }
+    if (state == AppLifecycleState.paused &&
+        BackupRunTracker.instance.isRunning) {
+      unawaited(
+        BackupRunTracker.instance.updatePhase(
+          'Yedekleme sürüyor — uygulamayı tamamen kapatmayın',
+        ),
+      );
     }
   }
 

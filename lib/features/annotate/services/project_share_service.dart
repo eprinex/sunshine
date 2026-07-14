@@ -6,6 +6,9 @@ import 'package:sunshine_life_hub/features/annotate/annotation_model.dart';
 import 'package:sunshine_life_hub/features/annotate/annotation_storage_service.dart';
 import 'package:sunshine_life_hub/features/annotate/folder_model.dart';
 import 'package:sunshine_life_hub/features/annotate/folder_storage_service.dart';
+import 'package:sunshine_life_hub/features/team_collab/models/team_folder_item.dart';
+import 'package:sunshine_life_hub/features/team_collab/services/team_folder_service.dart';
+import 'package:sunshine_life_hub/features/team_collab/services/team_storage_service.dart';
 
 /// Kullanıcılar arası proje paylaşım servisi.
 class ProjectShareService {
@@ -103,9 +106,10 @@ class ProjectShareService {
 
       final annotationsData = annotations.map((a) => a.toJson()).toList();
 
-      // Resimli proje ise resmi Storage'a yükle
+      // Resimli / PDF proje ise resmi Storage'a yükle
       String? imageStorageUrl;
-      if (project.type == ProjectType.image && project.imagePath != null) {
+      if ((project.type == ProjectType.image || project.type == ProjectType.pdf) &&
+          project.imagePath != null) {
         final imageFile = File(project.imagePath!);
         if (await imageFile.exists()) {
           final ref = _storage.ref('shared_projects/$shareId/image.jpg');
@@ -173,9 +177,11 @@ class ProjectShareService {
       final projectId = 'shared_${share.shareId}';
       final projectName = '${share.projectName} (${share.fromUserName})';
 
-      // 1. Resimli proje ise Storage'dan resmi indir
+      // 1. Resimli / PDF proje ise Storage'dan resmi indir
       String? localImagePath;
-      if (share.projectType == ProjectType.image && share.imageUrl != null) {
+      if ((share.projectType == ProjectType.image ||
+              share.projectType == ProjectType.pdf) &&
+          share.imageUrl != null) {
         localImagePath = await _downloadImage(share.imageUrl!, projectId);
       }
 
@@ -203,9 +209,11 @@ class ProjectShareService {
       final folderItem = FolderItem(
         id: folderItemId,
         name: projectName,
-        type: share.projectType == ProjectType.image
-            ? FolderItemType.image
-            : FolderItemType.canvas,
+        type: share.projectType == ProjectType.pdf
+            ? FolderItemType.pdf
+            : share.projectType == ProjectType.image
+                ? FolderItemType.image
+                : FolderItemType.canvas,
         parentId: null,
         createdAt: DateTime.now(),
         projectId: projectId,
@@ -302,6 +310,86 @@ class ProjectShareService {
         .handleError((_) => null)
         .map((s) => s.docs.length);
   }
+
+  /// Yerel projeyi üye olunan takıma kopyalar (klasör + proje + ölçümler).
+  static Future<ShareResult> shareProjectToTeam({
+    required ProjectItem project,
+    required List<Annotation> annotations,
+    required String teamId,
+    String? parentFolderId,
+  }) async {
+    if (_currentUid == null) {
+      return ShareResult.error('Giriş yapmanız gerekiyor');
+    }
+
+    try {
+      final storage = TeamStorageService();
+      String? imageUrl;
+      String? pdfUrl;
+
+      if ((project.type == ProjectType.image || project.type == ProjectType.pdf) &&
+          project.imagePath != null) {
+        final imageFile = File(project.imagePath!);
+        if (await imageFile.exists()) {
+          imageUrl = await storage.uploadImage(teamId, imageFile);
+        }
+      }
+
+      if (project.type == ProjectType.pdf && project.pdfPath != null) {
+        final pdfFile = File(project.pdfPath!);
+        if (await pdfFile.exists()) {
+          pdfUrl = await storage.uploadPdf(teamId, pdfFile);
+        }
+      }
+
+      final folderService = TeamFolderService();
+      final TeamFolderItem item;
+      if (project.type == ProjectType.pdf) {
+        if (imageUrl == null) {
+          return ShareResult.error('PDF görüntüsü bulunamadı');
+        }
+        item = await folderService.createPdfProject(
+          teamId: teamId,
+          name: project.name,
+          imageUrl: imageUrl,
+          pdfUrl: pdfUrl,
+          pageIndex: project.pdfPageIndex ?? 0,
+          pageCount: project.pdfPageCount,
+          parentId: parentFolderId,
+        );
+      } else if (project.type == ProjectType.image) {
+        if (imageUrl == null) {
+          return ShareResult.error('Proje görseli bulunamadı');
+        }
+        item = await folderService.createImageProject(
+          teamId: teamId,
+          name: project.name,
+          imageUrl: imageUrl,
+          parentId: parentFolderId,
+        );
+      } else {
+        item = await folderService.createCanvasProject(
+          teamId: teamId,
+          name: project.name,
+          parentId: parentFolderId,
+        );
+      }
+
+      if (item.projectId != null && annotations.isNotEmpty) {
+        await folderService.saveProjectAnnotations(
+          teamId,
+          item.projectId!,
+          annotations.map((a) => a.toJson()).toList(),
+        );
+      }
+
+      return ShareResult.success(item.id);
+    } on FirebaseException catch (e) {
+      return ShareResult.error('Firebase hatası: ${e.message}');
+    } catch (e) {
+      return ShareResult.error('Takıma paylaşım başarısız: $e');
+    }
+  }
 }
 
 // ─── ARAMA SONUCU ─────────────────────────────────────────────────────────
@@ -397,9 +485,10 @@ class SharedProjectItem {
       fromUserPhoto: d['fromUserPhoto'],
       toUserId: d['toUserId'] ?? '',
       projectName: projectData['name'] ?? 'Proje',
-      projectType: projectData['type'] == 'image'
-          ? ProjectType.image
-          : ProjectType.canvas,
+      projectType: ProjectType.values.firstWhere(
+        (e) => e.name == projectData['type'],
+        orElse: () => ProjectType.canvas,
+      ),
       annotations: d['annotations'] as List<dynamic>? ?? [],
       imageUrl: d['imageUrl'],
       message: d['message'],

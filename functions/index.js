@@ -12,9 +12,14 @@ async function loadTokensForUids(uids) {
   const tokens = [];
   for (const uid of uids) {
     if (!uid) continue;
-    const doc = await db.collection("fcm_tokens").doc(uid).get();
-    const token = doc.data()?.token;
-    if (token) tokens.push(token);
+    const docs = await Promise.all([
+      db.collection("fcm_tokens").doc(uid).get(),
+      db.collection("fcm_tokens").doc(`${uid}_android`).get(),
+    ]);
+    for (const doc of docs) {
+      const token = doc.data()?.token;
+      if (token) tokens.push(token);
+    }
   }
   return [...new Set(tokens)];
 }
@@ -22,7 +27,7 @@ async function loadTokensForUids(uids) {
 /**
  * Data-only FCM — Android sistem bildirimi göstermez.
  * Bildirimi yalnızca uygulama (local notification) gösterir → çift bildirim olmaz.
- * Version: data-only-v2
+ * Version: data-only-v3
  */
 async function sendToTokens(tokens, { title, body, data }) {
   if (!tokens.length) return;
@@ -49,6 +54,29 @@ function teamMemberUids(teamData, excludeUid) {
   return Object.keys(members).filter((uid) => uid !== excludeUid);
 }
 
+function resolveMentionUids(teamData, mentions, excludeUid) {
+  const members = teamData?.members || {};
+  const set = new Set();
+  for (const m of mentions || []) {
+    const type = m?.type;
+    if (type === "everyone") {
+      Object.keys(members).forEach((uid) => set.add(uid));
+    } else if (type === "captains") {
+      Object.entries(members).forEach(([uid, mem]) => {
+        if (mem?.role === "captain") set.add(uid);
+      });
+    } else if (type === "seniors") {
+      Object.entries(members).forEach(([uid, mem]) => {
+        if (mem?.role === "senior") set.add(uid);
+      });
+    } else if (type === "user" && m.uid) {
+      set.add(m.uid);
+    }
+  }
+  set.delete(excludeUid);
+  return [...set];
+}
+
 exports.onTeamChatMessage = onDocumentCreated(
   "teams/{teamId}/chat/{messageId}",
   async (event) => {
@@ -59,21 +87,46 @@ exports.onTeamChatMessage = onDocumentCreated(
 
     const senderId = data.senderId;
     const teamDoc = await db.collection("teams").doc(teamId).get();
-    const recipients = teamMemberUids(teamDoc.data(), senderId);
-    const tokens = await loadTokensForUids(recipients);
+    const teamData = teamDoc.data();
+    const mentions = Array.isArray(data.mentions) ? data.mentions : [];
+    const mentionUids = resolveMentionUids(teamData, mentions, senderId);
+    const allRecipients = teamMemberUids(teamData, senderId);
+    const mentionSet = new Set(mentionUids);
+    const broadcastRecipients = allRecipients.filter((uid) => !mentionSet.has(uid));
+
     const sender = data.senderName || "Takım";
     const text = data.text || "Yeni mesaj";
 
-    await sendToTokens(tokens, {
-      title: `${sender} — Takım Sohbeti`,
-      body: text,
-      data: {
-        type: "team_chat",
-        teamId,
-        messageId,
-        payload: JSON.stringify({ type: "team_chat", teamId }),
-      },
-    });
+    // Etiketlenenlere özel mention bildirimi
+    if (mentionUids.length) {
+      const mentionTokens = await loadTokensForUids(mentionUids);
+      await sendToTokens(mentionTokens, {
+        title: `${sender} sizi etiketledi`,
+        body: text,
+        data: {
+          type: "team_chat_mention",
+          teamId,
+          messageId,
+          payload: JSON.stringify({ type: "team_chat_mention", teamId }),
+        },
+      });
+    }
+
+    // Diğer üyelere (ve etiket yoksa herkese) normal sohbet bildirimi
+    const broadcastUids = mentionUids.length ? broadcastRecipients : allRecipients;
+    if (broadcastUids.length) {
+      const tokens = await loadTokensForUids(broadcastUids);
+      await sendToTokens(tokens, {
+        title: `${sender} — Takım Sohbeti`,
+        body: text,
+        data: {
+          type: "team_chat",
+          teamId,
+          messageId,
+          payload: JSON.stringify({ type: "team_chat", teamId }),
+        },
+      });
+    }
   },
 );
 
@@ -125,7 +178,10 @@ exports.onProjectShare = onDocumentCreated(
     const toUserId = data.toUserId;
     const tokens = await loadTokensForUids([toUserId]);
     const from = data.fromUserName || "Bir kullanıcı";
-    const project = data.projectName || "Proje";
+    const project =
+      (data.project && data.project.name) ||
+      data.projectName ||
+      "Proje";
 
     await sendToTokens(tokens, {
       title: "Proje paylaşımı",
@@ -158,6 +214,48 @@ exports.onDmRequest = onDocumentCreated(
         teamId,
         requestId,
         payload: JSON.stringify({ type: "dm_request", teamId }),
+      },
+    });
+  },
+);
+
+/** Takım klasörüne yeni dosya / proje eklendiğinde üyeleri bilgilendir. */
+exports.onTeamFolderItemCreated = onDocumentCreated(
+  "teams/{teamId}/folders/{itemId}",
+  async (event) => {
+    const teamId = event.params.teamId;
+    const itemId = event.params.itemId;
+    const data = event.data?.data();
+    if (!data) return;
+
+    // Yalnızca proje öğeleri (klasör oluşturma spam olmasın)
+    const type = data.type;
+    if (!type || type === "folder") return;
+
+    const createdBy = data.createdBy;
+    const teamDoc = await db.collection("teams").doc(teamId).get();
+    const recipients = teamMemberUids(teamDoc.data(), createdBy);
+    if (!recipients.length) return;
+
+    const tokens = await loadTokensForUids(recipients);
+    const name = data.name || "Dosya";
+    const typeLabel =
+      type === "pdf"
+        ? "PDF"
+        : type === "canvas"
+          ? "Kanvas"
+          : type === "canvas3d"
+            ? "3D kanvas"
+            : "Dosya";
+
+    await sendToTokens(tokens, {
+      title: "Takıma dosya eklendi",
+      body: `"${name}" (${typeLabel}) eklendi`,
+      data: {
+        type: "team_file",
+        teamId,
+        itemId,
+        payload: JSON.stringify({ type: "team_file", teamId }),
       },
     });
   },

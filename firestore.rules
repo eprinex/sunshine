@@ -191,8 +191,44 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Admin bildirim kampanyaları — yazma Admin SDK; kullanıcı sadece kendi alıcısını günceller
+    match /notification_campaigns/{campaignId} {
+      allow read: if isAdmin();
+      allow write: if false;
+
+      match /recipients/{uid} {
+        allow read: if isAdmin() || isOwner(uid);
+        allow create: if false;
+        allow delete: if false;
+        // Kullanıcı sadece kendi teslim / okundu alanlarını günceller
+        allow update: if isOwner(uid)
+          && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['status', 'receivedAt', 'openedAt', 'openedFrom', 'updatedAt'])
+          && (
+            !('uid' in resource.data)
+            || request.resource.data.uid == resource.data.uid
+          );
+      }
+    }
+
+    match /notification_user_stats/{uid} {
+      allow read: if isAdmin() || isOwner(uid);
+      allow create: if isOwner(uid);
+      allow update: if isOwner(uid)
+        && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly([
+              'totalOpened',
+              'totalReceived',
+              'lastOpenedAt',
+              'lastReceivedAt',
+              'lastStatus',
+              'lastCampaignId',
+              'updatedAt',
+            ]);
+      allow delete: if false;
+    }
+
     // Destek talepleri — kullanıcı kendi kaydını oluşturur; okuma kendi kaydı
-    // Kilitli hesap (oturum yok): uygulama + iletişim e-postası ile
     match /support_tickets/{ticketId} {
       allow create: if (signedIn()
           && request.resource.data.uid == request.auth.uid)
@@ -211,7 +247,31 @@ service cloud.firestore {
         );
       allow read: if signedIn()
         && resource.data.uid == request.auth.uid;
-      allow update, delete: if false;
+      // Kullanıcı yalnızca açık/yanıtlı talebe mesaj sonrası status/updatedAt günceller
+      allow update: if signedIn()
+        && resource.data.uid == request.auth.uid
+        && resource.data.status in ['open', 'replied']
+        && request.resource.data.status in ['open', 'replied']
+        && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['status', 'updatedAt']);
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        allow read: if signedIn()
+          && get(/databases/$(database)/documents/support_tickets/$(ticketId))
+              .data.uid == request.auth.uid;
+        allow create: if signedIn()
+          && get(/databases/$(database)/documents/support_tickets/$(ticketId))
+              .data.uid == request.auth.uid
+          && get(/databases/$(database)/documents/support_tickets/$(ticketId))
+              .data.status in ['open', 'replied']
+          && request.resource.data.senderId == request.auth.uid
+          && request.resource.data.senderRole == 'user'
+          && request.resource.data.text is string
+          && request.resource.data.text.size() > 0
+          && request.resource.data.text.size() <= 4000;
+        allow update, delete: if false;
+      }
     }
 
     // Kilitli hesap e-posta → uid eşlemesi (giriş ekranı destek için okunabilir)

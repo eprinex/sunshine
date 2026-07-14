@@ -31,6 +31,12 @@ class RoleBadge extends StatelessWidget {
         label = 'Üye';
         icon = Icons.person_rounded;
         break;
+      case TeamRole.support:
+        bg = const Color(0xFFCCFBF1);
+        fg = const Color(0xFF0F766E);
+        label = 'Destek';
+        icon = Icons.support_agent_rounded;
+        break;
     }
 
     return Container(

@@ -1,6 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
-enum TeamRole { captain, senior, member }
+enum TeamRole { captain, senior, member, support }
 
 class TeamMember {
   final String uid;
@@ -50,6 +50,7 @@ class TeamMember {
   bool get isCaptain => role == TeamRole.captain;
   bool get isSenior => role == TeamRole.senior;
   bool get isMember => role == TeamRole.member;
+  bool get isSupport => role == TeamRole.support;
   bool get canEdit => role == TeamRole.captain || role == TeamRole.senior;
   bool get canFreeze => role == TeamRole.captain;
   bool get canManageMembers => role == TeamRole.captain;
@@ -62,6 +63,8 @@ class TeamMember {
         return 'Kıdemli';
       case TeamRole.member:
         return 'Üye';
+      case TeamRole.support:
+        return 'Destek';
     }
   }
 }

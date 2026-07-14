@@ -45,6 +45,7 @@ class ChatNotificationListener with WidgetsBindingObserver {
 
     switch (type) {
       case 'team_chat':
+      case 'team_chat_mention':
         if (teamId == null) return false;
         return _activeTeamId == teamId && _activeConversationId == null;
       case 'dm':

@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
@@ -8,6 +9,7 @@ import 'package:sunshine_life_hub/features/annotate/annotation_storage_service.d
 import 'package:sunshine_life_hub/features/annotate/annotate_screen.dart';
 import 'package:sunshine_life_hub/features/annotate/screens/share_project_screen.dart';
 import 'package:sunshine_life_hub/features/annotate/services/project_share_service.dart';
+import 'package:sunshine_life_hub/features/annotate/services/pdf_page_renderer.dart';
 import 'package:sunshine_life_hub/core/theme/accent_controller.dart';
 
 class FolderDetailScreen extends ConsumerStatefulWidget {
@@ -353,6 +355,24 @@ class _FolderDetailScreenState extends ConsumerState<FolderDetailScreen> {
               Consumer(
                 builder: (context, ref, _) => ListTile(
                   leading: Icon(
+                    Icons.picture_as_pdf_rounded,
+                    color: ref.watch(accentControllerProvider),
+                  ),
+                  title: Text(
+                    'PDF Ekle (ölçüm)',
+                    style: TextStyle(
+                      color: Theme.of(context).textTheme.bodyLarge?.color,
+                    ),
+                  ),
+                  onTap: () async {
+                    Navigator.pop(context);
+                    await _createFromPdf();
+                  },
+                ),
+              ),
+              Consumer(
+                builder: (context, ref, _) => ListTile(
+                  leading: Icon(
                     Icons.folder,
                     color: ref.watch(accentControllerProvider),
                   ),
@@ -373,6 +393,126 @@ class _FolderDetailScreenState extends ConsumerState<FolderDetailScreen> {
         ),
       ),
     );
+  }
+
+  Future<void> _createFromPdf() async {
+    final picked = await FilePicker.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: const ['pdf'],
+      withData: false,
+    );
+    if (picked == null || picked.files.isEmpty) return;
+    final path = picked.files.single.path;
+    if (path == null) return;
+    final pdfFile = File(path);
+
+    var pageIndex = 0;
+    try {
+      final pageCount = await PdfPageRenderer.countPages(pdfFile);
+      if (!mounted) return;
+      if (pageCount > 1) {
+        final selected = await showDialog<int>(
+          context: context,
+          builder: (ctx) {
+            var current = 0;
+            return StatefulBuilder(
+              builder: (ctx, setLocal) => AlertDialog(
+                title: const Text('Sayfa seç'),
+                content: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text('Bu PDF $pageCount sayfa. Ölçüm tek sayfa üzerinde yapılır.'),
+                    const SizedBox(height: 12),
+                    DropdownButton<int>(
+                      value: current,
+                      isExpanded: true,
+                      items: [
+                        for (var i = 0; i < pageCount; i++)
+                          DropdownMenuItem(
+                            value: i,
+                            child: Text('Sayfa ${i + 1}'),
+                          ),
+                      ],
+                      onChanged: (v) => setLocal(() => current = v ?? 0),
+                    ),
+                  ],
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    child: const Text('İptal'),
+                  ),
+                  FilledButton(
+                    onPressed: () => Navigator.pop(ctx, current),
+                    child: const Text('Devam'),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+        if (selected == null) return;
+        pageIndex = selected;
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('PDF okunamadı: $e'), backgroundColor: Colors.red),
+      );
+      return;
+    }
+
+    final controller = TextEditingController(
+      text: picked.files.single.name.replaceAll(RegExp(r'\.pdf$', caseSensitive: false), ''),
+    );
+    if (!mounted) return;
+    final name = await showDialog<String>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('PDF proje adı'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: const InputDecoration(labelText: 'Ad'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('İptal'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(context, controller.text),
+            child: const Text('Oluştur'),
+          ),
+        ],
+      ),
+    );
+    if (name == null || name.isEmpty) return;
+
+    if (!mounted) return;
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const Center(child: CircularProgressIndicator()),
+    );
+    try {
+      final item = await _service.createPdfProject(
+        name: name,
+        parentId: widget.folderId,
+        pdfFile: pdfFile,
+        pageIndex: pageIndex,
+      );
+      if (mounted) Navigator.pop(context); // loading
+      await _refresh();
+      await _openProjectByFolderItem(item);
+    } catch (e) {
+      if (mounted) {
+        Navigator.pop(context);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('PDF eklenemedi: $e'), backgroundColor: Colors.red),
+        );
+      }
+    }
   }
 
   Future<void> _createFromCamera() async {
@@ -641,6 +781,8 @@ class _ProjectCardState extends ConsumerState<_ProjectCard> {
                         ? Icons.folder_rounded
                         : item.type == FolderItemType.image
                         ? Icons.image
+                        : item.type == FolderItemType.pdf
+                        ? Icons.picture_as_pdf_rounded
                         : Icons.grid_view,
                     color: item.colorValue != null
                         ? Color(item.colorValue!)
@@ -830,23 +972,21 @@ class _ProjectCardState extends ConsumerState<_ProjectCard> {
     final item = widget.item;
     if (item.type == FolderItemType.folder) return;
 
-    // Annotation'lar projectId ile kaydediliyor, item.id değil
     final projectId = item.projectId ?? item.id;
-
-    // ProjectItem oluştur
-    final projectItem = ProjectItem(
-      id: projectId,
-      name: item.name,
-      type: item.type == FolderItemType.image
-          ? ProjectType.image
-          : ProjectType.canvas,
-      imagePath: item.imagePath,
-      createdAt: item.createdAt,
-    );
-
-    // Annotation'ları yükle (projectId ile)
     final storage = AnnotationStorageService();
     final data = await storage.loadProject(projectId);
+    final projectItem = data?.project ??
+        ProjectItem(
+          id: projectId,
+          name: item.name,
+          type: item.type == FolderItemType.image || item.type == FolderItemType.pdf
+              ? (item.type == FolderItemType.pdf
+                  ? ProjectType.pdf
+                  : ProjectType.image)
+              : ProjectType.canvas,
+          imagePath: item.imagePath,
+          createdAt: item.createdAt,
+        );
     final annotations = data?.annotations ?? [];
 
     if (context.mounted) {
@@ -862,12 +1002,11 @@ class _ProjectCardState extends ConsumerState<_ProjectCard> {
     }
   }
 
-  /// Klasör paylaşımı: kullanıcı seçildikten sonra her projeyi ayrı ayrı gönderir
+  /// Klasör paylaşımı: hedef seçildikten sonra her projeyi ayrı ayrı gönderir
   void _shareFolder(BuildContext context) async {
     final item = widget.item;
     if (item.type != FolderItemType.folder) return;
 
-    // Önce kullanıcı seçim ekranını aç (boş proje ile - sadece kullanıcı seçimi için)
     final dummyProject = ProjectItem(
       id: item.id,
       name: item.name,
@@ -876,8 +1015,7 @@ class _ProjectCardState extends ConsumerState<_ProjectCard> {
       description: '${item.childIds.length} öğe içeren klasör',
     );
 
-    // Kullanıcı seçim ekranına git
-    final selectedUser = await Navigator.push<ShareableUser>(
+    final target = await Navigator.push<ShareTarget>(
       context,
       MaterialPageRoute(
         builder: (_) => ShareProjectScreen(
@@ -885,14 +1023,13 @@ class _ProjectCardState extends ConsumerState<_ProjectCard> {
           annotations: const [],
           isFolder: true,
           folderProjectCount: item.childIds.length,
-          selectionOnly: true, // Sadece kullanıcı seç, gönderme
+          selectionOnly: true,
         ),
       ),
     );
 
-    if (selectedUser == null || !context.mounted) return;
+    if (target == null || !context.mounted) return;
 
-    // Loading dialog
     showDialog(
       context: context,
       barrierDismissible: false,
@@ -919,7 +1056,6 @@ class _ProjectCardState extends ConsumerState<_ProjectCard> {
       int sent = 0;
       int failed = 0;
 
-      // Her projeyi ayrı ayrı gönder (recursive)
       Future<void> sendProjects(String folderId) async {
         final folder = allItems[folderId];
         if (folder == null) return;
@@ -927,23 +1063,36 @@ class _ProjectCardState extends ConsumerState<_ProjectCard> {
           final child = allItems[childId];
           if (child == null) continue;
           if (child.type == FolderItemType.folder) {
-            await sendProjects(childId); // Alt klasörlere de gir
+            await sendProjects(childId);
           } else {
             final projectId = child.projectId ?? child.id;
             final data = await storage.loadProject(projectId);
             if (data != null) {
-              final result = await ProjectShareService.shareProject(
-                project: ProjectItem(
-                  id: projectId,
-                  name: '${item.name} / ${child.name}', // Klasör adı prefix
-                  type: data.project.type,
-                  imagePath: data.project.imagePath,
-                  createdAt: data.project.createdAt,
-                ),
-                annotations: data.annotations,
-                targetUserId: selectedUser.uid,
-                message: 'Klasör: ${item.name}',
+              final project = ProjectItem(
+                id: projectId,
+                name: '${item.name} / ${child.name}',
+                type: data.project.type,
+                imagePath: data.project.imagePath,
+                createdAt: data.project.createdAt,
+                pdfPath: data.project.pdfPath,
+                pdfPageIndex: data.project.pdfPageIndex,
+                pdfPageCount: data.project.pdfPageCount,
               );
+              final ShareResult result;
+              if (target.isTeam) {
+                result = await ProjectShareService.shareProjectToTeam(
+                  project: project,
+                  annotations: data.annotations,
+                  teamId: target.team!.id,
+                );
+              } else {
+                result = await ProjectShareService.shareProject(
+                  project: project,
+                  annotations: data.annotations,
+                  targetUserId: target.user!.uid,
+                  message: 'Klasör: ${item.name}',
+                );
+              }
               if (result.success) {
                 sent++;
               } else {
@@ -957,7 +1106,7 @@ class _ProjectCardState extends ConsumerState<_ProjectCard> {
       await sendProjects(item.id);
 
       if (context.mounted) {
-        Navigator.pop(context); // Loading kapat
+        Navigator.pop(context);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
@@ -971,7 +1120,7 @@ class _ProjectCardState extends ConsumerState<_ProjectCard> {
       }
     } catch (e) {
       if (context.mounted) {
-        Navigator.pop(context); // Loading kapat
+        Navigator.pop(context);
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(SnackBar(content: Text('Hata: $e')));
@@ -1060,8 +1209,9 @@ class _ProjectCardState extends ConsumerState<_ProjectCard> {
         borderRadius: BorderRadius.circular(12),
         child: Stack(
           children: [
-            // --- Image thumbnail ---
-            if (widget.item.type == FolderItemType.image &&
+            // --- Image / PDF thumbnail ---
+            if ((widget.item.type == FolderItemType.image ||
+                    widget.item.type == FolderItemType.pdf) &&
                 widget.item.thumbnailPath != null)
               Positioned.fill(
                 child: Image.file(
@@ -1096,8 +1246,9 @@ class _ProjectCardState extends ConsumerState<_ProjectCard> {
                   ),
                 ),
               ),
-            // Gradient overlay for image text visibility
-            if (widget.item.type == FolderItemType.image &&
+            // Gradient overlay for image/PDF text visibility
+            if ((widget.item.type == FolderItemType.image ||
+                    widget.item.type == FolderItemType.pdf) &&
                 widget.item.thumbnailPath != null)
               Positioned.fill(
                 child: Container(
@@ -1123,10 +1274,13 @@ class _ProjectCardState extends ConsumerState<_ProjectCard> {
                         ? Icons.folder_rounded
                         : widget.item.type == FolderItemType.image
                         ? Icons.image
+                        : widget.item.type == FolderItemType.pdf
+                        ? Icons.picture_as_pdf_rounded
                         : Icons.grid_view,
                     size: 48,
                     color:
-                        widget.item.type == FolderItemType.image &&
+                        (widget.item.type == FolderItemType.image ||
+                                widget.item.type == FolderItemType.pdf) &&
                             widget.item.thumbnailPath != null
                         ? Colors.white
                         : folderColor,
@@ -1138,7 +1292,8 @@ class _ProjectCardState extends ConsumerState<_ProjectCard> {
                       widget.item.name,
                       style: TextStyle(
                         color:
-                            widget.item.type == FolderItemType.image &&
+                            (widget.item.type == FolderItemType.image ||
+                                    widget.item.type == FolderItemType.pdf) &&
                                 widget.item.thumbnailPath != null
                             ? Colors.white
                             : Theme.of(context).textTheme.bodyLarge?.color,
@@ -1839,6 +1994,8 @@ class _FolderTrashScreenState extends State<FolderTrashScreen> {
         return Icons.image;
       case FolderItemType.canvas:
         return Icons.grid_view;
+      case FolderItemType.pdf:
+        return Icons.picture_as_pdf_rounded;
     }
   }
 

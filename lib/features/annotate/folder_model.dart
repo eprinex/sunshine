@@ -35,7 +35,7 @@ class FolderItem {
       final item = allItems[folderId];
       if (item == null || item.deletedAt != null) return;
 
-      if (item.type == FolderItemType.image) {
+      if (item.type == FolderItemType.image || item.type == FolderItemType.pdf) {
         images++;
         // Get measurement count from cache if available
         if (measurementCache != null && item.projectId != null) {
@@ -133,4 +133,5 @@ enum FolderItemType {
   folder,
   image,
   canvas,
+  pdf,
 }

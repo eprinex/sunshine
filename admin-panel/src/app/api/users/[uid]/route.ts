@@ -144,6 +144,43 @@ export async function GET(_req: NextRequest, { params }: Params) {
     }
     timeline.sort((a, b) => String(b.at).localeCompare(String(a.at)));
 
+    // Kullanıcının kampanya bildirim geçmişi
+    const campaignsSnap = await db
+      .collection("notification_campaigns")
+      .orderBy("createdAt", "desc")
+      .limit(40)
+      .get()
+      .catch(() => null);
+
+    const notifications: Array<Record<string, unknown>> = [];
+    if (campaignsSnap) {
+      for (const c of campaignsSnap.docs) {
+        const recipient = await c.ref.collection("recipients").doc(uid).get();
+        if (!recipient.exists) continue;
+        const cData = c.data();
+        const rData = recipient.data() || {};
+        notifications.push({
+          campaignId: c.id,
+          title: cData.title || "",
+          body: cData.body || "",
+          target: cData.target || "",
+          targetLabel: cData.targetLabel || "",
+          campaignCreatedAt:
+            cData.createdAt?.toDate?.()?.toISOString?.() || null,
+          status: rData.status || "unknown",
+          sentAt: rData.sentAt?.toDate?.()?.toISOString?.() || null,
+          receivedAt: rData.receivedAt?.toDate?.()?.toISOString?.() || null,
+          openedAt: rData.openedAt?.toDate?.()?.toISOString?.() || null,
+          openedFrom: rData.openedFrom || null,
+          tokenCount: rData.tokenCount ?? null,
+          fcmSuccess: rData.fcmSuccess ?? null,
+          fcmFailure: rData.fcmFailure ?? null,
+        });
+      }
+    }
+
+    const statsDoc = await db.collection("notification_user_stats").doc(uid).get();
+
     return Response.json({
       user: serializeDoc(userDoc.id, userDoc.data()!),
       auth: authUser,
@@ -160,6 +197,10 @@ export async function GET(_req: NextRequest, { params }: Params) {
         ? ticketsSnap.docs.map((d) => serializeDoc(d.id, d.data()))
         : [],
       timeline: timeline.slice(0, 40),
+      notifications,
+      notificationStats: statsDoc.exists
+        ? serializeDoc(statsDoc.id, statsDoc.data()!)
+        : null,
     });
   } catch (err) {
     return jsonError(err);

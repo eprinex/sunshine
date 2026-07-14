@@ -1,6 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
-enum TeamFolderItemType { folder, image, canvas, canvas3d }
+enum TeamFolderItemType { folder, image, canvas, canvas3d, pdf }
 
 class TeamFolderItem {
   final String id;
@@ -143,5 +143,6 @@ class TeamFolderItem {
   bool get isImage => type == TeamFolderItemType.image;
   bool get isCanvas => type == TeamFolderItemType.canvas;
   bool get isCanvas3d => type == TeamFolderItemType.canvas3d;
-  bool get isProject => isImage || isCanvas || isCanvas3d;
+  bool get isPdf => type == TeamFolderItemType.pdf;
+  bool get isProject => isImage || isCanvas || isCanvas3d || isPdf;
 }

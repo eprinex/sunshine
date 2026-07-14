@@ -21,6 +21,7 @@ import 'package:sunshine_life_hub/services/backup/debounce_timer.dart';
 import 'package:sunshine_life_hub/services/backup/offline_queue_manager.dart';
 import 'package:sunshine_life_hub/services/backup/backup_preferences.dart';
 import 'package:sunshine_life_hub/services/backup/backup_logger.dart';
+import 'package:sunshine_life_hub/services/backup/backup_run_tracker.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:uuid/uuid.dart';
 import 'package:intl/intl.dart';
@@ -180,9 +181,11 @@ class BackupService {
     }
   }
 
-  /// Full backup of all data
+  /// Full backup of all data.
+  /// [notifyUser] true ise ilerleme + tamamlandı yerel bildirimi gösterilir.
   Future<BackupResult> backupAll({
     required ProgressCallback onProgress,
+    bool notifyUser = false,
   }) async {
     if (_userId == null) {
       BackupLogger.error('Backup failed: User not authenticated');
@@ -191,11 +194,17 @@ class BackupService {
 
     BackupLogger.info('Starting full backup for user: $_userId');
     final startTime = DateTime.now();
+    if (notifyUser) {
+      await BackupRunTracker.instance.begin();
+    }
 
     try {
       // 1. Load all local data
       BackupLogger.info('Loading local projects');
       onProgress(ProgressInfo(operation: 'backup', current: 1, total: 10, currentItem: 'Loading projects'));
+      if (notifyUser) {
+        await BackupRunTracker.instance.updatePhase('Projeler hazırlanıyor…');
+      }
       
       // Load from FolderStorageService (primary storage used by UI)
       final folderService = FolderStorageService();
@@ -431,6 +440,12 @@ class BackupService {
 
       final duration = DateTime.now().difference(startTime);
       BackupLogger.info('Full backup completed successfully in ${duration.inSeconds}s');
+      if (notifyUser) {
+        await BackupRunTracker.instance.completeSuccess(
+          projectCount: metadata.projectCount,
+          photoCount: metadata.photoCount,
+        );
+      }
       return BackupResult.success(metadata, duration);
     } catch (e, stackTrace) {
       final duration = DateTime.now().difference(startTime);
@@ -444,6 +459,10 @@ class BackupService {
         errorMessage = 'Firebase Storage aktif deÄŸil. LÃ¼tfen Firebase Console\'dan Storage\'Ä± aktifleÅŸtirin.\n\nDetaylÄ± bilgi iÃ§in FIREBASE_SETUP_INSTRUCTIONS.md dosyasÄ±na bakÄ±n.';
       } else if (errorMessage.contains('permission') || errorMessage.contains('Permission')) {
         errorMessage = 'Yetki hatasÄ±. Firebase Security Rules\'larÄ±n doÄŸru yapÄ±landÄ±rÄ±ldÄ±ÄŸÄ±ndan emin olun.\n\nDetaylÄ± bilgi iÃ§in FIREBASE_SECURITY_RULES_DEPLOYMENT.md dosyasÄ±na bakÄ±n.';
+      }
+
+      if (notifyUser) {
+        await BackupRunTracker.instance.completeFailure(errorMessage);
       }
       
       return BackupResult.failure(errorMessage, duration);

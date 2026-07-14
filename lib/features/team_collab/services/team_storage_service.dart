@@ -14,6 +14,13 @@ class TeamStorageService {
     return await ref.getDownloadURL();
   }
 
+  Future<String> uploadPdf(String teamId, File file) async {
+    final fileName = '${_uuid.v4()}.pdf';
+    final ref = _storage.ref('teams/$teamId/pdfs/$fileName');
+    await ref.putFile(file);
+    return await ref.getDownloadURL();
+  }
+
   Future<String> uploadChatImage(String teamId, File file) async {
     final ext = file.path.split('.').last;
     final fileName = '${_uuid.v4()}.$ext';

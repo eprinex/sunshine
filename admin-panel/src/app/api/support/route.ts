@@ -50,6 +50,14 @@ export async function PATCH(req: NextRequest) {
 
     if (typeof body.status === "string") {
       updates.status = body.status;
+      if (body.status === "closed") {
+        updates.closedAt = FieldValue.serverTimestamp();
+        updates.closedBy = admin.uid;
+      }
+      if (body.status === "open") {
+        updates.closedAt = FieldValue.delete();
+        updates.closedBy = FieldValue.delete();
+      }
     }
 
     if (typeof body.priority === "string") {
@@ -57,9 +65,18 @@ export async function PATCH(req: NextRequest) {
     }
 
     if (typeof body.adminReply === "string" && body.adminReply.trim()) {
-      updates.adminReply = body.adminReply.trim();
+      const replyText = body.adminReply.trim();
+      updates.adminReply = replyText;
       updates.repliedAt = FieldValue.serverTimestamp();
       updates.status = body.status || "replied";
+
+      await ref.collection("messages").add({
+        senderId: admin.uid,
+        senderRole: "support",
+        senderName: "Destek",
+        text: replyText,
+        createdAt: FieldValue.serverTimestamp(),
+      });
 
       const uid = String(ticket.uid || "");
       if (uid && body.notify !== false) {
@@ -70,13 +87,14 @@ export async function PATCH(req: NextRequest) {
             token: String(token),
             notification: {
               title: "Destek yanıtı",
-              body: body.adminReply.trim().slice(0, 120),
+              body: replyText.slice(0, 120),
             },
             data: {
               type: "support_reply",
               ticketId,
               title: "Destek yanıtı",
-              body: body.adminReply.trim().slice(0, 120),
+              body: replyText.slice(0, 120),
+              payload: JSON.stringify({ type: "support_reply", ticketId }),
             },
           }).catch(() => null);
         }

@@ -135,6 +135,29 @@ class TeamFolderController extends Notifier<TeamFolderState> {
     );
   }
 
+  Future<void> createPdfProject(
+    String teamId,
+    String name,
+    String imageUrl, {
+    String? pdfUrl,
+    int pageIndex = 0,
+    int? pageCount,
+    DateTime? projectDate,
+    String? projectNote,
+  }) async {
+    await _service.createPdfProject(
+      teamId: teamId,
+      name: name,
+      imageUrl: imageUrl,
+      pdfUrl: pdfUrl,
+      pageIndex: pageIndex,
+      pageCount: pageCount,
+      parentId: state.currentParentId,
+      projectDate: projectDate,
+      projectNote: projectNote,
+    );
+  }
+
   Future<void> createCanvasProject(
     String teamId,
     String name, {

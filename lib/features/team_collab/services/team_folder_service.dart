@@ -104,6 +104,59 @@ class TeamFolderService {
     return item;
   }
 
+  Future<TeamFolderItem> createPdfProject({
+    required String teamId,
+    required String name,
+    required String imageUrl,
+    String? pdfUrl,
+    int pageIndex = 0,
+    int? pageCount,
+    String? parentId,
+    DateTime? projectDate,
+    String? projectNote,
+  }) async {
+    final uid = _currentUid;
+    if (uid == null) throw Exception('Giriş yapılmamış');
+
+    final projectDoc = _projectsRef(teamId).doc();
+    await projectDoc.set({
+      'name': name,
+      'type': 'pdf',
+      'imagePath': imageUrl,
+      if (pdfUrl != null) 'pdfPath': pdfUrl,
+      'pdfPageIndex': pageIndex,
+      if (pageCount != null) 'pdfPageCount': pageCount,
+      'createdAt': FieldValue.serverTimestamp(),
+      'createdBy': uid,
+      'annotations': [],
+      if (projectDate != null) 'projectDate': Timestamp.fromDate(projectDate),
+      if (projectNote != null) 'projectNote': projectNote,
+    });
+
+    final folderDoc = _foldersRef(teamId).doc();
+    final item = TeamFolderItem(
+      id: folderDoc.id,
+      teamId: teamId,
+      name: name,
+      type: TeamFolderItemType.pdf,
+      parentId: parentId,
+      createdAt: DateTime.now(),
+      createdBy: uid,
+      imagePath: imageUrl,
+      projectId: projectDoc.id,
+      projectDate: projectDate,
+      projectNote: projectNote,
+    );
+    await folderDoc.set(item.toFirestore());
+
+    if (parentId != null) {
+      await _foldersRef(teamId).doc(parentId).update({
+        'childIds': FieldValue.arrayUnion([folderDoc.id]),
+      });
+    }
+    return item;
+  }
+
   Future<TeamFolderItem> createCanvas3dProject({
     required String teamId,
     required String name,

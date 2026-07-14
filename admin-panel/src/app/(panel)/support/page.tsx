@@ -227,10 +227,16 @@ function SupportClient() {
                   value={reply}
                   onChange={(e) => setReply(e.target.value)}
                   className="min-h-28 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2"
-                  placeholder="Kullanıcıya yanıt..."
+                  placeholder="Kullanıcıya yanıt (sohbete eklenir)..."
+                  disabled={selected.status === "closed"}
                 />
                 <div className="flex flex-wrap gap-2">
-                  <PrimaryButton type="submit">Yanıtla + FCM</PrimaryButton>
+                  <PrimaryButton
+                    type="submit"
+                    disabled={selected.status === "closed"}
+                  >
+                    Yanıtla + FCM
+                  </PrimaryButton>
                   <PrimaryButton
                     onClick={() => updateTicket({ status: "closed" })}
                   >
@@ -242,6 +248,12 @@ function SupportClient() {
                     Yeniden aç
                   </PrimaryButton>
                 </div>
+                {selected.status === "closed" && (
+                  <p className="text-xs text-orange-300">
+                    Talep kapalı — kullanıcı uygulamada yazamaz. Yeniden açarak
+                    sohbeti devam ettirebilirsiniz.
+                  </p>
+                )}
               </form>
             </div>
           )}

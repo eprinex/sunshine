@@ -36,6 +36,20 @@ type UserDetail = {
   }>;
   conversations: Array<Record<string, unknown>>;
   timeline: Array<{ at: string; label: string; detail?: string }>;
+  notifications?: Array<{
+    campaignId: string;
+    title: string;
+    body: string;
+    target?: string;
+    targetLabel?: string;
+    campaignCreatedAt?: string | null;
+    status: string;
+    sentAt?: string | null;
+    receivedAt?: string | null;
+    openedAt?: string | null;
+    openedFrom?: string | null;
+  }>;
+  notificationStats?: Record<string, unknown> | null;
 };
 
 export default function UserDetailPage() {
@@ -48,9 +62,9 @@ export default function UserDetailPage() {
   const [addTeamId, setAddTeamId] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<"profile" | "teams" | "folders" | "chat" | "timeline">(
-    "profile",
-  );
+  const [tab, setTab] = useState<
+    "profile" | "teams" | "folders" | "chat" | "timeline" | "notifications"
+  >("profile");
 
   async function load() {
     const r = await fetch(`/api/users/${uid}`);
@@ -127,6 +141,7 @@ export default function UserDetailPage() {
 
   const tabs = [
     { id: "profile" as const, label: "Profil" },
+    { id: "notifications" as const, label: `Bildirimler (${data?.notifications?.length ?? 0})` },
     { id: "timeline" as const, label: "Zaman çizelgesi" },
     { id: "teams" as const, label: `Takımlar (${data?.teams?.length ?? 0})` },
     { id: "folders" as const, label: "Klasörler" },
@@ -236,6 +251,105 @@ export default function UserDetailPage() {
               <PrimaryButton type="submit">Üye olarak ekle</PrimaryButton>
             </form>
           </Card>
+        </div>
+      )}
+
+      {tab === "notifications" && (
+        <div className="space-y-4">
+          <Card>
+            <h2 className="mb-2 font-medium">Özet</h2>
+            <dl className="grid gap-2 text-sm text-slate-300 sm:grid-cols-3">
+              <div>
+                Gönderilen (kayıt):{" "}
+                <span className="text-white">
+                  {data?.notifications?.length ?? 0}
+                </span>
+              </div>
+              <div>
+                Alındı (istatistik):{" "}
+                <span className="text-sky-300">
+                  {String(data?.notificationStats?.totalReceived ?? "—")}
+                </span>
+              </div>
+              <div>
+                Okundu (istatistik):{" "}
+                <span className="text-teal-300">
+                  {String(data?.notificationStats?.totalOpened ?? "—")}
+                </span>
+              </div>
+            </dl>
+          </Card>
+          <Table
+            headers={[
+              "Başlık",
+              "Durum",
+              "Gönderildi",
+              "Alındı",
+              "Okundu",
+              "Kaynak",
+            ]}
+          >
+            {(data?.notifications || []).map((n) => {
+              const statusClass =
+                n.status === "opened"
+                  ? "text-teal-300"
+                  : n.status === "received"
+                    ? "text-sky-300"
+                    : n.status === "sent"
+                      ? "text-amber-300"
+                      : n.status === "failed" || n.status === "no_token"
+                        ? "text-red-300"
+                        : "text-slate-400";
+              const statusLabel =
+                n.status === "opened"
+                  ? "okundu"
+                  : n.status === "received"
+                    ? "alındı"
+                    : n.status === "sent"
+                      ? "gönderildi"
+                      : n.status === "no_token"
+                        ? "token yok"
+                        : n.status === "failed"
+                          ? "hata"
+                          : n.status;
+              return (
+                <tr key={n.campaignId}>
+                  <td className="max-w-xs px-3 py-2">
+                    <div className="font-medium text-slate-100">{n.title}</div>
+                    <div className="truncate text-xs text-slate-500">
+                      {n.body}
+                    </div>
+                  </td>
+                  <td className={`px-3 py-2 text-sm ${statusClass}`}>
+                    {statusLabel}
+                  </td>
+                  <td className="px-3 py-2 text-xs text-slate-400">
+                    {n.sentAt
+                      ? new Date(n.sentAt).toLocaleString("tr-TR")
+                      : "—"}
+                  </td>
+                  <td className="px-3 py-2 text-xs text-slate-400">
+                    {n.receivedAt
+                      ? new Date(n.receivedAt).toLocaleString("tr-TR")
+                      : "—"}
+                  </td>
+                  <td className="px-3 py-2 text-xs text-slate-400">
+                    {n.openedAt
+                      ? new Date(n.openedAt).toLocaleString("tr-TR")
+                      : "—"}
+                  </td>
+                  <td className="px-3 py-2 text-xs text-slate-500">
+                    {n.openedFrom || "—"}
+                  </td>
+                </tr>
+              );
+            })}
+          </Table>
+          {!data?.notifications?.length && (
+            <div className="text-sm text-slate-500">
+              Bu kullanıcıya kayıtlı kampanya bildirimi yok.
+            </div>
+          )}
         </div>
       )}
 

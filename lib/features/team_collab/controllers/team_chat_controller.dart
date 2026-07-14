@@ -62,11 +62,18 @@ class TeamChatController extends Notifier<TeamChatState> {
     );
   }
 
-  Future<void> sendText(String text) async {
+  Future<void> sendText(
+    String text, {
+    List<ChatMention> mentions = const [],
+  }) async {
     if (_currentTeamId == null || text.trim().isEmpty || state.isSending) return;
     state = state.copyWith(isSending: true);
     try {
-      await _chatService.sendTextMessage(_currentTeamId!, text.trim());
+      await _chatService.sendTextMessage(
+        _currentTeamId!,
+        text.trim(),
+        mentions: mentions,
+      );
       state = state.copyWith(isSending: false);
     } catch (e) {
       state = state.copyWith(error: e.toString(), isSending: false);

@@ -18,6 +18,9 @@ class ProjectItem {
   final String? imagePath;
   final DateTime createdAt;
   final String? description;
+  final String? pdfPath;
+  final int? pdfPageIndex;
+  final int? pdfPageCount;
 
   const ProjectItem({
     required this.id,
@@ -26,10 +29,13 @@ class ProjectItem {
     this.imagePath,
     required this.createdAt,
     this.description,
+    this.pdfPath,
+    this.pdfPageIndex,
+    this.pdfPageCount,
   });
 }
 
-enum ProjectType { image, canvas }
+enum ProjectType { image, canvas, pdf }
 
 class AnnotationStorageService {
   static DateTime? _lastBackupScheduleAt;
@@ -69,6 +75,9 @@ class AnnotationStorageService {
         'type': project.type.name,
         'imagePath': project.imagePath,
         'createdAt': project.createdAt.toIso8601String(),
+        if (project.pdfPath != null) 'pdfPath': project.pdfPath,
+        if (project.pdfPageIndex != null) 'pdfPageIndex': project.pdfPageIndex,
+        if (project.pdfPageCount != null) 'pdfPageCount': project.pdfPageCount,
       },
       'annotations': annotations.map((a) => a.toJson()).toList(),
       'editLocked': locked,
@@ -169,9 +178,15 @@ class AnnotationStorageService {
       final project = ProjectItem(
         id: projectData['id'],
         name: sanitizedProjectName,
-        type: ProjectType.values.firstWhere((e) => e.name == projectData['type']),
+        type: ProjectType.values.firstWhere(
+          (e) => e.name == projectData['type'],
+          orElse: () => ProjectType.image,
+        ),
         imagePath: projectData['imagePath'],
         createdAt: DateTime.parse(projectData['createdAt']),
+        pdfPath: projectData['pdfPath'] as String?,
+        pdfPageIndex: projectData['pdfPageIndex'] as int?,
+        pdfPageCount: projectData['pdfPageCount'] as int?,
       );
       
       final annotationsData = data['annotations'] as List;
@@ -243,9 +258,15 @@ class AnnotationStorageService {
           projects.add(ProjectItem(
             id: projectData['id'],
             name: sanitizeDisplayText(projectData['name'] as String),
-            type: ProjectType.values.firstWhere((e) => e.name == projectData['type']),
+            type: ProjectType.values.firstWhere(
+              (e) => e.name == projectData['type'],
+              orElse: () => ProjectType.image,
+            ),
             imagePath: projectData['imagePath'],
             createdAt: DateTime.parse(projectData['createdAt']),
+            pdfPath: projectData['pdfPath'] as String?,
+            pdfPageIndex: projectData['pdfPageIndex'] as int?,
+            pdfPageCount: projectData['pdfPageCount'] as int?,
           ));
         } catch (e) {
           BackupLogger.error('Error reading project file ${file.path}', e);

@@ -7,6 +7,7 @@ import 'package:uuid/uuid.dart';
 import 'package:sunshine_life_hub/core/utils/text_sanitizer.dart';
 import 'package:sunshine_life_hub/features/annotate/folder_model.dart';
 import 'package:sunshine_life_hub/features/annotate/annotation_storage_service.dart';
+import 'package:sunshine_life_hub/features/annotate/services/pdf_page_renderer.dart';
 import 'package:sunshine_life_hub/services/backup/firestore_service.dart';
 import 'package:sunshine_life_hub/services/backup/storage_service.dart';
 import 'package:sunshine_life_hub/services/backup/backup_logger.dart';
@@ -128,6 +129,50 @@ class FolderStorageService {
       parentId: parentId,
       createdAt: DateTime.now(),
       imagePath: copiedPath,
+      projectId: projectId,
+    );
+    items[id] = item;
+    if (parentId != null && items.containsKey(parentId)) {
+      final parent = items[parentId]!;
+      items[parentId] = parent.copyWith(childIds: [...parent.childIds, id]);
+    }
+    await saveAll(items);
+    return item;
+  }
+
+  Future<FolderItem> createPdfProject({
+    required String name,
+    String? parentId,
+    required File pdfFile,
+    int pageIndex = 0,
+  }) async {
+    final render = await PdfPageRenderer.renderPage(
+      pdfFile: pdfFile,
+      pageIndex: pageIndex,
+    );
+    final items = await loadAll();
+    final projectId = _uuid.v4();
+    final safeName = sanitizeDisplayText(name);
+    final project = ProjectItem(
+      id: projectId,
+      name: safeName,
+      type: ProjectType.pdf,
+      imagePath: render.imagePath,
+      createdAt: DateTime.now(),
+      pdfPath: render.pdfPath,
+      pdfPageIndex: render.pageIndex,
+      pdfPageCount: render.pageCount,
+    );
+    await _storage.saveProject(project, const []);
+
+    final id = _uuid.v4();
+    final item = FolderItem(
+      id: id,
+      name: safeName,
+      type: FolderItemType.pdf,
+      parentId: parentId,
+      createdAt: DateTime.now(),
+      imagePath: render.imagePath,
       projectId: projectId,
     );
     items[id] = item;

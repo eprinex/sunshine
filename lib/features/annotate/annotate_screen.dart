@@ -129,8 +129,9 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
       }
       _updateImageBounds();
     });
-    // Load image if this is an image project
-    if (widget.projectItem.type == ProjectType.image &&
+    // Load image if this is an image or PDF (rendered page) project
+    if ((widget.projectItem.type == ProjectType.image ||
+            widget.projectItem.type == ProjectType.pdf) &&
         widget.projectItem.imagePath != null) {
       final path = widget.projectItem.imagePath!;
       if (path.startsWith('http://') || path.startsWith('https://')) {
@@ -1352,34 +1353,40 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
                       ),
                     );
                   if (_imageUrl != null) {
-                    return Image.network(
-                      _imageUrl!,
-                      fit: BoxFit.contain,
-                      loadingBuilder: (context, child, loadingProgress) {
-                        if (loadingProgress == null) return child;
-                        return Center(
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              CircularProgressIndicator(
-                                value: loadingProgress.expectedTotalBytes != null
-                                    ? loadingProgress.cumulativeBytesLoaded /
-                                        loadingProgress.expectedTotalBytes!
-                                    : null,
-                              ),
-                              const SizedBox(height: 12),
-                              const Text('Resim yükleniyor...'),
-                            ],
-                          ),
-                        );
-                      },
-                      errorBuilder: (context, error, stackTrace) => errorWidget,
+                    return ColoredBox(
+                      color: Colors.white,
+                      child: Image.network(
+                        _imageUrl!,
+                        fit: BoxFit.contain,
+                        loadingBuilder: (context, child, loadingProgress) {
+                          if (loadingProgress == null) return child;
+                          return Center(
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                CircularProgressIndicator(
+                                  value: loadingProgress.expectedTotalBytes != null
+                                      ? loadingProgress.cumulativeBytesLoaded /
+                                          loadingProgress.expectedTotalBytes!
+                                      : null,
+                                ),
+                                const SizedBox(height: 12),
+                                const Text('Resim yükleniyor...'),
+                              ],
+                            ),
+                          );
+                        },
+                        errorBuilder: (context, error, stackTrace) => errorWidget,
+                      ),
                     );
                   }
-                  return Image.file(
-                    _image!,
-                    fit: BoxFit.contain,
-                    errorBuilder: (context, error, stackTrace) => errorWidget,
+                  return ColoredBox(
+                    color: Colors.white,
+                    child: Image.file(
+                      _image!,
+                      fit: BoxFit.contain,
+                      errorBuilder: (context, error, stackTrace) => errorWidget,
+                    ),
                   );
                 },
               ),

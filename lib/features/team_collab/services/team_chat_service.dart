@@ -18,7 +18,11 @@ class TeamChatService {
             snap.docs.map((d) => ChatMessage.fromFirestore(d)).toList());
   }
 
-  Future<void> sendTextMessage(String teamId, String text) async {
+  Future<void> sendTextMessage(
+    String teamId,
+    String text, {
+    List<ChatMention> mentions = const [],
+  }) async {
     final user = _auth.currentUser;
     if (user == null) throw Exception('Giriş yapılmamış');
     await _chatRef(teamId).add({
@@ -28,6 +32,8 @@ class TeamChatService {
       'text': text,
       'type': ChatMessageType.text.name,
       'createdAt': FieldValue.serverTimestamp(),
+      if (mentions.isNotEmpty)
+        'mentions': mentions.map((m) => m.toMap()).toList(),
     });
   }
 

@@ -13,6 +13,8 @@ import 'package:sunshine_life_hub/features/annotate/folder_storage_service.dart'
 import 'package:sunshine_life_hub/services/backup/firestore_service.dart';
 import 'package:sunshine_life_hub/features/work/controllers/task_controller.dart';
 import 'package:sunshine_life_hub/services/backup/backup_preferences.dart';
+import 'package:sunshine_life_hub/services/backup/backup_run_tracker.dart';
+import 'dart:async';
 
 class BackupScreen extends ConsumerStatefulWidget {
   const BackupScreen({super.key});
@@ -75,6 +77,11 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       return;
     }
 
+    if (BackupRunTracker.instance.isRunning || _isLoading) {
+      _showSnackBar('Yedekleme zaten devam ediyor…', isError: true);
+      return;
+    }
+
     // Güvenlik Kontrolü: 0 proje varken yedekleme yapıp bulutu silmeyi engelle
     final folderService = FolderStorageService();
     final localProjects = await folderService.loadAll();
@@ -113,13 +120,49 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       }
     }
 
+    if (!mounted) return;
+    final proceed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Arka planda yedekleme'),
+        content: const Text(
+          'Yedekleme arka planda sürer; bu sayfadan çıkabilirsiniz.\n\n'
+          'Uygulamayı tamamen kapatırsanız (görev yöneticisinden silerseniz) '
+          'yedekleme durabilir.\n\n'
+          'Bitince “Yedekleme tamamlandı” bildirimi gelecek.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('İptal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Yedeklemeyi başlat'),
+          ),
+        ],
+      ),
+    );
+    if (proceed != true || !mounted) return;
+
     setState(() {
       _isLoading = true;
       _currentProgress = null;
     });
 
+    _showSnackBar(
+      'Yedekleme arka planda başladı. Bitince bildirim gelecek.',
+      isError: false,
+    );
+
+    // Sayfa kapanmış olsa da devam etsin
+    unawaited(_runBackupInBackground());
+  }
+
+  Future<void> _runBackupInBackground() async {
     try {
       final result = await _backupService!.backupAll(
+        notifyUser: true,
         onProgress: (progress) {
           if (mounted) {
             setState(() => _currentProgress = progress);
@@ -145,6 +188,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
         _showSnackBar('Yedekleme başarısız: ${result.errorMessage}', isError: true);
       }
     } catch (e) {
+      await BackupRunTracker.instance.completeFailure(e.toString());
       if (!mounted) return;
       setState(() {
         _isLoading = false;
@@ -359,12 +403,58 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return PopScope(
+      canPop: !_isLoading,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop || !_isLoading) return;
+        final leave = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Yedekleme sürüyor'),
+            content: const Text(
+              'Sayfadan çıkabilirsiniz; yedekleme arka planda devam eder.\n\n'
+              'Uygulamayı tamamen kapatmayın — bitince bildirim gelecek.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Sayfada kal'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('Çık (arka planda sürsün)'),
+              ),
+            ],
+          ),
+        );
+        if (leave == true && context.mounted) {
+          Navigator.of(context).pop();
+        }
+      },
+      child: Scaffold(
       appBar: AppBar(
         title: const Text('Yedekleme ve Geri Yükleme'),
       ),
       body: _isLoading && _currentProgress != null
-          ? BackupProgressIndicator(progress: _currentProgress!)
+          ? Column(
+              children: [
+                Expanded(
+                  child: BackupProgressIndicator(progress: _currentProgress!),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                  child: Text(
+                    'Arka planda yedekleniyor. Sayfadan çıkabilirsiniz; '
+                    'uygulamayı tamamen kapatmayın. Bitince bildirim gelecek.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      height: 1.35,
+                    ),
+                  ),
+                ),
+              ],
+            )
           : _isLoading
               ? const Center(child: CircularProgressIndicator())
               : ListView(
@@ -551,6 +641,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                     ),
                   ],
                 ),
+      ),
     );
   }
 

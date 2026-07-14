@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:go_router/go_router.dart';
+import 'package:sunshine_life_hub/services/notifications/notification_tracking_service.dart';
 
 /// Routes notification taps to the correct in-app screen.
 class NotificationRouter {
@@ -56,12 +57,26 @@ class NotificationRouter {
         return;
       }
 
+      final campaignId = NotificationTrackingService.campaignIdFromMap(data);
+      if (campaignId != null) {
+        unawaited(
+          NotificationTrackingService.instance
+              .markOpened(campaignId, from: 'local_tap'),
+        );
+      }
+
       final type = data['type'] as String?;
       switch (type) {
         case 'team_chat':
+        case 'team_chat_mention':
           final teamId = data['teamId'] as String?;
           if (teamId == null) return;
           router.push('/team-collaboration?teamId=$teamId&tab=1');
+          return;
+        case 'team_file':
+          final teamId = data['teamId'] as String?;
+          if (teamId == null) return;
+          router.push('/team-collaboration?teamId=$teamId&tab=0');
           return;
         case 'dm':
           final teamId = data['teamId'] as String?;
@@ -76,8 +91,23 @@ class NotificationRouter {
           if (teamId == null) return;
           router.push('/team-collaboration?teamId=$teamId&tab=2');
           return;
+        case 'support_reply':
+          final ticketId = data['ticketId'] as String?;
+          if (ticketId == null || ticketId.isEmpty) {
+            router.push('/support');
+            return;
+          }
+          router.push('/support/ticket/$ticketId');
+          return;
         case 'share':
           router.push('/incoming-shares');
+          return;
+        case 'backup_complete':
+        case 'backup_progress':
+          router.push('/backup');
+          return;
+        case 'admin_broadcast':
+        case 'admin_support':
           return;
         default:
           final route = data['route'] as String?;

@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
@@ -9,6 +10,7 @@ import 'package:sunshine_life_hub/features/team_collab/models/team_folder_item.d
 import 'package:sunshine_life_hub/features/team_collab/models/team_model.dart';
 import 'package:sunshine_life_hub/features/team_collab/services/team_storage_service.dart';
 import 'package:sunshine_life_hub/features/team_collab/screens/team_draw_screen.dart';
+import 'package:sunshine_life_hub/features/annotate/services/pdf_page_renderer.dart';
 
 import 'package:sunshine_life_hub/features/team_collab/widgets/team_folder_dialogs.dart';
 
@@ -100,6 +102,11 @@ class TeamFolderScreen extends ConsumerWidget {
                   icon: const Icon(Icons.image),
                   label: const Text('Resim'),
                 ),
+                OutlinedButton.icon(
+                  onPressed: () => _pickPdfProject(context, ref),
+                  icon: const Icon(Icons.picture_as_pdf_rounded),
+                  label: const Text('PDF'),
+                ),
               ],
             ),
           ),
@@ -121,7 +128,7 @@ class TeamFolderScreen extends ConsumerWidget {
           if (canEdit) ...[
             const SizedBox(height: 16),
             Text(
-              'Klasör, kanvas veya resim ekleyin',
+              'Klasör, kanvas, resim veya PDF ekleyin',
               style: TextStyle(fontSize: 14, color: Colors.grey.shade500),
             ),
           ],
@@ -247,6 +254,139 @@ class TeamFolderScreen extends ConsumerWidget {
     }
   }
 
+  Future<void> _pickPdfProject(BuildContext context, WidgetRef ref) async {
+    final picked = await FilePicker.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: const ['pdf'],
+      withData: false,
+    );
+    if (picked == null || picked.files.isEmpty) return;
+    final path = picked.files.single.path;
+    if (path == null) return;
+    final pdfFile = File(path);
+
+    var pageIndex = 0;
+    var pageCount = 1;
+    try {
+      pageCount = await PdfPageRenderer.countPages(pdfFile);
+      if (!context.mounted) return;
+      if (pageCount > 1) {
+        final selected = await showDialog<int>(
+          context: context,
+          builder: (ctx) {
+            var current = 0;
+            return StatefulBuilder(
+              builder: (ctx, setLocal) => AlertDialog(
+                title: const Text('Sayfa seç'),
+                content: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text('Bu PDF $pageCount sayfa. Ölçüm tek sayfa üzerinde yapılır.'),
+                    const SizedBox(height: 12),
+                    DropdownButton<int>(
+                      value: current,
+                      isExpanded: true,
+                      items: [
+                        for (var i = 0; i < pageCount; i++)
+                          DropdownMenuItem(
+                            value: i,
+                            child: Text('Sayfa ${i + 1}'),
+                          ),
+                      ],
+                      onChanged: (v) => setLocal(() => current = v ?? 0),
+                    ),
+                  ],
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    child: const Text('İptal'),
+                  ),
+                  FilledButton(
+                    onPressed: () => Navigator.pop(ctx, current),
+                    child: const Text('Devam'),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+        if (selected == null) return;
+        pageIndex = selected;
+      }
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('PDF okunamadı: $e'), backgroundColor: Colors.red),
+      );
+      return;
+    }
+
+    if (!context.mounted) return;
+    final input = await showCreateTeamProjectDialog(
+      context,
+      title: 'Yeni PDF Projesi',
+    );
+    if (input == null) return;
+    if (!context.mounted) return;
+
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const AlertDialog(
+        content: Row(
+          children: [
+            CircularProgressIndicator(),
+            SizedBox(width: 16),
+            Expanded(child: Text('PDF işleniyor ve yükleniyor...')),
+          ],
+        ),
+      ),
+    );
+
+    try {
+      final render = await PdfPageRenderer.renderPage(
+        pdfFile: pdfFile,
+        pageIndex: pageIndex,
+      );
+      final storage = TeamStorageService();
+      final imageUrl = await storage.uploadImage(teamId, File(render.imagePath));
+      final pdfUrl = await storage.uploadPdf(teamId, File(render.pdfPath));
+
+      await ref.read(teamFolderControllerProvider.notifier).createPdfProject(
+            teamId,
+            input.name,
+            imageUrl,
+            pdfUrl: pdfUrl,
+            pageIndex: render.pageIndex,
+            pageCount: render.pageCount,
+            projectDate: input.date,
+            projectNote: input.note,
+          );
+
+      if (context.mounted) {
+        Navigator.pop(context);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('PDF başarıyla eklendi'),
+            backgroundColor: Colors.green,
+          ),
+        );
+      }
+    } catch (e) {
+      if (context.mounted) {
+        Navigator.pop(context);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('PDF yüklenemedi: $e'),
+            backgroundColor: Colors.red,
+            duration: const Duration(seconds: 5),
+          ),
+        );
+      }
+    }
+  }
+
 }
 
 class _FolderItemCard extends ConsumerWidget {
@@ -270,12 +410,16 @@ class _FolderItemCard extends ConsumerWidget {
         ? Icons.folder_rounded
         : item.isCanvas
             ? Icons.draw_rounded
-            : Icons.image_rounded;
+            : item.isPdf
+                ? Icons.picture_as_pdf_rounded
+                : Icons.image_rounded;
     final iconColor = item.isFolder && item.colorValue != null
         ? Color(item.colorValue!)
         : item.isCanvas
             ? const Color(0xFF6366F1)
-            : const Color(0xFF10B981);
+            : item.isPdf
+                ? const Color(0xFFEF4444)
+                : const Color(0xFF10B981);
 
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
@@ -361,6 +505,10 @@ class _FolderItemCard extends ConsumerWidget {
     final parts = <String>[
       if (item.isCanvas)
         '2D kanvas'
+      else if (item.isPdf)
+        'PDF projesi'
+      else if (item.isCanvas3d)
+        '3D kanvas'
       else
         'Resim projesi',
     ];

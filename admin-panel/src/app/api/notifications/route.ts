@@ -4,16 +4,126 @@ import {
   jsonError,
   AuthError,
 } from "@/lib/auth";
-import { adminDb, adminMessaging } from "@/lib/firebase-admin";
+import { adminDb } from "@/lib/firebase-admin";
 import { serializeDoc } from "@/lib/serialize";
 import { writeAuditLog } from "@/lib/audit";
+import {
+  allTokenUids,
+  resolveUidFromTokenDoc,
+  teamMemberUids,
+} from "@/lib/fcm-send";
+import { createAndSendCampaign } from "@/lib/notification-tracking";
 
 export async function GET() {
   try {
     await requireAdminFromCookies();
-    const snap = await adminDb().collection("fcm_tokens").limit(300).get();
+    const [tokenSnap, userSnap, statsSnap] = await Promise.all([
+      adminDb().collection("fcm_tokens").limit(500).get(),
+      adminDb().collection("users").limit(300).get(),
+      adminDb().collection("notification_user_stats").limit(300).get(),
+    ]);
+
+    const usersById = new Map(
+      userSnap.docs.map((d) => [d.id, serializeDoc(d.id, d.data())]),
+    );
+    const statsById = new Map(
+      statsSnap.docs.map((d) => [d.id, serializeDoc(d.id, d.data())]),
+    );
+
+    type Device = {
+      docId: string;
+      token?: string;
+      platform?: string;
+      updatedAt?: string;
+    };
+
+    const byUid = new Map<
+      string,
+      {
+        uid: string;
+        displayName?: string;
+        email?: string;
+        username?: string;
+        devices: Device[];
+        hasToken: boolean;
+        totalSent?: number;
+        totalOpened?: number;
+        lastTitle?: string;
+        lastSentAt?: string;
+        lastOpenedAt?: string;
+        lastStatus?: string;
+      }
+    >();
+
+    for (const d of tokenSnap.docs) {
+      const data = d.data();
+      const uid = resolveUidFromTokenDoc(d.id, data);
+      const user = usersById.get(uid);
+      const stats = statsById.get(uid);
+      const existing = byUid.get(uid) || {
+        uid,
+        displayName: user?.displayName as string | undefined,
+        email: user?.email as string | undefined,
+        username: user?.username as string | undefined,
+        devices: [] as Device[],
+        hasToken: false,
+        totalSent: Number(stats?.totalSent || 0),
+        totalOpened: Number(stats?.totalOpened || 0),
+        lastTitle: stats?.lastTitle as string | undefined,
+        lastSentAt: stats?.lastSentAt as string | undefined,
+        lastOpenedAt: stats?.lastOpenedAt as string | undefined,
+        lastStatus: stats?.lastStatus as string | undefined,
+      };
+      if (!existing.displayName && user?.displayName) {
+        existing.displayName = user.displayName as string;
+      }
+      if (!existing.email && user?.email) {
+        existing.email = user.email as string;
+      }
+      if (!existing.username && user?.username) {
+        existing.username = user.username as string;
+      }
+      const token = String(data.token || "");
+      existing.devices.push({
+        docId: d.id,
+        token: token || undefined,
+        platform: data.platform ? String(data.platform) : undefined,
+        updatedAt:
+          data.updatedAt?.toDate?.()?.toISOString?.() ||
+          (typeof data.updatedAt === "string" ? data.updatedAt : undefined),
+      });
+      if (token) existing.hasToken = true;
+      byUid.set(uid, existing);
+    }
+
+    for (const [id, user] of usersById) {
+      if (byUid.has(id)) continue;
+      const stats = statsById.get(id);
+      byUid.set(id, {
+        uid: id,
+        displayName: user.displayName as string | undefined,
+        email: user.email as string | undefined,
+        username: user.username as string | undefined,
+        devices: [],
+        hasToken: false,
+        totalSent: Number(stats?.totalSent || 0),
+        totalOpened: Number(stats?.totalOpened || 0),
+        lastTitle: stats?.lastTitle as string | undefined,
+        lastSentAt: stats?.lastSentAt as string | undefined,
+        lastOpenedAt: stats?.lastOpenedAt as string | undefined,
+        lastStatus: stats?.lastStatus as string | undefined,
+      });
+    }
+
+    const recipients = [...byUid.values()].sort((a, b) => {
+      const an = (a.displayName || a.email || a.uid).toLowerCase();
+      const bn = (b.displayName || b.email || b.uid).toLowerCase();
+      return an.localeCompare(bn, "tr");
+    });
+
     return Response.json({
-      tokens: snap.docs.map((d) => serializeDoc(d.id, d.data())),
+      recipients,
+      tokens: tokenSnap.docs.map((d) => serializeDoc(d.id, d.data())),
     });
   } catch (err) {
     return jsonError(err);
@@ -24,36 +134,79 @@ export async function POST(req: NextRequest) {
   try {
     const admin = await requireAdminFromCookies();
     const body = await req.json();
-    const uid = String(body.uid || "").trim();
-    const title = String(body.title || "Destek").trim();
+    const title = String(body.title || "Sunshine").trim() || "Sunshine";
     const bodyText = String(body.body || "").trim();
-    if (!uid || !bodyText) throw new AuthError("uid and body required", 400);
+    if (!bodyText) throw new AuthError("body required", 400);
 
-    const tokenDoc = await adminDb().collection("fcm_tokens").doc(uid).get();
-    if (!tokenDoc.exists) throw new AuthError("FCM token not found", 404);
-    const token = String(tokenDoc.data()?.token || "");
-    if (!token) throw new AuthError("Empty FCM token", 404);
+    const target = String(body.target || "user").trim() as
+      | "user"
+      | "users"
+      | "team"
+      | "all";
+    let uids: string[] = [];
+    let targetLabel: string = target;
 
-    const result = await adminMessaging().send({
-      token,
-      notification: { title, body: bodyText },
-      data: {
-        type: "admin_support",
-        title,
-        body: bodyText,
-      },
+    if (target === "user" || (!body.target && body.uid)) {
+      const uid = String(body.uid || "").trim();
+      if (!uid) throw new AuthError("uid required", 400);
+      uids = [uid];
+      targetLabel = `user:${uid}`;
+    } else if (target === "users") {
+      const raw = Array.isArray(body.uids) ? body.uids : [];
+      uids = raw
+        .map((u: unknown) => resolveUidFromTokenDoc(String(u || "").trim()))
+        .filter(Boolean);
+      if (!uids.length) throw new AuthError("uids required", 400);
+      targetLabel = `users:${uids.length}`;
+    } else if (target === "team") {
+      const teamId = String(body.teamId || "").trim();
+      if (!teamId) throw new AuthError("teamId required", 400);
+      uids = await teamMemberUids(teamId);
+      if (!uids.length) throw new AuthError("Takımda üye yok", 404);
+      const teamDoc = await adminDb().collection("teams").doc(teamId).get();
+      targetLabel = `team:${teamDoc.data()?.name || teamId}`;
+    } else if (target === "all") {
+      uids = await allTokenUids();
+      if (!uids.length) throw new AuthError("Kayıtlı cihaz yok", 404);
+      targetLabel = "all";
+    } else {
+      throw new AuthError("target geçersiz (user|users|team|all)", 400);
+    }
+
+    const result = await createAndSendCampaign({
+      actorUid: admin.uid,
+      actorEmail: admin.email,
+      title,
+      body: bodyText,
+      target,
+      targetLabel,
+      uids,
     });
+
+    if (!result.tokens) {
+      throw new AuthError("Seçilen kullanıcıların FCM tokenı yok", 404);
+    }
 
     await writeAuditLog({
       actorUid: admin.uid,
       actorEmail: admin.email,
       action: "notification.send",
-      resource: "fcm_tokens",
-      resourceId: uid,
-      details: { title, body: bodyText, messageId: result },
+      resource: "notification_campaigns",
+      resourceId: result.campaignId,
+      details: {
+        title,
+        body: bodyText,
+        target,
+        targetLabel,
+        ...result,
+      },
     });
 
-    return Response.json({ ok: true, messageId: result });
+    return Response.json({
+      ok: true,
+      target,
+      ...result,
+    });
   } catch (err) {
     return jsonError(err);
   }

@@ -13,13 +13,22 @@ import 'package:sunshine_life_hub/firebase_options.dart';
 import 'package:sunshine_life_hub/services/notifications/chat_notification_listener.dart';
 import 'package:sunshine_life_hub/services/notifications/notification_inbox.dart';
 import 'package:sunshine_life_hub/services/notifications/notification_router.dart';
+import 'package:sunshine_life_hub/services/notifications/notification_tracking_service.dart';
 
 @pragma('vm:entry-point')
 Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+  // Auth / prefs ile alındı işaretle (arka planda currentUser null olabilir).
+  final campaignId =
+      NotificationTrackingService.campaignIdFromMap(message.data);
+  if (campaignId != null) {
+    await NotificationTrackingService.instance.markReceived(campaignId);
+  }
   // Eski FCM (notification payload): sistem zaten göstermiştir → tekrar gösterme.
   // Yeni data-only FCM: burada tek yerel bildirim göster.
-  if (message.notification != null) return;
+  if (message.notification != null) {
+    return;
+  }
   await PushNotificationService.showFromRemoteMessage(message);
 }
 
@@ -74,6 +83,11 @@ class PushNotificationService {
 
     // Bildirime tıklama → sadece yönlendir, ASLA yeniden bildirim gösterme.
     FirebaseMessaging.onMessageOpenedApp.listen((message) {
+      final campaignId =
+          NotificationTrackingService.campaignIdFromMap(message.data);
+      unawaited(
+        NotificationTrackingService.instance.markOpened(campaignId, from: 'fcm_tap'),
+      );
       NotificationRouter.setPendingFromRemoteMessage(message);
     });
 
@@ -88,12 +102,24 @@ class PushNotificationService {
       final handled = prefs.getString(_kInitialMessageHandled);
       if (handled != messageId) {
         await prefs.setString(_kInitialMessageHandled, messageId);
+        final campaignId =
+            NotificationTrackingService.campaignIdFromMap(initialMessage.data);
+        unawaited(
+          NotificationTrackingService.instance
+              .markOpened(campaignId, from: 'cold_start'),
+        );
         NotificationRouter.setPendingFromRemoteMessage(initialMessage);
       }
     }
 
     await _syncToken();
     messaging.onTokenRefresh.listen((token) => _saveToken(token));
+
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    unawaited(NotificationTrackingService.instance.rememberUid(uid));
+    FirebaseAuth.instance.authStateChanges().listen((user) {
+      unawaited(NotificationTrackingService.instance.rememberUid(user?.uid));
+    });
 
     _initialized = true;
   }
@@ -138,43 +164,58 @@ class PushNotificationService {
     required String body,
     String? payload,
     String? dedupeKey,
+    bool ongoing = false,
+    bool bypassDedupe = false,
+    bool silent = false,
   }) async {
     if (ChatNotificationListener.instance.shouldSuppressPayload(payload)) {
       return;
     }
     final key = dedupeKey ?? payload ?? '$title|$body';
-    if (await _wasAlreadyShown(key)) return;
+    if (!bypassDedupe && await _wasAlreadyShown(key)) return;
 
-    // Uygulama içi bildirim kutusu (zil ikonu)
-    await NotificationInbox.add(
-      id: key,
-      title: title,
-      body: body,
-      payload: payload,
-    );
+    // Uygulama içi bildirim kutusu (zil ikonu) — ilerleme bildirimini kutuya yazma
+    if (!ongoing) {
+      await NotificationInbox.add(
+        id: key,
+        title: title,
+        body: body,
+        payload: payload,
+      );
+    }
 
     if (!await notificationsEnabled()) return;
     if (!Platform.isAndroid) return;
 
-    const details = AndroidNotificationDetails(
+    final details = AndroidNotificationDetails(
       channelId,
       channelName,
       channelDescription: 'Takım sohbeti, mesajlar ve proje paylaşımları',
       importance: Importance.high,
       priority: Priority.high,
-      playSound: true,
-      sound: RawResourceAndroidNotificationSound(soundResource),
+      playSound: !silent && !ongoing,
+      sound: silent || ongoing
+          ? null
+          : const RawResourceAndroidNotificationSound(soundResource),
       visibility: NotificationVisibility.public,
       fullScreenIntent: false,
+      ongoing: ongoing,
+      autoCancel: !ongoing,
+      onlyAlertOnce: ongoing,
     );
 
     await _local.show(
       id,
       title,
       body,
-      const NotificationDetails(android: details),
+      NotificationDetails(android: details),
       payload: payload,
     );
+  }
+
+  static Future<void> cancelLocal(int id) async {
+    if (!Platform.isAndroid) return;
+    await _local.cancel(id);
   }
 
   static Future<void> showFromRemoteMessage(RemoteMessage message) async {
@@ -193,14 +234,24 @@ class PushNotificationService {
         '';
     if (body.isEmpty) return;
 
+    final campaignId = NotificationTrackingService.campaignIdFromMap(data);
+    unawaited(NotificationTrackingService.instance.markReceived(campaignId));
+
+    // Tıklamada campaignId kaybolmasın
+    final payloadMap = <String, dynamic>{
+      ...data,
+      if (campaignId != null) 'campaignId': campaignId,
+      'type': data['type'] ?? 'admin_broadcast',
+    };
     final payload = data['payload'] as String? ??
         data['route'] as String? ??
-        (data.isNotEmpty ? jsonEncode(data) : null);
+        jsonEncode(payloadMap);
 
     final dedupeKey = data['messageId'] as String? ??
         data['shareId'] as String? ??
         data['requestId'] as String? ??
         message.messageId ??
+        campaignId ??
         '${data['type']}|${data['teamId']}|${data['conversationId']}|$body';
 
     await showLocal(

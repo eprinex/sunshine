@@ -89,8 +89,9 @@ class _ShareCardState extends State<_ShareCard> {
     setState(() => _isLoading = true);
     final storage = AnnotationStorageService();
 
-    // Resimli proje ise indirme mesajı göster
-    if (widget.share.projectType == ProjectType.image &&
+    // Resimli / PDF proje ise indirme mesajı göster
+    if ((widget.share.projectType == ProjectType.image ||
+            widget.share.projectType == ProjectType.pdf) &&
         widget.share.imageUrl != null) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -210,7 +211,11 @@ class _ShareCardState extends State<_ShareCard> {
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Text(
-                    widget.share.projectType == ProjectType.image ? 'Resimli' : 'Kanvas',
+                    switch (widget.share.projectType) {
+                      ProjectType.image => 'Resimli',
+                      ProjectType.pdf => 'PDF',
+                      ProjectType.canvas => 'Kanvas',
+                    },
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
@@ -227,9 +232,11 @@ class _ShareCardState extends State<_ShareCard> {
             Row(
               children: [
                 Icon(
-                  widget.share.projectType == ProjectType.image
-                      ? Icons.image_rounded
-                      : Icons.draw_rounded,
+                  switch (widget.share.projectType) {
+                    ProjectType.image => Icons.image_rounded,
+                    ProjectType.pdf => Icons.picture_as_pdf_rounded,
+                    ProjectType.canvas => Icons.draw_rounded,
+                  },
                   size: 18,
                   color: widget.isDark ? Colors.grey[400] : Colors.grey[600],
                 ),
