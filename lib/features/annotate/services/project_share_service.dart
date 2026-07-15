@@ -22,17 +22,27 @@ class ProjectShareService {
 
   /// Kullanıcı profilini Firestore'a kaydet (aranabilir olması için).
   /// Giriş yapıldığında ve uygulama açılışında çağrılır.
-  static Future<String?> registerCurrentUser() async {
+  ///
+  /// [displayName]/[photoUrl] verilirse Auth'taki eski değer yerine bunlar yazılır
+  /// (Google hesap adı değişince Auth güncellenmeyebilir).
+  static Future<String?> registerCurrentUser({
+    String? displayName,
+    String? photoUrl,
+  }) async {
     final user = _auth.currentUser;
     if (user == null) return 'Giriş yapılmamış';
     try {
+      final name = (displayName != null && displayName.trim().isNotEmpty)
+          ? displayName.trim()
+          : (user.displayName ?? '');
+      final photo = photoUrl ?? user.photoURL;
       await _firestore.collection('users').doc(user.uid).set({
         'uid': user.uid,
-        'displayName': user.displayName ?? '',
-        'displayNameLower': (user.displayName ?? '').toLowerCase(),
+        'displayName': name,
+        'displayNameLower': name.toLowerCase(),
         'email': user.email ?? '',
         'emailLower': (user.email ?? '').toLowerCase(),
-        'photoUrl': user.photoURL,
+        'photoUrl': photo,
         'updatedAt': FieldValue.serverTimestamp(),
       }, SetOptions(merge: true));
       return null; // başarılı
@@ -223,15 +233,61 @@ class ProjectShareService {
       items[folderItemId] = folderItem;
       await folderService.saveAll(items);
 
-      // 4. Firestore'da durumu güncelle
-      await _firestore
-          .collection('shared_projects')
-          .doc(share.shareId)
-          .update({'status': 'accepted'});
+      // 4. Yerel kopya hazır — buluttaki paylaşım kopyasını sil (doc + Storage)
+      await _purgeShare(share.shareId, fallbackStatus: 'accepted');
 
       return true;
     } catch (e) {
       return false;
+    }
+  }
+
+  /// Paylaşım Storage + Firestore doc temizliği.
+  /// Doc silinemezse [fallbackStatus] ile güncellenir (inbox pending kalmasın).
+  static Future<void> _purgeShare(
+    String shareId, {
+    String fallbackStatus = 'rejected',
+  }) async {
+    try {
+      final folderRef = _storage.ref('shared_projects/$shareId');
+      try {
+        final listed = await folderRef.listAll();
+        for (final item in listed.items) {
+          try {
+            await item.delete();
+          } catch (_) {}
+        }
+        for (final prefix in listed.prefixes) {
+          try {
+            final nested = await prefix.listAll();
+            for (final item in nested.items) {
+              try {
+                await item.delete();
+              } catch (_) {}
+            }
+          } catch (_) {}
+        }
+      } catch (_) {
+        try {
+          await _storage.ref('shared_projects/$shareId/image.jpg').delete();
+        } catch (_) {}
+      }
+
+      try {
+        await _firestore.collection('shared_projects').doc(shareId).delete();
+      } catch (_) {
+        await _firestore
+            .collection('shared_projects')
+            .doc(shareId)
+            .update({'status': fallbackStatus});
+      }
+    } catch (_) {
+      try {
+        await _firestore
+            .collection('shared_projects')
+            .doc(shareId)
+            .update({'status': fallbackStatus});
+      } catch (_) {}
     }
   }
 
@@ -292,12 +348,8 @@ class ProjectShareService {
   }
 
   static Future<void> rejectShare(String shareId) async {
-    try {
-      await _firestore
-          .collection('shared_projects')
-          .doc(shareId)
-          .update({'status': 'rejected'});
-    } catch (_) {}
+    // Reddedilen paylaşımın Storage + Firestore kopyasını da temizle
+    await _purgeShare(shareId, fallbackStatus: 'rejected');
   }
 
   static Stream<int> getPendingShareCount() {

@@ -1,11 +1,143 @@
+import 'dart:io';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_storage/firebase_storage.dart';
+import 'package:sunshine_life_hub/firebase_options.dart';
 
 class UserProfileService {
   static final _firestore = FirebaseFirestore.instance;
   static final _auth = FirebaseAuth.instance;
+  static final _storage = FirebaseStorage.instanceFor(
+    bucket: DefaultFirebaseOptions.currentPlatform.storageBucket,
+  );
 
   static final usernamePattern = RegExp(r'^[a-zA-Z0-9_]{3,20}$');
+
+  /// Auth + Firestore fotoğraf URL'sini güncelle.
+  static Future<String?> updatePhotoUrl(String photoUrl) async {
+    final user = _auth.currentUser;
+    if (user == null) return 'Giriş yapılmamış';
+
+    try {
+      await user.updatePhotoURL(photoUrl);
+      await user.reload();
+      final current = _auth.currentUser ?? user;
+      await _firestore.collection('users').doc(current.uid).set({
+        'uid': current.uid,
+        'photoUrl': photoUrl,
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+      return null;
+    } catch (e) {
+      return 'Fotoğraf güncellenemedi: $e';
+    }
+  }
+
+  /// Galeri/kameradan seçilen dosyayı Storage'a yükle ve profil fotoğrafı yap.
+  static Future<String?> uploadAndSetProfilePhoto(File file) async {
+    final user = _auth.currentUser;
+    if (user == null) return 'Giriş yapılmamış';
+
+    try {
+      final ref = _storage.ref('users/${user.uid}/photos/avatar.jpg');
+      await ref.putFile(
+        file,
+        SettableMetadata(contentType: 'image/jpeg'),
+      );
+      final url = await ref.getDownloadURL();
+      return updatePhotoUrl(url);
+    } catch (e) {
+      return 'Fotoğraf yüklenemedi: $e';
+    }
+  }
+
+  /// Google hesabındaki profil fotoğrafını kullan.
+  static Future<String?> useGoogleProfilePhoto() async {
+    final user = _auth.currentUser;
+    if (user == null) return 'Giriş yapılmamış';
+
+    String? googlePhoto;
+    for (final p in user.providerData) {
+      if (p.providerId == 'google.com') {
+        googlePhoto = p.photoURL;
+        break;
+      }
+    }
+    googlePhoto ??= user.photoURL;
+    if (googlePhoto == null || googlePhoto.isEmpty) {
+      return 'Google profil fotoğrafı bulunamadı';
+    }
+
+    await syncProviderProfile(photoUrl: googlePhoto);
+    return null;
+  }
+
+  /// Google (veya diğer provider) profilini Auth + Firestore ile senkronize et.
+  ///
+  /// Firebase Auth, Google hesap adı değişince displayName'i otomatik
+  /// güncellemez; Firestore `users/{uid}` da Auth kopyasını tutar.
+  /// Bu metod, taze provider verisini Auth profiline yazar ve Firestore'u günceller.
+  static Future<void> syncProviderProfile({
+    String? displayName,
+    String? photoUrl,
+  }) async {
+    final user = _auth.currentUser;
+    if (user == null) return;
+
+    String? freshName = displayName?.trim();
+    String? freshPhoto = photoUrl;
+
+    if ((freshName == null || freshName.isEmpty) || freshPhoto == null) {
+      for (final p in user.providerData) {
+        if (p.providerId == 'google.com') {
+          freshName ??= p.displayName?.trim();
+          freshPhoto ??= p.photoURL;
+          break;
+        }
+      }
+    }
+
+    freshName ??= user.displayName?.trim();
+    freshPhoto ??= user.photoURL;
+
+    try {
+      final nameChanged =
+          freshName != null &&
+          freshName.isNotEmpty &&
+          freshName != (user.displayName ?? '');
+      final photoChanged =
+          freshPhoto != null && freshPhoto != (user.photoURL ?? '');
+
+      if (nameChanged) {
+        await user.updateDisplayName(freshName);
+      }
+      if (photoChanged) {
+        await user.updatePhotoURL(freshPhoto);
+      }
+      if (nameChanged || photoChanged) {
+        await user.reload();
+      }
+
+      final current = _auth.currentUser ?? user;
+      final name = (freshName != null && freshName.isNotEmpty)
+          ? freshName
+          : (current.displayName ?? '');
+      final photo = freshPhoto ?? current.photoURL;
+
+      await _firestore.collection('users').doc(current.uid).set({
+        'uid': current.uid,
+        'displayName': name,
+        'displayNameLower': name.toLowerCase(),
+        'email': current.email ?? '',
+        'emailLower': (current.email ?? '').toLowerCase(),
+        'photoUrl': photo,
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+    } catch (_) {
+      // Senkron hatası oturumu bozmasın
+    }
+  }
 
   /// Kullanıcı @ ile yazarsa temizle.
   static String normalizeUsername(String raw) {

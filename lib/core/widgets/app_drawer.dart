@@ -18,17 +18,15 @@ class AppDrawer extends ConsumerWidget {
       child: SafeArea(
         child: Column(
           children: [
-            // ─── PROFİL BAŞLIĞI ──────────────────────────────────────────
             GestureDetector(
               onTap: () {
                 Navigator.pop(context);
-                context.push('/profile');
+                context.push('/settings');
               },
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
                 child: Row(
                   children: [
-                    // Profil resmi
                     user?.photoUrl != null
                         ? CircleAvatar(
                             radius: 32,
@@ -68,7 +66,7 @@ class AppDrawer extends ConsumerWidget {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            user?.email ?? 'Profil bilgileri',
+                            'Ayarlar ve profil',
                             style: TextStyle(
                               fontSize: 12,
                               color: isDark ? Colors.grey[500] : Colors.grey[600],
@@ -80,15 +78,13 @@ class AppDrawer extends ConsumerWidget {
                       ),
                     ),
                     Icon(
-                      Icons.chevron_right_rounded,
+                      Icons.settings_rounded,
                       color: isDark ? Colors.grey[600] : Colors.grey[400],
                     ),
                   ],
                 ),
               ),
             ),
-
-            // Divider
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 24),
               child: Divider(
@@ -96,35 +92,30 @@ class AppDrawer extends ConsumerWidget {
                 thickness: 1,
               ),
             ),
-
             const SizedBox(height: 12),
-
-            // ─── NAVİGASYON ──────────────────────────────────────────────
             _DrawerMenuItem(
               icon: Icons.home_rounded,
               title: 'Ana Sayfa',
-              color: const Color(0xFF6366F1),
+              color: const Color(0xFF2DD4BF),
               isDark: isDark,
               onTap: () {
                 Navigator.pop(context);
                 context.go('/');
               },
             ),
-
             _DrawerMenuItem(
               icon: Icons.straighten_rounded,
               title: 'Ölçüm & Notlar',
-              color: const Color(0xFF6366F1),
+              color: const Color(0xFF2DD4BF),
               isDark: isDark,
               onTap: () {
                 Navigator.pop(context);
                 context.push('/annotate');
               },
             ),
-
             _DrawerMenuItem(
-              icon: Icons.task_alt_rounded,
-              title: 'Görevler',
+              icon: Icons.note_alt_rounded,
+              title: 'Notlarım',
               color: const Color(0xFF10B981),
               isDark: isDark,
               onTap: () {
@@ -132,7 +123,6 @@ class AppDrawer extends ConsumerWidget {
                 context.push('/work');
               },
             ),
-
             _DrawerMenuItem(
               icon: Icons.sports_esports_rounded,
               title: 'Oyunlar',
@@ -143,10 +133,7 @@ class AppDrawer extends ConsumerWidget {
                 context.push('/games');
               },
             ),
-
             const Spacer(),
-
-            // Bottom divider
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 24),
               child: Divider(
@@ -154,7 +141,6 @@ class AppDrawer extends ConsumerWidget {
                 thickness: 1,
               ),
             ),
-
             _DrawerMenuItem(
               icon: Icons.support_agent_rounded,
               title: 'Destek',
@@ -165,7 +151,6 @@ class AppDrawer extends ConsumerWidget {
                 context.push('/support');
               },
             ),
-
             _DrawerMenuItem(
               icon: Icons.settings_rounded,
               title: 'Ayarlar',
@@ -176,7 +161,6 @@ class AppDrawer extends ConsumerWidget {
                 context.push('/settings');
               },
             ),
-
             const SizedBox(height: 24),
           ],
         ),

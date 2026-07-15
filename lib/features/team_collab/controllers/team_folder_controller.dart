@@ -93,6 +93,20 @@ class TeamFolderController extends Notifier<TeamFolderState> {
     );
   }
 
+  /// Breadcrumb'taki bir klasöre zıpla (o seviye dahil kalır).
+  void navigateToBreadcrumbIndex(int index) {
+    if (index < 0) {
+      navigateToRoot();
+      return;
+    }
+    if (index >= state.breadcrumb.length) return;
+    final newBreadcrumb = state.breadcrumb.sublist(0, index + 1);
+    state = state.copyWith(
+      currentParentId: newBreadcrumb.last,
+      breadcrumb: newBreadcrumb,
+    );
+  }
+
   void navigateToRoot() {
     state = state.copyWith(clearParent: true, breadcrumb: []);
   }

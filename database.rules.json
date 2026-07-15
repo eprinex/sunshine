@@ -80,6 +80,18 @@
         ".write": "auth != null && auth.uid == $userId"
       }
     },
+    "gameRooms": {
+      "$roomId": {
+        ".read": "auth != null",
+        ".write": "auth != null",
+        "players": {
+          "$userId": {
+            ".read": "auth != null",
+            ".write": "auth != null"
+          }
+        }
+      }
+    },
     "teams": {
       "$teamId": {
         ".read": "auth != null",

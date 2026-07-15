@@ -83,20 +83,17 @@ class _TeamHomeScreenState extends ConsumerState<TeamHomeScreen>
   }
 
   void _handleBack() {
-    // Önce iç içe Navigator (DM / video) — pop et, go() kullanma (stack bozulur).
-    final nav = Navigator.of(context);
-    if (nav.canPop()) {
-      nav.pop();
+    // Klasör derinliği Navigator'da değil — önce bir üst klasöre dön
+    final folderState = ref.read(teamFolderControllerProvider);
+    if (folderState.breadcrumb.isNotEmpty) {
+      // Dosyalar sekmesine geç ki kullanıcı klasör değişimini görsün
+      if (_tabController.index != 0) {
+        _tabController.animateTo(0);
+      }
+      ref.read(teamFolderControllerProvider.notifier).navigateBack();
       return;
     }
-    // Dosyalar sekmesinde klasör yığını varsa bir üst klasöre dön
-    if (_tabController.index == 0) {
-      final folderState = ref.read(teamFolderControllerProvider);
-      if (folderState.breadcrumb.isNotEmpty) {
-        ref.read(teamFolderControllerProvider.notifier).navigateBack();
-        return;
-      }
-    }
+
     // Deep-link ile açıldıysa takım listesine dön
     if (widget.showBackToTeamList) {
       context.go('/team-collaboration');

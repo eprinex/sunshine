@@ -91,6 +91,17 @@ class NotificationRouter {
           if (teamId == null) return;
           router.push('/team-collaboration?teamId=$teamId&tab=2');
           return;
+        case 'friend_request':
+          router.push('/friends');
+          return;
+        case 'draw_guess_invite':
+          final roomId = data['roomId'] as String?;
+          if (roomId == null || roomId.isEmpty) {
+            router.push('/games/draw-guess');
+            return;
+          }
+          router.push('/games/draw-guess/room/$roomId');
+          return;
         case 'support_reply':
           final ticketId = data['ticketId'] as String?;
           if (ticketId == null || ticketId.isEmpty) {
@@ -108,6 +119,20 @@ class NotificationRouter {
           return;
         case 'app_update':
           router.push('/update-check');
+          return;
+        case 'commemorate':
+        case 'announcement':
+          final title = data['title'] as String?;
+          final body = data['body'] as String?;
+          final imageUrl = data['imageUrl'] as String?;
+          router.push(
+            '/commemorate',
+            extra: {
+              if (title != null && title.isNotEmpty) 'title': title,
+              if (body != null && body.isNotEmpty) 'body': body,
+              if (imageUrl != null && imageUrl.isNotEmpty) 'imageUrl': imageUrl,
+            },
+          );
           return;
         case 'admin_broadcast':
           // Güncelleme duyuruları da güncelleme ekranına gitsin

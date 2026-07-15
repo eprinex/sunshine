@@ -31,6 +31,11 @@ class _FolderDetailScreenState extends ConsumerState<FolderDetailScreen> {
   @override
   void initState() {
     super.initState();
+    // Prevent keyboard from sticking when navigating folder → folder
+    // (underlying hub/search FocusNode can remain primary otherwise).
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      FocusManager.instance.primaryFocus?.unfocus();
+    });
     _refresh();
   }
 
@@ -651,6 +656,7 @@ class _FolderDetailScreenState extends ConsumerState<FolderDetailScreen> {
 
   void _openItem(FolderItem item) async {
     if (item.type == FolderItemType.folder) {
+      FocusManager.instance.primaryFocus?.unfocus();
       // Navigate into folder
       // ignore: use_build_context_synchronously
       Navigator.push(

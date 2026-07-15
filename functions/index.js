@@ -1,12 +1,14 @@
-const { onDocumentCreated } = require("firebase-functions/v2/firestore");
+const { onDocumentCreated, onDocumentDeleted } = require("firebase-functions/v2/firestore");
 const { initializeApp } = require("firebase-admin/app");
 const { getFirestore } = require("firebase-admin/firestore");
 const { getMessaging } = require("firebase-admin/messaging");
+const { getStorage } = require("firebase-admin/storage");
 
 initializeApp();
 
 const db = getFirestore();
 const messaging = getMessaging();
+const storage = getStorage();
 
 async function loadTokensForUids(uids) {
   const tokens = [];
@@ -195,6 +197,20 @@ exports.onProjectShare = onDocumentCreated(
   },
 );
 
+/** Doc silindikten sonra Storage kopyasını temizle (client purge kaçırırsa). */
+exports.onSharedProjectDeleted = onDocumentDeleted(
+  "shared_projects/{shareId}",
+  async (event) => {
+    const shareId = event.params.shareId;
+    try {
+      const bucket = storage.bucket();
+      await bucket.deleteFiles({ prefix: `shared_projects/${shareId}/` });
+    } catch (e) {
+      console.warn("onSharedProjectDeleted storage purge failed", shareId, e);
+    }
+  },
+);
+
 exports.onDmRequest = onDocumentCreated(
   "teams/{teamId}/dm_requests/{requestId}",
   async (event) => {
@@ -214,6 +230,62 @@ exports.onDmRequest = onDocumentCreated(
         teamId,
         requestId,
         payload: JSON.stringify({ type: "dm_request", teamId }),
+      },
+    });
+  },
+);
+
+/** Global arkadaşlık isteği. */
+exports.onFriendRequest = onDocumentCreated(
+  "friend_requests/{requestId}",
+  async (event) => {
+    const requestId = event.params.requestId;
+    const data = event.data?.data();
+    if (!data || data.status !== "pending") return;
+
+    const toUserId = data.toUid;
+    const tokens = await loadTokensForUids([toUserId]);
+    const from = data.fromDisplayName || data.fromUsername || "Birisi";
+
+    await sendToTokens(tokens, {
+      title: "Arkadaşlık isteği",
+      body: `${from} sizi arkadaş olarak eklemek istiyor`,
+      data: {
+        type: "friend_request",
+        requestId,
+        payload: JSON.stringify({ type: "friend_request", requestId }),
+      },
+    });
+  },
+);
+
+/** Çiz & Tahmin oda daveti. */
+exports.onGameInvite = onDocumentCreated(
+  "game_invites/{inviteId}",
+  async (event) => {
+    const inviteId = event.params.inviteId;
+    const data = event.data?.data();
+    if (!data || data.status !== "pending") return;
+
+    const toUserId = data.toUid;
+    const roomId = data.roomId;
+    if (!toUserId || !roomId) return;
+
+    const tokens = await loadTokensForUids([toUserId]);
+    const from = data.fromDisplayName || "Birisi";
+
+    await sendToTokens(tokens, {
+      title: "Oyun daveti",
+      body: `${from} sizi Çiz & Tahmin odasına davet etti (${roomId})`,
+      data: {
+        type: "draw_guess_invite",
+        roomId,
+        inviteId,
+        payload: JSON.stringify({
+          type: "draw_guess_invite",
+          roomId,
+          inviteId,
+        }),
       },
     });
   },

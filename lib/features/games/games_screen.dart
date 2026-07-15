@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:sunshine_life_hub/features/games/memory_game.dart';
 import 'package:sunshine_life_hub/features/games/number_puzzle_game.dart';
 import 'package:sunshine_life_hub/features/games/game_2048.dart';
+import 'package:sunshine_life_hub/features/games/sun_arrows/sun_arrows_game.dart';
+import 'package:sunshine_life_hub/features/games/draw_guess/widgets/draw_guess_leaderboard_card.dart';
 
 class GamesScreen extends StatelessWidget {
   const GamesScreen({super.key});
@@ -9,6 +12,22 @@ class GamesScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final games = [
+      GameItem(
+        'Çiz & Tahmin',
+        Icons.brush_rounded,
+        'Canlı çok oyunculu çizim',
+        const Color(0xFF0EA5E9),
+        const Color(0xFF6366F1),
+        route: '/games/draw-guess',
+        live: true,
+      ),
+      GameItem(
+        'Güneş Okları',
+        Icons.wb_sunny_rounded,
+        'Ok bulmaca · 60 seviye',
+        const Color(0xFFE8A838),
+        const Color(0xFFC45C26),
+      ),
       GameItem(
         'Sayı Bulmacası',
         Icons.grid_on,
@@ -32,11 +51,27 @@ class GamesScreen extends StatelessWidget {
       ),
     ];
 
-    return Scaffold(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        if (context.canPop()) {
+          context.pop();
+        } else {
+          context.go('/');
+        }
+      },
+      child: Scaffold(
       appBar: AppBar(
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
-          onPressed: () => Navigator.pop(context),
+          onPressed: () {
+            if (context.canPop()) {
+              context.pop();
+            } else {
+              context.go('/');
+            }
+          },
         ),
         title: const Text('Akıl Oyunları'),
         elevation: 0,
@@ -54,13 +89,15 @@ class GamesScreen extends StatelessWidget {
         ),
         child: ListView.builder(
           padding: const EdgeInsets.all(20),
-          itemCount: games.length,
+          itemCount: games.length + 1,
           itemBuilder: (context, i) {
-            final game = games[i];
-            return _AnimatedGameCard(game: game, index: i);
+            if (i == 0) return const DrawGuessLeaderboardCard();
+            final game = games[i - 1];
+            return _AnimatedGameCard(game: game, index: i - 1);
           },
         ),
       ),
+    ),
     );
   }
 }
@@ -120,8 +157,15 @@ class _AnimatedGameCardState extends State<_AnimatedGameCard>
   }
 
   void _openGame() {
+    if (widget.game.route != null) {
+      context.push(widget.game.route!);
+      return;
+    }
     Widget? gameScreen;
     switch (widget.game.title) {
+      case 'Güneş Okları':
+        gameScreen = const SunArrowsGame();
+        break;
       case 'Hafıza Oyunu':
         gameScreen = const MemoryGame();
         break;
@@ -318,7 +362,7 @@ class _AnimatedGameCardState extends State<_AnimatedGameCard>
                             ),
                             const SizedBox(width: 6),
                             Text(
-                              'OYNA',
+                              widget.game.live ? 'CANLI' : 'OYNA',
                               style: TextStyle(
                                 color: Colors.white.withValues(alpha: 0.95),
                                 fontSize: 11,
@@ -347,12 +391,16 @@ class GameItem {
   final String description;
   final Color color;
   final Color secondaryColor;
+  final String? route;
+  final bool live;
 
   GameItem(
     this.title,
     this.icon,
     this.description,
     this.color,
-    this.secondaryColor,
-  );
+    this.secondaryColor, {
+    this.route,
+    this.live = false,
+  });
 }

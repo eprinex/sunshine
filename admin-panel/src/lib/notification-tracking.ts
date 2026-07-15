@@ -12,10 +12,16 @@ export async function createAndSendCampaign(params: {
   target: CampaignTarget;
   targetLabel?: string;
   uids: string[];
+  /** FCM data `type` — default `admin_broadcast`. Use `commemorate` for anma ekranı. */
+  type?: string;
+  /** Optional network image for commemorate / announcement screens */
+  imageUrl?: string;
 }) {
   const db = adminDb();
   const campaignRef = db.collection("notification_campaigns").doc();
   const campaignId = campaignRef.id;
+  const dataType = (params.type || "admin_broadcast").trim() || "admin_broadcast";
+  const imageUrl = (params.imageUrl || "").trim();
 
   const userSnaps = await Promise.all(
     params.uids.map((uid) => db.collection("users").doc(uid).get()),
@@ -26,6 +32,8 @@ export async function createAndSendCampaign(params: {
     body: params.body,
     target: params.target,
     targetLabel: params.targetLabel || params.target,
+    type: dataType,
+    imageUrl: imageUrl || null,
     actorUid: params.actorUid,
     actorEmail: params.actorEmail ?? null,
     createdAt: FieldValue.serverTimestamp(),
@@ -57,8 +65,8 @@ export async function createAndSendCampaign(params: {
       email: user.email || null,
       username: user.username || null,
       tokenCount: tokens.length,
-      updatedAt: FieldValue.serverTimestamp(),
     };
+    const updatedAt = FieldValue.serverTimestamp();
 
     if (!tokens.length) {
       await recipientRef.set({
@@ -69,21 +77,28 @@ export async function createAndSendCampaign(params: {
         sentAt: null,
         receivedAt: null,
         openedAt: null,
+        updatedAt,
       });
       continue;
     }
+
+    const payloadObj: Record<string, string> = {
+      type: dataType,
+      campaignId,
+      title: params.title,
+      body: params.body,
+    };
+    if (imageUrl) payloadObj.imageUrl = imageUrl;
 
     const result = await sendToTokens(tokens, {
       title: params.title,
       body: params.body,
       data: {
-        type: "admin_broadcast",
+        type: dataType,
         campaignId,
         recipientUid: uid,
-        payload: JSON.stringify({
-          type: "admin_broadcast",
-          campaignId,
-        }),
+        ...(imageUrl ? { imageUrl } : {}),
+        payload: JSON.stringify(payloadObj),
       },
     });
 
@@ -100,6 +115,7 @@ export async function createAndSendCampaign(params: {
       sentAt: ok ? FieldValue.serverTimestamp() : null,
       receivedAt: null,
       openedAt: null,
+      updatedAt,
     });
 
     if (ok) {
@@ -140,5 +156,6 @@ export async function createAndSendCampaign(params: {
     successCount: fcmSuccess,
     failureCount: fcmFailure,
     sentUsers,
+    type: dataType,
   };
 }

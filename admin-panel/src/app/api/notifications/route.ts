@@ -181,6 +181,8 @@ export async function POST(req: NextRequest) {
       target,
       targetLabel,
       uids,
+      type: body.type ? String(body.type).trim() : undefined,
+      imageUrl: body.imageUrl ? String(body.imageUrl).trim() : undefined,
     });
 
     if (!result.tokens) {

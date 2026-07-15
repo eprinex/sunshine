@@ -40,27 +40,48 @@ class TeamFolderScreen extends ConsumerWidget {
         if (folderState.breadcrumb.isNotEmpty)
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            child: Row(
-              children: [
-                InkWell(
-                  onTap: () =>
-                      ref.read(teamFolderControllerProvider.notifier).navigateToRoot(),
-                  child: const Icon(Icons.home, size: 20),
-                ),
-                ...folderState.breadcrumb.asMap().entries.map((entry) {
-                  final folderId = entry.value;
-                  final folder = folderState.allItems
-                      .where((i) => i.id == folderId)
-                      .firstOrNull;
-                  return Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.chevron_right, size: 16),
-                      Text(folder?.name ?? '...', style: const TextStyle(fontSize: 14)),
-                    ],
-                  );
-                }),
-              ],
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  InkWell(
+                    onTap: () => ref
+                        .read(teamFolderControllerProvider.notifier)
+                        .navigateToRoot(),
+                    child: const Icon(Icons.home, size: 20),
+                  ),
+                  ...folderState.breadcrumb.asMap().entries.map((entry) {
+                    final index = entry.key;
+                    final folderId = entry.value;
+                    final folder = folderState.allItems
+                        .where((i) => i.id == folderId)
+                        .firstOrNull;
+                    final isLast = index == folderState.breadcrumb.length - 1;
+                    return Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.chevron_right, size: 16),
+                        InkWell(
+                          onTap: isLast
+                              ? null
+                              : () => ref
+                                  .read(teamFolderControllerProvider.notifier)
+                                  .navigateToBreadcrumbIndex(index),
+                          child: Text(
+                            folder?.name ?? '...',
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight:
+                                  isLast ? FontWeight.w700 : FontWeight.w400,
+                              color: isLast ? null : Colors.blueGrey,
+                            ),
+                          ),
+                        ),
+                      ],
+                    );
+                  }),
+                ],
+              ),
             ),
           ),
         Expanded(
@@ -471,6 +492,7 @@ class _FolderItemCard extends ConsumerWidget {
             return;
           }
           if (item.isFolder) {
+            FocusManager.instance.primaryFocus?.unfocus();
             ref
                 .read(teamFolderControllerProvider.notifier)
                 .navigateToFolder(item.id, item.name);

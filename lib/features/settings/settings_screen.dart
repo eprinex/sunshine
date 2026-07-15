@@ -1,11 +1,15 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:sunshine_life_hub/core/auth/auth_session.dart';
 import 'package:sunshine_life_hub/core/theme/theme_controller.dart';
 import 'package:sunshine_life_hub/core/theme/accent_controller.dart';
 import 'package:sunshine_life_hub/features/auth/providers/auth_provider.dart';
+import 'package:sunshine_life_hub/features/auth/services/user_profile_service.dart';
 import 'package:sunshine_life_hub/features/cloud/screens/sync_details_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sunshine_life_hub/services/diagnostics/app_error_reporter.dart';
@@ -25,6 +29,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   bool _hapticFeedback = true;
   String _versionLabel = '…';
   bool _checkingUpdate = false;
+  bool _updatingPhoto = false;
 
   late AnimationController _animController;
   late List<Animation<double>> _sectionAnimations;
@@ -730,6 +735,115 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
 
   // ─── PROFİL KARTI ─────────────────────────────────────────────────────────
 
+  Future<void> _showPhotoEditSheet() async {
+    if (_updatingPhoto) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) {
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.photo_library_outlined),
+                title: const Text('Galeriden seç'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _pickAndUploadPhoto(ImageSource.gallery);
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.photo_camera_outlined),
+                title: const Text('Kamera ile çek'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _pickAndUploadPhoto(ImageSource.camera);
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.account_circle_outlined),
+                title: const Text('Google fotoğrafımı kullan'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _useGooglePhoto();
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.badge_outlined),
+                title: const Text('Kullanıcı adını düzenle'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  context.push('/profile');
+                },
+              ),
+              const SizedBox(height: 8),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _pickAndUploadPhoto(ImageSource source) async {
+    try {
+      final picker = ImagePicker();
+      final xFile = await picker.pickImage(
+        source: source,
+        maxWidth: 1024,
+        maxHeight: 1024,
+        imageQuality: 85,
+      );
+      if (xFile == null) return;
+      setState(() => _updatingPhoto = true);
+      final err =
+          await UserProfileService.uploadAndSetProfilePhoto(File(xFile.path));
+      if (!mounted) return;
+      if (err != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(err), backgroundColor: Colors.red.shade700),
+        );
+      } else {
+        await ref.read(authProvider.notifier).refreshCurrentUser();
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Profil fotoğrafı güncellendi')),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Fotoğraf seçilemedi: $e'),
+          backgroundColor: Colors.red.shade700,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _updatingPhoto = false);
+    }
+  }
+
+  Future<void> _useGooglePhoto() async {
+    setState(() => _updatingPhoto = true);
+    try {
+      final err = await UserProfileService.useGoogleProfilePhoto();
+      if (!mounted) return;
+      if (err != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(err), backgroundColor: Colors.red.shade700),
+        );
+      } else {
+        await ref.read(authProvider.notifier).refreshCurrentUser();
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Google fotoğrafı uygulandı')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _updatingPhoto = false);
+    }
+  }
+
   Widget _buildProfileCard(AuthState authState, Color accentColor, bool isDark) {
     final googleUser = authState.user;
     final displayName = googleUser?.displayName ?? 'Kullanıcı';
@@ -761,123 +875,201 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
           ),
         ],
       ),
-      child: Row(
+      child: Column(
         children: [
-          // Avatar
-          Container(
-            width: 70,
-            height: 70,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              border: Border.all(color: Colors.white, width: 3),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.2),
-                  blurRadius: 10,
-                  offset: const Offset(0, 4),
-                ),
-              ],
-            ),
-            child: ClipOval(
-              child: googleUser?.photoUrl != null
-                  ? Image.network(
-                      googleUser!.photoUrl!,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) =>
-                          _buildInitialsAvatar(initials, accentColor),
-                    )
-                  : _buildInitialsAvatar(initials, accentColor),
-            ),
-          ),
-          const SizedBox(width: 16),
-          // Bilgiler
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  displayName,
-                  style: const TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.white,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                if (email.isNotEmpty) ...[
-                  const SizedBox(height: 4),
-                  Row(
-                    children: [
-                      const Icon(
-                        Icons.email,
-                        size: 14,
-                        color: Colors.white70,
+          Row(
+            children: [
+              GestureDetector(
+                onTap: authState.isAuthenticated ? _showPhotoEditSheet : null,
+                child: Stack(
+                  children: [
+                    Container(
+                      width: 70,
+                      height: 70,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(color: Colors.white, width: 3),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.2),
+                            blurRadius: 10,
+                            offset: const Offset(0, 4),
+                          ),
+                        ],
                       ),
-                      const SizedBox(width: 4),
-                      Expanded(
-                        child: Text(
-                          email,
-                          style: const TextStyle(
-                            fontSize: 13,
+                      child: ClipOval(
+                        child: _updatingPhoto
+                            ? const ColoredBox(
+                                color: Colors.black26,
+                                child: Center(
+                                  child: SizedBox(
+                                    width: 24,
+                                    height: 24,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                ),
+                              )
+                            : googleUser?.photoUrl != null
+                                ? Image.network(
+                                    googleUser!.photoUrl!,
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (_, __, ___) =>
+                                        _buildInitialsAvatar(
+                                      initials,
+                                      accentColor,
+                                    ),
+                                  )
+                                : _buildInitialsAvatar(initials, accentColor),
+                      ),
+                    ),
+                    if (authState.isAuthenticated)
+                      Positioned(
+                        right: 0,
+                        bottom: 0,
+                        child: Container(
+                          width: 26,
+                          height: 26,
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: accentColor, width: 1.5),
+                          ),
+                          child: Icon(
+                            Icons.camera_alt_rounded,
+                            size: 14,
+                            color: accentColor,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      displayName,
+                      style: const TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.white,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    if (email.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Row(
+                        children: [
+                          const Icon(
+                            Icons.email,
+                            size: 14,
                             color: Colors.white70,
                           ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: Text(
+                              email,
+                              style: const TextStyle(
+                                fontSize: 13,
+                                color: Colors.white70,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
                       ),
                     ],
-                  ),
-                ],
-                const SizedBox(height: 8),
-                // Durum badge
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: authState.isAuthenticated
-                        ? Colors.green.withValues(alpha: 0.3)
-                        : Colors.grey.withValues(alpha: 0.3),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: authState.isAuthenticated
-                          ? Colors.green
-                          : Colors.grey,
-                      width: 1,
+                    const SizedBox(height: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: authState.isAuthenticated
+                            ? Colors.green.withValues(alpha: 0.3)
+                            : Colors.grey.withValues(alpha: 0.3),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: authState.isAuthenticated
+                              ? Colors.green
+                              : Colors.grey,
+                          width: 1,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 6,
+                            height: 6,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: authState.isAuthenticated
+                                  ? Colors.green
+                                  : Colors.grey,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            authState.isAuthenticated
+                                ? 'Çevrimiçi'
+                                : 'Çevrimdışı',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: authState.isAuthenticated
+                                  ? Colors.green
+                                  : Colors.grey,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          if (authState.isAuthenticated) ...[
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: _updatingPhoto ? null : _showPhotoEditSheet,
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.white,
+                      side: const BorderSide(color: Colors.white70),
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                    ),
+                    icon: const Icon(Icons.edit_rounded, size: 18),
+                    label: const Text('Profili düzenle'),
                   ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        width: 6,
-                        height: 6,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: authState.isAuthenticated
-                              ? Colors.green
-                              : Colors.grey,
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        authState.isAuthenticated ? 'Çevrimiçi' : 'Çevrimdışı',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: authState.isAuthenticated
-                              ? Colors.green
-                              : Colors.grey,
-                        ),
-                      ),
-                    ],
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => context.push('/profile'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.white,
+                      side: const BorderSide(color: Colors.white70),
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                    ),
+                    icon: const Icon(Icons.badge_outlined, size: 18),
+                    label: const Text('Kullanıcı adı'),
                   ),
                 ),
               ],
             ),
-          ),
+          ],
         ],
       ),
     );

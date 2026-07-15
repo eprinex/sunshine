@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { Card, DangerButton, PageHeader, PrimaryButton, Table } from "@/components/ui";
 
@@ -15,6 +15,8 @@ type UserDetail = {
   };
   auth: {
     email?: string | null;
+    displayName?: string | null;
+    photoURL?: string | null;
     disabled?: boolean;
     creationTime?: string | null;
     lastSignInTime?: string | null;
@@ -36,6 +38,7 @@ type UserDetail = {
   }>;
   conversations: Array<Record<string, unknown>>;
   timeline: Array<{ at: string; label: string; detail?: string }>;
+  supportTickets?: Array<Record<string, unknown>>;
   notifications?: Array<{
     campaignId: string;
     title: string;
@@ -52,8 +55,19 @@ type UserDetail = {
   notificationStats?: Record<string, unknown> | null;
 };
 
+type DeleteSummary = {
+  uid: string;
+  email: string | null;
+  username: string | null;
+  authDeleted: boolean;
+  deleted: Record<string, number | boolean | string[]>;
+  notes: string[];
+  errors: string[];
+};
+
 export default function UserDetailPage() {
   const params = useParams<{ uid: string }>();
+  const router = useRouter();
   const uid = params.uid;
   const [data, setData] = useState<UserDetail | null>(null);
   const [displayName, setDisplayName] = useState("");
@@ -65,6 +79,11 @@ export default function UserDetailPage() {
   const [tab, setTab] = useState<
     "profile" | "teams" | "folders" | "chat" | "timeline" | "notifications"
   >("profile");
+
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleteConfirm, setDeleteConfirm] = useState("");
+  const [deleting, setDeleting] = useState(false);
+  const [deleteResult, setDeleteResult] = useState<DeleteSummary | null>(null);
 
   async function load() {
     const r = await fetch(`/api/users/${uid}`);
@@ -96,6 +115,27 @@ export default function UserDetailPage() {
       return;
     }
     setMessage("Kaydedildi");
+    await load();
+  }
+
+  async function syncFromAuth() {
+    setMessage(null);
+    setError(null);
+    const r = await fetch(`/api/users/${uid}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ syncFromAuth: true }),
+    });
+    const json = await r.json();
+    if (!r.ok) {
+      setError(json.error || "Auth senkronu başarısız");
+      return;
+    }
+    setMessage(
+      json.synced?.displayName
+        ? `Auth'tan yenilendi: ${json.synced.displayName}`
+        : "Auth'tan yenilendi",
+    );
     await load();
   }
 
@@ -131,13 +171,48 @@ export default function UserDetailPage() {
     await load();
   }
 
-  if (!data && !error) {
+  async function confirmDeleteUser() {
+    setError(null);
+    setMessage(null);
+    setDeleting(true);
+    setDeleteResult(null);
+    try {
+      const r = await fetch(`/api/users/${uid}`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ confirm: deleteConfirm.trim() }),
+      });
+      const json = await r.json();
+      if (!r.ok) {
+        setError(json.error || "Silme başarısız");
+        setDeleting(false);
+        return;
+      }
+      setDeleteResult(json.summary as DeleteSummary);
+      setDeleteOpen(false);
+      setMessage(
+        json.ok
+          ? "Kullanıcı ve ilişkili Firebase verileri silindi."
+          : "Silme tamamlandı ancak bazı adımlarda hata oluştu — sonucu kontrol edin.",
+      );
+      setDeleting(false);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Silme hatası");
+      setDeleting(false);
+    }
+  }
+
+  if (!data && !error && !deleteResult) {
     return <div className="text-slate-400">Yükleniyor...</div>;
   }
 
+  const userEmail = data?.user.email || data?.auth?.email || "";
   const backupTs = data?.backup
     ? String(data.backup.timestamp || data.backup.updatedAt || "—")
     : "yok";
+  const soleOwnerTeams =
+    data?.teams.filter((t) => t.memberCount === 1 && t.role === "captain") ||
+    [];
 
   const tabs = [
     { id: "profile" as const, label: "Profil" },
@@ -147,6 +222,58 @@ export default function UserDetailPage() {
     { id: "folders" as const, label: "Klasörler" },
     { id: "chat" as const, label: "Sohbetler" },
   ];
+
+  if (deleteResult) {
+    return (
+      <div>
+        <PageHeader
+          title="Kullanıcı silindi"
+          subtitle={uid}
+          actions={
+            <Link href="/users" className="text-sm text-teal-300 hover:underline">
+              ← Kullanıcılar
+            </Link>
+          }
+        />
+        {message && <div className="mb-3 text-sm text-teal-300">{message}</div>}
+        {error && <div className="mb-3 text-sm text-red-300">{error}</div>}
+        <Card>
+          <dl className="space-y-2 text-sm text-slate-300">
+            <div>
+              Auth silindi:{" "}
+              <span className={deleteResult.authDeleted ? "text-teal-300" : "text-amber-300"}>
+                {String(deleteResult.authDeleted)}
+              </span>
+            </div>
+            <div>E-posta: {deleteResult.email || "—"}</div>
+            <div>Username: {deleteResult.username || "—"}</div>
+          </dl>
+          <pre className="mt-4 max-h-80 overflow-auto rounded-lg bg-slate-900 p-3 text-xs text-slate-300">
+            {JSON.stringify(deleteResult.deleted, null, 2)}
+          </pre>
+          {deleteResult.notes.length > 0 && (
+            <ul className="mt-4 list-disc space-y-1 pl-5 text-sm text-slate-400">
+              {deleteResult.notes.map((n) => (
+                <li key={n}>{n}</li>
+              ))}
+            </ul>
+          )}
+          {deleteResult.errors.length > 0 && (
+            <ul className="mt-4 list-disc space-y-1 pl-5 text-sm text-red-300">
+              {deleteResult.errors.map((n) => (
+                <li key={n}>{n}</li>
+              ))}
+            </ul>
+          )}
+          <div className="mt-4">
+            <PrimaryButton onClick={() => router.push("/users")}>
+              Kullanıcı listesine dön
+            </PrimaryButton>
+          </div>
+        </Card>
+      </div>
+    );
+  }
 
   return (
     <div>
@@ -179,7 +306,7 @@ export default function UserDetailPage() {
         ))}
       </div>
 
-      {tab === "profile" && (
+      {tab === "profile" && data && (
         <div className="grid gap-4 lg:grid-cols-2">
           <Card>
             <h2 className="mb-3 font-medium">Profil düzenle</h2>
@@ -216,20 +343,29 @@ export default function UserDetailPage() {
             <h2 className="mb-3 font-medium">Auth / durum</h2>
             <dl className="space-y-2 text-sm text-slate-300">
               <div>UID: <span className="font-mono text-xs">{uid}</span></div>
-              <div>E-posta: {data?.user.email || data?.auth?.email || "—"}</div>
+              <div>E-posta: {userEmail || "—"}</div>
               <div>
-                Disabled:{" "}
-                <span className={data?.auth?.disabled ? "text-red-300" : "text-teal-300"}>
-                  {String(data?.auth?.disabled ?? "—")}
+                Auth displayName:{" "}
+                <span className="text-slate-200">
+                  {data.auth?.displayName || "—"}
                 </span>
               </div>
-              <div>Oluşturma: {data?.auth?.creationTime || "—"}</div>
-              <div>Son giriş: {data?.auth?.lastSignInTime || "—"}</div>
+              <div>
+                Disabled:{" "}
+                <span className={data.auth?.disabled ? "text-red-300" : "text-teal-300"}>
+                  {String(data.auth?.disabled ?? "—")}
+                </span>
+              </div>
+              <div>Oluşturma: {data.auth?.creationTime || "—"}</div>
+              <div>Son giriş: {data.auth?.lastSignInTime || "—"}</div>
               <div>Yedek tarihi: {backupTs}</div>
             </dl>
             <div className="mt-4 flex flex-wrap gap-2">
+              <PrimaryButton onClick={syncFromAuth}>
+                Auth&apos;tan yenile
+              </PrimaryButton>
               <DangerButton onClick={toggleDisabled}>
-                {data?.auth?.disabled ? "Hesabı aç" : "Hesabı kilitle"}
+                {data.auth?.disabled ? "Hesabı aç" : "Hesabı kilitle"}
               </DangerButton>
               <DangerButton
                 onClick={() => {
@@ -250,6 +386,22 @@ export default function UserDetailPage() {
               />
               <PrimaryButton type="submit">Üye olarak ekle</PrimaryButton>
             </form>
+          </Card>
+
+          <Card className="border-red-900/60 lg:col-span-2">
+            <h2 className="mb-2 font-medium text-red-300">Tehlikeli bölge</h2>
+            <p className="mb-3 text-sm text-slate-400">
+              Kullanıcıyı Firebase Auth ve ilişkili verilerle birlikte kalıcı olarak siler.
+              Bu işlem geri alınamaz.
+            </p>
+            <DangerButton
+              onClick={() => {
+                setDeleteConfirm("");
+                setDeleteOpen(true);
+              }}
+            >
+              Kullanıcıyı sil
+            </DangerButton>
           </Card>
         </div>
       )}
@@ -440,6 +592,79 @@ export default function UserDetailPage() {
               )}
             </Card>
           ))}
+        </div>
+      )}
+
+      {deleteOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl border border-red-900 bg-slate-950 p-5 shadow-xl">
+            <h3 className="text-lg font-semibold text-red-300">
+              Kullanıcıyı kalıcı olarak sil
+            </h3>
+            <p className="mt-2 text-sm text-slate-300">
+              Bu işlem <strong className="text-red-200">geri alınamaz</strong>.
+              Firebase Auth hesabı ve aşağıdaki veriler silinir.
+            </p>
+            <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-slate-400">
+              <li>
+                Auth kullanıcısı +{" "}
+                <code className="text-slate-300">users/{uid}</code>
+              </li>
+              <li>Username kaydı, FCM tokenleri, kilitli hesap kaydı</li>
+              <li>
+                Yedekler (<code className="text-slate-300">user_backups</code>) ve Storage{" "}
+                <code className="text-slate-300">users/{uid}/…</code>
+              </li>
+              <li>
+                Destek talepleri ({data?.supportTickets?.length ?? "?"} adet) + mesajları
+              </li>
+              <li>
+                Paylaşımlar (gönderen/alıcı) + Storage kopyası{" "}
+                <code className="text-slate-300">shared_projects/…</code>
+              </li>
+              <li>
+                Takım üyelikleri ({data?.teams?.length ?? 0}): üye çıkarılır; tek üye ise
+                takım silinir
+                {soleOwnerTeams.length > 0
+                  ? ` — tek üyeli: ${soleOwnerTeams.map((t) => t.name).join(", ")}`
+                  : ""}
+              </li>
+              <li>DM konuşmaları / DM istekleri; bildirim istatistikleri</li>
+            </ul>
+            <p className="mt-3 text-xs text-slate-500">
+              Bilerek bırakılanlar: takım sohbet geçmişi; daha önce takıma kopyalanmış
+              dosyalar; alıcının cihaza indirdiği kabul edilmiş paylaşımlar.
+            </p>
+            <label className="mt-4 block text-sm text-slate-300">
+              Onay için e-postayı yazın
+              {userEmail ? (
+                <span className="text-slate-500"> ({userEmail})</span>
+              ) : null}{" "}
+              veya <span className="font-mono text-red-300">SİL</span>
+              <input
+                autoFocus
+                className="mt-1 w-full rounded-lg border border-red-900 bg-slate-900 px-3 py-2 font-mono text-sm"
+                value={deleteConfirm}
+                onChange={(e) => setDeleteConfirm(e.target.value)}
+                placeholder={userEmail || "SİL"}
+                disabled={deleting}
+              />
+            </label>
+            <div className="mt-4 flex flex-wrap gap-2">
+              <DangerButton
+                disabled={deleting || !deleteConfirm.trim()}
+                onClick={() => void confirmDeleteUser()}
+              >
+                {deleting ? "Siliniyor…" : "Evet, kalıcı olarak sil"}
+              </DangerButton>
+              <PrimaryButton
+                disabled={deleting}
+                onClick={() => setDeleteOpen(false)}
+              >
+                Vazgeç
+              </PrimaryButton>
+            </div>
+          </div>
         </div>
       )}
     </div>

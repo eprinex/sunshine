@@ -11,13 +11,14 @@ service firebase.storage {
       allow read, write: if request.auth != null && request.auth.uid == userId;
     }
 
-    // Paylaşılan proje resimleri
+    // Paylaşılan proje resimleri (kabul/red sonrası client siler)
     match /shared_projects/{shareId}/{allPaths=**} {
       // Giriş yapmış herkes okuyabilir (alıcı indirmek için)
       allow read: if request.auth != null;
-      // Giriş yapmış herkes yazabilir (gönderen yüklemek için), max 20MB
-      allow write: if request.auth != null
-                   && request.resource.size < 20 * 1024 * 1024;
+      // Yükleme: max 20MB. Silme: request.resource null olur.
+      allow create, update: if request.auth != null
+                            && request.resource.size < 20 * 1024 * 1024;
+      allow delete: if request.auth != null;
     }
 
     // Takım

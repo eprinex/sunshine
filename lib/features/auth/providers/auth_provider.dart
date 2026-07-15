@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sunshine_life_hub/features/auth/google_auth_service.dart';
 import 'package:sunshine_life_hub/features/auth/secure_storage_service.dart';
 import 'package:sunshine_life_hub/features/auth/models/google_user_model.dart';
+import 'package:sunshine_life_hub/features/auth/services/user_profile_service.dart';
 import 'package:sunshine_life_hub/features/annotate/services/project_share_service.dart';
 
 /// Auth State
@@ -76,6 +77,17 @@ class AuthNotifier extends Notifier<AuthState> {
     }
   }
 
+  Future<void> _persistProfile(GoogleUserModel? googleUser) async {
+    if (googleUser != null && googleUser.displayName.isNotEmpty) {
+      await UserProfileService.syncProviderProfile(
+        displayName: googleUser.displayName,
+        photoUrl: googleUser.photoUrl,
+      );
+      return;
+    }
+    await ProjectShareService.registerCurrentUser();
+  }
+
   /// Sync current state with Firebase user
   Future<void> _syncWithFirebaseUser(User firebaseUser) async {
     try {
@@ -83,8 +95,7 @@ class AuthNotifier extends Notifier<AuthState> {
       final googleUser = await _authService.getCurrentUser();
       if (googleUser != null) {
         state = AuthState(isAuthenticated: true, user: googleUser);
-        // Kullanıcıyı Firestore'a kaydet
-        ProjectShareService.registerCurrentUser().catchError((_) => null);
+        _persistProfile(googleUser).catchError((_) {});
       } else {
         // Create user model from Firebase user data
         final userModel = GoogleUserModel(
@@ -95,7 +106,7 @@ class AuthNotifier extends Notifier<AuthState> {
           signInTime: DateTime.now(),
         );
         state = AuthState(isAuthenticated: true, user: userModel);
-        ProjectShareService.registerCurrentUser().catchError((_) => null);
+        _persistProfile(null).catchError((_) {});
       }
     } catch (e) {
       // If sync fails, maintain current state but log error
@@ -117,6 +128,7 @@ class AuthNotifier extends Notifier<AuthState> {
           final googleUser = await _authService.signInSilently().catchError((_) => null);
           if (googleUser != null) {
             state = AuthState(isAuthenticated: true, user: googleUser);
+            _persistProfile(googleUser).catchError((_) {});
           } else {
             // Firebase session valid but Google silent sign-in unavailable.
             // Reconstruct user from Firebase data (no re-login needed).
@@ -128,6 +140,7 @@ class AuthNotifier extends Notifier<AuthState> {
               signInTime: DateTime.now(),
             );
             state = AuthState(isAuthenticated: true, user: userModel);
+            _persistProfile(null).catchError((_) {});
           }
           return;
         }
@@ -137,6 +150,7 @@ class AuthNotifier extends Notifier<AuthState> {
       final user = await _authService.signInSilently();
       if (user != null) {
         state = AuthState(isAuthenticated: true, user: user);
+        _persistProfile(user).catchError((_) {});
       } else {
         state = const AuthState();
       }
@@ -147,6 +161,28 @@ class AuthNotifier extends Notifier<AuthState> {
 
   Future<void> syncFromFirebaseUser(User firebaseUser) async {
     await _syncWithFirebaseUser(firebaseUser);
+  }
+
+  /// Auth/Firestore profil güncellemesinden sonra yerel state'i yenile.
+  Future<void> refreshCurrentUser() async {
+    final firebaseUser = _firebaseAuth?.currentUser;
+    if (firebaseUser == null) return;
+    try {
+      await firebaseUser.reload();
+    } catch (_) {}
+    final fresh = _firebaseAuth?.currentUser ?? firebaseUser;
+    final current = state.user;
+    if (current != null) {
+      state = state.copyWith(
+        user: current.copyWith(
+          displayName: fresh.displayName ?? current.displayName,
+          photoUrl: fresh.photoURL,
+          email: fresh.email ?? current.email,
+        ),
+      );
+    } else {
+      await _syncWithFirebaseUser(fresh);
+    }
   }
 
   Future<void> signIn() async {
@@ -173,8 +209,7 @@ class AuthNotifier extends Notifier<AuthState> {
         }
         
         state = AuthState(isAuthenticated: true, user: user);
-        
-        ProjectShareService.registerCurrentUser().catchError((_) => null);
+        _persistProfile(user).catchError((_) {});
       } else {
         state = const AuthState();
       }

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
 const SESSION_COOKIE_NAME = process.env.SESSION_COOKIE_NAME || "admin_session";
-const PUBLIC_PATHS = ["/login", "/api/auth/session"];
+const PUBLIC_PATHS = ["/login", "/api/auth/session", "/auth/action"];
 
 export function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;

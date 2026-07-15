@@ -85,6 +85,13 @@ const TEMPLATES = [
     title: "Sorun çözüldü",
     body: "Bildirdiğiniz konu çözüldü. İyi çalışmalar!",
   },
+  {
+    id: "july15",
+    title: "15 Temmuz Demokrasi ve Millî Birlik Günü",
+    body:
+      "Bugün, demokrasimiz için canlarını feda eden şehitlerimizi saygı ve rahmetle anıyoruz. Milletçe birliğimizi koruyor, demokrasi zaferimizi hatırlıyoruz.",
+    type: "commemorate" as const,
+  },
 ];
 
 function recipientLabel(r: Recipient) {
@@ -148,6 +155,7 @@ function NotificationsClient() {
   const [teamId, setTeamId] = useState("");
   const [title, setTitle] = useState("Sunshine");
   const [body, setBody] = useState("");
+  const [dataType, setDataType] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
@@ -230,6 +238,7 @@ function NotificationsClient() {
     if (mode === "user") payload.uid = uid.trim();
     if (mode === "users") payload.uids = [...selected];
     if (mode === "team") payload.teamId = teamId;
+    if (dataType.trim()) payload.type = dataType.trim();
 
     try {
       const r = await fetch("/api/notifications", {
@@ -246,6 +255,7 @@ function NotificationsClient() {
         `Kampanya ${data.campaignId?.slice(0, 8)}… → ${data.sentUsers}/${data.requestedUsers} kişi, token ${data.tokens}, FCM OK ${data.successCount}, hata ${data.failureCount}`,
       );
       setBody("");
+      setDataType("");
       await Promise.all([loadRecipients(), loadCampaigns()]);
       if (data.campaignId) {
         setTab("campaigns");
@@ -321,10 +331,16 @@ function NotificationsClient() {
                 onClick={() => {
                   setTitle(t.title);
                   setBody(t.body);
+                  setDataType("type" in t && t.type ? t.type : "");
+                  if (t.id === "july15") setMode("all");
                 }}
-                className="rounded-lg border border-slate-700 px-3 py-2 text-xs text-slate-300 hover:bg-slate-900"
+                className={`rounded-lg border px-3 py-2 text-xs hover:bg-slate-900 ${
+                  t.id === "july15"
+                    ? "border-red-900/60 text-red-200/90"
+                    : "border-slate-700 text-slate-300"
+                }`}
               >
-                Şablon: {t.id}
+                {t.id === "july15" ? "15 Temmuz anma" : `Şablon: ${t.id}`}
               </button>
             ))}
           </div>
@@ -421,6 +437,12 @@ function NotificationsClient() {
                     className="mt-1 min-h-24 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2"
                   />
                 </label>
+                {dataType === "commemorate" && (
+                  <p className="rounded-lg border border-red-900/40 bg-red-950/30 px-3 py-2 text-xs text-red-200/90">
+                    FCM type: <code className="font-mono">commemorate</code> —
+                    tıklanınca uygulama anma ekranını açar.
+                  </p>
+                )}
                 <PrimaryButton type="submit" disabled={sending}>
                   {sending ? "Gönderiliyor…" : "Gönder + takip başlat"}
                 </PrimaryButton>

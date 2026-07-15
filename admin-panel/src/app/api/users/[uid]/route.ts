@@ -5,9 +5,15 @@ import {
   jsonError,
   AuthError,
 } from "@/lib/auth";
-import { adminAuth, adminDb } from "@/lib/firebase-admin";
+import {
+  adminAuth,
+  adminDb,
+  adminRtdb,
+  adminStorage,
+} from "@/lib/firebase-admin";
 import { serializeDoc } from "@/lib/serialize";
 import { writeAuditLog } from "@/lib/audit";
+import { cascadeDeleteUser } from "@/lib/delete-user";
 
 type Params = { params: Promise<{ uid: string }> };
 
@@ -222,6 +228,59 @@ export async function PATCH(req: NextRequest, { params }: Params) {
       updatedAt: FieldValue.serverTimestamp(),
     };
 
+    if (typeof body.syncFromAuth === "boolean" && body.syncFromAuth) {
+      let rec;
+      try {
+        rec = await adminAuth().getUser(uid);
+      } catch {
+        throw new AuthError("Auth user not found", 404);
+      }
+
+      const googleProvider = rec.providerData.find(
+        (p) => p.providerId === "google.com",
+      );
+      const authName =
+        (googleProvider?.displayName || rec.displayName || "").trim();
+      const authPhoto = googleProvider?.photoURL || rec.photoURL || null;
+
+      if (authName) {
+        updates.displayName = authName;
+        updates.displayNameLower = authName.toLowerCase();
+      }
+      if (authPhoto) {
+        updates.photoUrl = authPhoto;
+      }
+
+      await userRef.update(updates);
+      await writeAuditLog({
+        actorUid: admin.uid,
+        actorEmail: admin.email,
+        action: "user.syncFromAuth",
+        resource: "users",
+        resourceId: uid,
+        details: {
+          displayName: authName || null,
+          photoUrl: authPhoto,
+          authDisplayName: rec.displayName ?? null,
+          providerDisplayName: googleProvider?.displayName ?? null,
+        },
+      });
+
+      const updated = await userRef.get();
+      return Response.json({
+        user: serializeDoc(updated.id, updated.data()!),
+        auth: {
+          displayName: rec.displayName ?? null,
+          photoURL: rec.photoURL ?? null,
+          disabled: rec.disabled,
+        },
+        synced: {
+          displayName: authName || null,
+          photoUrl: authPhoto,
+        },
+      });
+    }
+
     if (typeof body.displayName === "string") {
       updates.displayName = body.displayName.trim();
       updates.displayNameLower = body.displayName.trim().toLowerCase();
@@ -322,6 +381,110 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     return Response.json({
       user: serializeDoc(updated.id, updated.data()!),
       auth: authUser,
+    });
+  } catch (err) {
+    return jsonError(err);
+  }
+}
+
+/**
+ * Irreversible cascade delete. Body must include confirm = user email or "SİL".
+ */
+export async function DELETE(req: NextRequest, { params }: Params) {
+  try {
+    const admin = await requireAdminFromCookies();
+    const { uid } = await params;
+
+    if (admin.uid === uid) {
+      throw new AuthError("Kendi admin hesabınızı silemezsiniz", 400);
+    }
+
+    let body: { confirm?: string } = {};
+    try {
+      body = await req.json();
+    } catch {
+      body = {};
+    }
+
+    const confirm = String(body.confirm || "")
+      .trim()
+      .normalize("NFC");
+    if (!confirm) {
+      throw new AuthError(
+        'Onay gerekli: e-posta veya "SİL" yazın (confirm)',
+        400,
+      );
+    }
+
+    const db = adminDb();
+    const userSnap = await db.collection("users").doc(uid).get();
+
+    let authEmail: string | null = null;
+    try {
+      const rec = await adminAuth().getUser(uid);
+      authEmail = rec.email ?? null;
+    } catch {
+      authEmail = null;
+    }
+
+    const firestoreEmail =
+      (userSnap.exists && String(userSnap.data()?.email || "")) || "";
+    const expectedEmail = (authEmail || firestoreEmail).trim().toLowerCase();
+    const confirmLower = confirm.toLowerCase();
+    const confirmOk =
+      confirm === "SİL" ||
+      confirm === "SIL" ||
+      confirmLower === "sil" ||
+      confirmLower === "sıl" ||
+      (expectedEmail.length > 0 && confirmLower === expectedEmail);
+
+    if (!confirmOk) {
+      throw new AuthError(
+        expectedEmail
+          ? `Onay eşleşmedi. Kullanıcı e-postasını (${expectedEmail}) veya SİL yazın.`
+          : 'Onay eşleşmedi. "SİL" yazın.',
+        400,
+      );
+    }
+
+    if (!userSnap.exists && !authEmail) {
+      throw new AuthError("Kullanıcı bulunamadı (Firestore + Auth)", 404);
+    }
+
+    const bucketName =
+      process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET ||
+      "superapp-9d985.firebasestorage.app";
+
+    const summary = await cascadeDeleteUser({
+      uid,
+      db,
+      auth: adminAuth(),
+      storage: adminStorage(),
+      rtdb: adminRtdb(),
+      bucketName,
+    });
+
+    await writeAuditLog({
+      actorUid: admin.uid,
+      actorEmail: admin.email,
+      action: "user.delete",
+      resource: "users",
+      resourceId: uid,
+      details: {
+        email: summary.email,
+        username: summary.username,
+        authDeleted: summary.authDeleted,
+        deleted: summary.deleted,
+        notes: summary.notes,
+        errors: summary.errors,
+        confirmMethod:
+          confirm === "SİL" || confirm === "SIL" ? "phrase" : "email",
+      },
+    });
+
+    return Response.json({
+      ok: summary.errors.length === 0,
+      summary,
     });
   } catch (err) {
     return jsonError(err);

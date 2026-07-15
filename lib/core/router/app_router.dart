@@ -9,11 +9,18 @@ import 'package:sunshine_life_hub/features/settings/error_report_screen.dart';
 import 'package:sunshine_life_hub/features/settings/support_screen.dart';
 import 'package:sunshine_life_hub/features/settings/support_ticket_chat_screen.dart';
 import 'package:sunshine_life_hub/features/settings/update_check_screen.dart';
+import 'package:sunshine_life_hub/features/commemorate/commemorate_screen.dart';
 import 'package:sunshine_life_hub/features/team_collab/screens/team_collaboration_entry.dart';
 import 'package:sunshine_life_hub/features/onboarding/onboarding_screen.dart';
 
 import 'package:sunshine_life_hub/features/work/work_screen.dart';
 import 'package:sunshine_life_hub/features/games/games_screen.dart';
+import 'package:sunshine_life_hub/features/friends/screens/friends_screen.dart';
+import 'package:sunshine_life_hub/features/chat/conversations_screen.dart';
+import 'package:sunshine_life_hub/features/games/draw_guess/screens/draw_guess_entry_screen.dart';
+import 'package:sunshine_life_hub/features/games/draw_guess/screens/draw_guess_lobby_screen.dart';
+import 'package:sunshine_life_hub/features/games/draw_guess/screens/draw_guess_play_screen.dart';
+import 'package:sunshine_life_hub/features/games/draw_guess/screens/draw_guess_score_screen.dart';
 import 'package:sunshine_life_hub/features/splash/splash_screen.dart';
 import 'package:sunshine_life_hub/features/auth/auth_screen.dart';
 import 'package:sunshine_life_hub/features/auth/screens/google_login_screen.dart';
@@ -72,6 +79,40 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/work', builder: (context, state) => const WorkScreen()),
       GoRoute(path: '/games', builder: (context, state) => const GamesScreen()),
       GoRoute(
+        path: '/friends',
+        builder: (context, state) => const FriendsScreen(),
+      ),
+      GoRoute(
+        path: '/conversations',
+        builder: (context, state) => const ConversationsScreen(),
+      ),
+      GoRoute(
+        path: '/konusmalarim',
+        redirect: (context, state) => '/conversations',
+      ),
+      GoRoute(
+        path: '/games/draw-guess',
+        builder: (context, state) => const DrawGuessEntryScreen(),
+      ),
+      GoRoute(
+        path: '/games/draw-guess/room/:roomId',
+        builder: (context, state) => DrawGuessLobbyScreen(
+          roomId: state.pathParameters['roomId']!,
+        ),
+      ),
+      GoRoute(
+        path: '/games/draw-guess/room/:roomId/play',
+        builder: (context, state) => DrawGuessPlayScreen(
+          roomId: state.pathParameters['roomId']!,
+        ),
+      ),
+      GoRoute(
+        path: '/games/draw-guess/room/:roomId/score',
+        builder: (context, state) => DrawGuessScoreScreen(
+          roomId: state.pathParameters['roomId']!,
+        ),
+      ),
+      GoRoute(
         path: '/settings',
         builder: (context, state) => const SettingsScreen(),
       ),
@@ -92,6 +133,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/update-check',
         builder: (context, state) => const UpdateCheckScreen(),
+      ),
+      GoRoute(
+        path: '/commemorate',
+        builder: (context, state) => CommemorateScreen.fromState(state),
       ),
       GoRoute(
         path: '/backup',

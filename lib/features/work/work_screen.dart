@@ -52,7 +52,7 @@ class _WorkScreenState extends ConsumerState<WorkScreen>
           icon: const Icon(Icons.arrow_back),
           onPressed: () => Navigator.pop(context),
         ),
-        title: const Text('Görevler ve Notlar'),
+        title: const Text('Notlarım'),
         actions: [
           if (_isSelectionMode && hasSelection)
             IconButton(

@@ -102,6 +102,30 @@ admin-panel/
   src/lib/...           # firebase, auth, audit
 ```
 
+## Şifre sıfırlama (özel Auth action sayfası)
+
+Varsayılan Firebase sayfası yerine markalı sayfa:
+
+1. Hosting deploy (repo kökünden):
+
+```bash
+firebase deploy --only hosting
+```
+
+Sayfa URL: `https://superapp-9d985.web.app/auth/action`
+
+Alternatif (admin panel Vercel): `https://<admin-panel-domain>/auth/action`
+
+2. Firebase Console → Authentication → Templates → Password reset → **Customize action URL**:
+
+```
+https://superapp-9d985.web.app/auth/action
+```
+
+(veya admin panel public URL). `mode`, `oobCode`, `apiKey`, `continueUrl` query parametreleri Firebase tarafından eklenir.
+
+3. E-posta HTML şablonunu Console'dan isteğe bağlı düzenleyin (MCP ile HTML güncelleme yok).
+
 ## Zengin admin özellikleri
 
 - Global arama (kullanıcı / takım / destek)

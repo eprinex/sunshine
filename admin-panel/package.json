@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "set-admin": "node scripts/set-admin-claim.mjs"
+    "set-admin": "node scripts/set-admin-claim.mjs",
+    "sync-user-from-auth": "node scripts/sync-user-from-auth.mjs"
   },
   "dependencies": {
     "firebase": "^12.16.0",
