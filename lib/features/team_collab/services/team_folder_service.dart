@@ -245,10 +245,13 @@ class TeamFolderService {
     return item;
   }
 
-  Future<void> deleteItem(String teamId, String itemId) async {
+  Future<void> moveToTrash(String teamId, String itemId) async {
     final doc = await _foldersRef(teamId).doc(itemId).get();
     if (!doc.exists) return;
     final item = TeamFolderItem.fromFirestore(doc, teamId);
+    if (item.isTrashed) return;
+
+    final now = Timestamp.fromDate(DateTime.now());
 
     if (item.parentId != null) {
       await _foldersRef(teamId).doc(item.parentId!).update({
@@ -256,9 +259,92 @@ class TeamFolderService {
       });
     }
 
+    await _foldersRef(teamId).doc(itemId).update({'deletedAt': now});
+
     if (item.isFolder) {
-      for (final childId in item.childIds) {
-        await deleteItem(teamId, childId);
+      await _markDescendantsDeleted(teamId, item.childIds, now);
+    }
+  }
+
+  Future<void> _markDescendantsDeleted(
+    String teamId,
+    List<String> childIds,
+    Timestamp now,
+  ) async {
+    for (final childId in childIds) {
+      final doc = await _foldersRef(teamId).doc(childId).get();
+      if (!doc.exists) continue;
+      final child = TeamFolderItem.fromFirestore(doc, teamId);
+      if (!child.isTrashed) {
+        await _foldersRef(teamId).doc(childId).update({'deletedAt': now});
+      }
+      if (child.isFolder) {
+        await _markDescendantsDeleted(teamId, child.childIds, now);
+      }
+    }
+  }
+
+  Future<void> restore(String teamId, String itemId) async {
+    final doc = await _foldersRef(teamId).doc(itemId).get();
+    if (!doc.exists) return;
+    final item = TeamFolderItem.fromFirestore(doc, teamId);
+    if (!item.isTrashed) return;
+
+    await _foldersRef(teamId).doc(itemId).update({
+      'deletedAt': FieldValue.delete(),
+    });
+
+    if (item.parentId != null) {
+      final parentDoc = await _foldersRef(teamId).doc(item.parentId!).get();
+      if (parentDoc.exists) {
+        final parent = TeamFolderItem.fromFirestore(parentDoc, teamId);
+        if (!parent.isTrashed) {
+          await _foldersRef(teamId).doc(item.parentId!).update({
+            'childIds': FieldValue.arrayUnion([itemId]),
+          });
+        }
+      }
+    }
+
+    if (item.isFolder) {
+      await _clearDescendantsDeleted(teamId, item.childIds);
+    }
+  }
+
+  Future<void> _clearDescendantsDeleted(
+    String teamId,
+    List<String> childIds,
+  ) async {
+    for (final childId in childIds) {
+      final doc = await _foldersRef(teamId).doc(childId).get();
+      if (!doc.exists) continue;
+      final child = TeamFolderItem.fromFirestore(doc, teamId);
+      if (child.isTrashed) {
+        await _foldersRef(teamId).doc(childId).update({
+          'deletedAt': FieldValue.delete(),
+        });
+      }
+      if (child.isFolder) {
+        await _clearDescendantsDeleted(teamId, child.childIds);
+      }
+    }
+  }
+
+  /// Kalıcı silme (çöp kutusundan veya doğrudan).
+  Future<void> permanentlyDelete(String teamId, String itemId) async {
+    final doc = await _foldersRef(teamId).doc(itemId).get();
+    if (!doc.exists) return;
+    final item = TeamFolderItem.fromFirestore(doc, teamId);
+
+    if (item.parentId != null && !item.isTrashed) {
+      await _foldersRef(teamId).doc(item.parentId!).update({
+        'childIds': FieldValue.arrayRemove([itemId]),
+      });
+    }
+
+    if (item.isFolder) {
+      for (final childId in List<String>.from(item.childIds)) {
+        await permanentlyDelete(teamId, childId);
       }
     }
 
@@ -267,6 +353,52 @@ class TeamFolderService {
     }
 
     await _foldersRef(teamId).doc(itemId).delete();
+  }
+
+  /// 30 günden eski çöp öğelerini kalıcı siler.
+  Future<int> purgeExpiredTrash(String teamId) async {
+    final snap = await _foldersRef(teamId).get();
+    final now = DateTime.now();
+    final expiredIds = <String>[];
+
+    for (final doc in snap.docs) {
+      final item = TeamFolderItem.fromFirestore(doc, teamId);
+      if (item.deletedAt != null &&
+          now.difference(item.deletedAt!).inDays >= 30) {
+        expiredIds.add(item.id);
+      }
+    }
+
+    // Önce kök çöp öğelerini sil (alt öğeler cascade ile gider)
+    final byId = {
+      for (final doc in snap.docs)
+        doc.id: TeamFolderItem.fromFirestore(doc, teamId),
+    };
+    final roots = expiredIds.where((id) {
+      final item = byId[id];
+      if (item == null) return false;
+      final parent = item.parentId != null ? byId[item.parentId] : null;
+      return parent == null || parent.deletedAt == null;
+    }).toList();
+
+    for (final id in roots) {
+      await permanentlyDelete(teamId, id);
+    }
+
+    // Kök olmayan ama süresi dolmuş artıklar (üst zaten silinmiş olabilir)
+    for (final id in expiredIds) {
+      final still = await _foldersRef(teamId).doc(id).get();
+      if (still.exists) {
+        await permanentlyDelete(teamId, id);
+      }
+    }
+
+    return expiredIds.length;
+  }
+
+  /// Kalıcı silme — geriye dönük uyumluluk için.
+  Future<void> deleteItem(String teamId, String itemId) async {
+    await permanentlyDelete(teamId, itemId);
   }
 
   Future<void> renameItem(String teamId, String itemId, String name) async {

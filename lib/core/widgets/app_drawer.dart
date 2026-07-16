@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:sunshine_life_hub/core/theme/app_theme.dart';
+import 'package:sunshine_life_hub/core/theme/accent_controller.dart';
 import 'package:sunshine_life_hub/features/auth/providers/auth_provider.dart';
 
 class AppDrawer extends ConsumerWidget {
@@ -10,6 +10,7 @@ class AppDrawer extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accent = ref.watch(accentControllerProvider);
     final authState = ref.watch(authProvider);
     final user = authState.user;
 
@@ -31,11 +32,11 @@ class AppDrawer extends ConsumerWidget {
                         ? CircleAvatar(
                             radius: 32,
                             backgroundImage: NetworkImage(user!.photoUrl!),
-                            backgroundColor: AppTheme.sunPrimary,
+                            backgroundColor: accent,
                           )
                         : CircleAvatar(
                             radius: 32,
-                            backgroundColor: AppTheme.sunPrimary,
+                            backgroundColor: accent,
                             child: Text(
                               user?.displayName.isNotEmpty == true
                                   ? user!.displayName[0].toUpperCase()
@@ -96,7 +97,7 @@ class AppDrawer extends ConsumerWidget {
             _DrawerMenuItem(
               icon: Icons.home_rounded,
               title: 'Ana Sayfa',
-              color: const Color(0xFF2DD4BF),
+              color: accent,
               isDark: isDark,
               onTap: () {
                 Navigator.pop(context);
@@ -106,7 +107,7 @@ class AppDrawer extends ConsumerWidget {
             _DrawerMenuItem(
               icon: Icons.straighten_rounded,
               title: 'Ölçüm & Notlar',
-              color: const Color(0xFF2DD4BF),
+              color: accent,
               isDark: isDark,
               onTap: () {
                 Navigator.pop(context);
@@ -114,9 +115,19 @@ class AppDrawer extends ConsumerWidget {
               },
             ),
             _DrawerMenuItem(
+              icon: Icons.groups_rounded,
+              title: 'Takım',
+              color: accent,
+              isDark: isDark,
+              onTap: () {
+                Navigator.pop(context);
+                context.push('/team-collaboration');
+              },
+            ),
+            _DrawerMenuItem(
               icon: Icons.note_alt_rounded,
               title: 'Notlarım',
-              color: const Color(0xFF10B981),
+              color: accent,
               isDark: isDark,
               onTap: () {
                 Navigator.pop(context);
@@ -126,7 +137,7 @@ class AppDrawer extends ConsumerWidget {
             _DrawerMenuItem(
               icon: Icons.sports_esports_rounded,
               title: 'Oyunlar',
-              color: const Color(0xFFF59E0B),
+              color: accent,
               isDark: isDark,
               onTap: () {
                 Navigator.pop(context);
@@ -144,7 +155,7 @@ class AppDrawer extends ConsumerWidget {
             _DrawerMenuItem(
               icon: Icons.support_agent_rounded,
               title: 'Destek',
-              color: const Color(0xFF0EA5E9),
+              color: accent,
               isDark: isDark,
               onTap: () {
                 Navigator.pop(context);
@@ -154,7 +165,7 @@ class AppDrawer extends ConsumerWidget {
             _DrawerMenuItem(
               icon: Icons.settings_rounded,
               title: 'Ayarlar',
-              color: const Color(0xFF8B5CF6),
+              color: accent,
               isDark: isDark,
               onTap: () {
                 Navigator.pop(context);

@@ -10,6 +10,7 @@ import 'package:sunshine_life_hub/features/team_collab/models/team_folder_item.d
 import 'package:sunshine_life_hub/features/team_collab/models/team_model.dart';
 import 'package:sunshine_life_hub/features/team_collab/services/team_storage_service.dart';
 import 'package:sunshine_life_hub/features/team_collab/screens/team_draw_screen.dart';
+import 'package:sunshine_life_hub/features/team_collab/screens/team_folder_trash_screen.dart';
 import 'package:sunshine_life_hub/features/annotate/services/pdf_page_renderer.dart';
 
 import 'package:sunshine_life_hub/features/team_collab/widgets/team_folder_dialogs.dart';
@@ -35,55 +36,91 @@ class TeamFolderScreen extends ConsumerWidget {
 
     final items = folderState.visibleItems(uid, isCaptain: isCaptain);
 
+    final trashCount = folderState.trashedItems.length;
+
     return Column(
       children: [
-        if (folderState.breadcrumb.isNotEmpty)
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  InkWell(
-                    onTap: () => ref
-                        .read(teamFolderControllerProvider.notifier)
-                        .navigateToRoot(),
-                    child: const Icon(Icons.home, size: 20),
-                  ),
-                  ...folderState.breadcrumb.asMap().entries.map((entry) {
-                    final index = entry.key;
-                    final folderId = entry.value;
-                    final folder = folderState.allItems
-                        .where((i) => i.id == folderId)
-                        .firstOrNull;
-                    final isLast = index == folderState.breadcrumb.length - 1;
-                    return Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.chevron_right, size: 16),
-                        InkWell(
-                          onTap: isLast
-                              ? null
-                              : () => ref
+        Padding(
+          padding: const EdgeInsets.fromLTRB(8, 4, 4, 0),
+          child: Row(
+            children: [
+              Expanded(
+                child: folderState.breadcrumb.isNotEmpty
+                    ? SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            InkWell(
+                              onTap: () => ref
                                   .read(teamFolderControllerProvider.notifier)
-                                  .navigateToBreadcrumbIndex(index),
-                          child: Text(
-                            folder?.name ?? '...',
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight:
-                                  isLast ? FontWeight.w700 : FontWeight.w400,
-                              color: isLast ? null : Colors.blueGrey,
+                                  .navigateToRoot(),
+                              child: const Icon(Icons.home, size: 20),
                             ),
-                          ),
+                            ...folderState.breadcrumb
+                                .asMap()
+                                .entries
+                                .map((entry) {
+                              final index = entry.key;
+                              final folderId = entry.value;
+                              final folder = folderState.allItems
+                                  .where((i) => i.id == folderId)
+                                  .firstOrNull;
+                              final isLast =
+                                  index == folderState.breadcrumb.length - 1;
+                              return Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(Icons.chevron_right, size: 16),
+                                  InkWell(
+                                    onTap: isLast
+                                        ? null
+                                        : () => ref
+                                            .read(
+                                              teamFolderControllerProvider
+                                                  .notifier,
+                                            )
+                                            .navigateToBreadcrumbIndex(index),
+                                    child: Text(
+                                      folder?.name ?? '...',
+                                      style: TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: isLast
+                                            ? FontWeight.w700
+                                            : FontWeight.w400,
+                                        color: isLast ? null : Colors.blueGrey,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              );
+                            }),
+                          ],
                         ),
-                      ],
-                    );
-                  }),
-                ],
+                      )
+                    : const SizedBox.shrink(),
               ),
-            ),
+              IconButton(
+                tooltip: 'Çöp Kutusu',
+                onPressed: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => TeamFolderTrashScreen(
+                        teamId: teamId,
+                        canEdit: canEdit,
+                      ),
+                    ),
+                  );
+                },
+                icon: Badge(
+                  isLabelVisible: trashCount > 0,
+                  label: Text('$trashCount'),
+                  child: const Icon(Icons.delete_outline),
+                ),
+              ),
+            ],
           ),
+        ),
         Expanded(
           child: items.isEmpty
               ? _buildEmptyState(context, ref, canEdit)
@@ -212,7 +249,12 @@ class TeamFolderScreen extends ConsumerWidget {
 
   Future<void> _pickImageProject(BuildContext context, WidgetRef ref) async {
     final picker = ImagePicker();
-    final xFile = await picker.pickImage(source: ImageSource.gallery);
+    final xFile = await picker.pickImage(
+      source: ImageSource.gallery,
+      maxWidth: 2400,
+      maxHeight: 2400,
+      imageQuality: 90,
+    );
     if (xFile == null) return;
     if (!context.mounted) return;
 
@@ -462,10 +504,8 @@ class _FolderItemCard extends ConsumerWidget {
         trailing: (canEdit || (isCaptain && item.isFolder))
             ? PopupMenuButton<String>(
                 onSelected: (value) {
-                  if (value == 'delete') {
-                    ref
-                        .read(teamFolderControllerProvider.notifier)
-                        .deleteItem(teamId, item.id);
+                  if (value == 'trash') {
+                    _moveToTrash(context, ref);
                   } else if (value == 'rename') {
                     _showRenameDialog(context, ref);
                   } else if (value == 'access') {
@@ -478,8 +518,11 @@ class _FolderItemCard extends ConsumerWidget {
                     const PopupMenuItem(value: 'access', child: Text('Erişim Ayarları')),
                   if (canEdit)
                     const PopupMenuItem(
-                      value: 'delete',
-                      child: Text('Sil', style: TextStyle(color: Colors.red)),
+                      value: 'trash',
+                      child: Text(
+                        'Çöp Kutusuna Taşı',
+                        style: TextStyle(color: Colors.orange),
+                      ),
                     ),
                 ],
               )
@@ -542,6 +585,55 @@ class _FolderItemCard extends ConsumerWidget {
       parts.add(item.projectNote!);
     }
     return parts.join(' • ');
+  }
+
+  Future<void> _moveToTrash(BuildContext context, WidgetRef ref) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('Çöp Kutusuna Taşı'),
+        content: Text(
+          '"${item.name}" çöp kutusuna taşınsın mı?\n\n'
+          '30 gün içinde geri yükleyebilirsiniz.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('İptal'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.orange),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Taşı'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+
+    final itemId = item.id;
+    final itemName = item.name;
+    await ref
+        .read(teamFolderControllerProvider.notifier)
+        .moveToTrash(teamId, itemId);
+
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).clearSnackBars();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('"$itemName" çöp kutusuna taşındı'),
+        duration: const Duration(seconds: 4),
+        behavior: SnackBarBehavior.floating,
+        action: SnackBarAction(
+          label: 'Geri Al',
+          onPressed: () async {
+            await ref
+                .read(teamFolderControllerProvider.notifier)
+                .restoreItem(teamId, itemId);
+          },
+        ),
+      ),
+    );
   }
 
   Future<void> _showAccessDialog(BuildContext context, WidgetRef ref) async {

@@ -5,13 +5,24 @@ import 'package:image_picker/image_picker.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:sunshine_life_hub/features/team_collab/controllers/team_chat_controller.dart';
 import 'package:sunshine_life_hub/features/team_collab/controllers/team_controller.dart';
+import 'package:sunshine_life_hub/features/team_collab/controllers/team_folder_controller.dart';
 import 'package:sunshine_life_hub/features/team_collab/models/chat_message.dart';
+import 'package:sunshine_life_hub/features/team_collab/models/team_folder_item.dart';
 import 'package:sunshine_life_hub/features/team_collab/models/team_model.dart';
+import 'package:sunshine_life_hub/features/team_collab/screens/team_draw_screen.dart';
 import 'package:sunshine_life_hub/features/team_collab/widgets/chat_message_bubble.dart';
 
 class TeamChatScreen extends ConsumerStatefulWidget {
   final String teamId;
-  const TeamChatScreen({super.key, required this.teamId});
+
+  /// Klasör etiketine dokununca Dosyalar sekmesine geçmek için.
+  final VoidCallback? onOpenFolderTab;
+
+  const TeamChatScreen({
+    super.key,
+    required this.teamId,
+    this.onOpenFolderTab,
+  });
 
   @override
   ConsumerState<TeamChatScreen> createState() => _TeamChatScreenState();
@@ -22,8 +33,11 @@ class _TeamChatScreenState extends ConsumerState<TeamChatScreen> {
   final _scrollController = ScrollController();
   final _picker = ImagePicker();
   final List<ChatMention> _pendingMentions = [];
+  final List<ChatFileTag> _pendingFileTags = [];
   String? _mentionQuery;
   int? _mentionStart;
+  String? _fileTagQuery;
+  int? _fileTagStart;
 
   @override
   void initState() {
@@ -43,20 +57,38 @@ class _TeamChatScreenState extends ConsumerState<TeamChatScreen> {
     final text = _textController.text;
     final cursor = _textController.selection.baseOffset;
     if (cursor < 0 || cursor > text.length) {
-      if (_mentionQuery != null) setState(() => _mentionQuery = null);
+      if (_mentionQuery != null || _fileTagQuery != null) {
+        setState(() {
+          _mentionQuery = null;
+          _fileTagQuery = null;
+        });
+      }
       return;
     }
     final before = text.substring(0, cursor);
-    final match = RegExp(r'(^|[\s])@([^\s@]*)$').firstMatch(before);
-    if (match != null) {
+    final mentionMatch = RegExp(r'(^|[\s])@([^\s@]*)$').firstMatch(before);
+    final fileMatch = RegExp(r'(^|[\s])#([^\s#]*)$').firstMatch(before);
+
+    if (mentionMatch != null) {
       setState(() {
-        _mentionStart = match.start + match.group(1)!.length;
-        _mentionQuery = match.group(2) ?? '';
+        _mentionStart = mentionMatch.start + mentionMatch.group(1)!.length;
+        _mentionQuery = mentionMatch.group(2) ?? '';
+        _fileTagQuery = null;
+        _fileTagStart = null;
       });
-    } else if (_mentionQuery != null) {
+    } else if (fileMatch != null) {
+      setState(() {
+        _fileTagStart = fileMatch.start + fileMatch.group(1)!.length;
+        _fileTagQuery = fileMatch.group(2) ?? '';
+        _mentionQuery = null;
+        _mentionStart = null;
+      });
+    } else if (_mentionQuery != null || _fileTagQuery != null) {
       setState(() {
         _mentionQuery = null;
         _mentionStart = null;
+        _fileTagQuery = null;
+        _fileTagStart = null;
       });
     }
   }
@@ -92,9 +124,19 @@ class _TeamChatScreenState extends ConsumerState<TeamChatScreen> {
       ),
     ];
     if (q.isEmpty) return options;
-    return options
-        .where((o) => o.label.toLowerCase().contains(q))
-        .toList();
+    return options.where((o) => o.label.toLowerCase().contains(q)).toList();
+  }
+
+  List<TeamFolderItem> _fileTagOptions(List<TeamFolderItem> items) {
+    final q = (_fileTagQuery ?? '').toLowerCase();
+    final list = items.where((i) => i.name.isNotEmpty).toList()
+      ..sort((a, b) {
+        if (a.isFolder && !b.isFolder) return -1;
+        if (!a.isFolder && b.isFolder) return 1;
+        return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+      });
+    if (q.isEmpty) return list;
+    return list.where((i) => i.name.toLowerCase().contains(q)).toList();
   }
 
   void _insertMention(_MentionOption option) {
@@ -121,15 +163,47 @@ class _TeamChatScreenState extends ConsumerState<TeamChatScreen> {
     });
   }
 
+  void _insertFileTag(TeamFolderItem item) {
+    final text = _textController.text;
+    final cursor = _textController.selection.baseOffset;
+    final start = _fileTagStart ?? cursor;
+    final before = text.substring(0, start);
+    final after = text.substring(cursor);
+    final insert = '#${item.name} ';
+    final newText = '$before$insert$after';
+    _textController.value = TextEditingValue(
+      text: newText,
+      selection: TextSelection.collapsed(offset: before.length + insert.length),
+    );
+    _pendingFileTags.removeWhere((t) => t.itemId == item.id);
+    _pendingFileTags.add(
+      ChatFileTag(
+        itemId: item.id,
+        projectId: item.projectId,
+        name: item.name,
+        type: item.type.name,
+        imagePath: item.imagePath,
+      ),
+    );
+    setState(() {
+      _fileTagQuery = null;
+      _fileTagStart = null;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final chatState = ref.watch(teamChatControllerProvider);
     final team = ref.watch(teamControllerProvider).activeTeam;
     final members = team?.members.values.toList() ?? [];
+    final folderItems = ref.watch(teamFolderControllerProvider).allItems;
     final theme = Theme.of(context);
     final currentUid = FirebaseAuth.instance.currentUser?.uid;
-    final mentionOptions =
-        _mentionQuery != null ? _mentionOptions(members) : const <_MentionOption>[];
+    final mentionOptions = _mentionQuery != null
+        ? _mentionOptions(members)
+        : const <_MentionOption>[];
+    final fileTagOptions =
+        _fileTagQuery != null ? _fileTagOptions(folderItems) : const <TeamFolderItem>[];
 
     if (chatState.isLoading) {
       return const Center(child: CircularProgressIndicator());
@@ -153,7 +227,7 @@ class _TeamChatScreenState extends ConsumerState<TeamChatScreen> {
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        '@ ile üye veya rol etiketleyin',
+                        '@ ile üye/rol, # ile dosya etiketleyin',
                         style: TextStyle(
                             fontSize: 13, color: Colors.grey.shade500),
                       ),
@@ -169,7 +243,11 @@ class _TeamChatScreenState extends ConsumerState<TeamChatScreen> {
                   itemBuilder: (context, index) {
                     final msg = chatState.messages[index];
                     final isMe = msg.senderId == currentUid;
-                    return ChatMessageBubble(message: msg, isMe: isMe);
+                    return ChatMessageBubble(
+                      message: msg,
+                      isMe: isMe,
+                      onTapFileTag: _openFileTag,
+                    );
                   },
                 ),
         ),
@@ -200,6 +278,28 @@ class _TeamChatScreenState extends ConsumerState<TeamChatScreen> {
               },
             ),
           ),
+        if (fileTagOptions.isNotEmpty)
+          Container(
+            constraints: const BoxConstraints(maxHeight: 200),
+            decoration: BoxDecoration(
+              color: theme.colorScheme.surface,
+              border: Border(top: BorderSide(color: theme.dividerColor)),
+            ),
+            child: ListView.builder(
+              shrinkWrap: true,
+              itemCount: fileTagOptions.length.clamp(0, 8),
+              itemBuilder: (context, index) {
+                final item = fileTagOptions[index];
+                return ListTile(
+                  dense: true,
+                  leading: Icon(_fileTagIcon(item), size: 20),
+                  title: Text('#${item.name}'),
+                  subtitle: Text(_fileTagSubtitle(item)),
+                  onTap: () => _insertFileTag(item),
+                );
+              },
+            ),
+          ),
         Container(
           decoration: BoxDecoration(
             color: theme.colorScheme.surface,
@@ -220,7 +320,7 @@ class _TeamChatScreenState extends ConsumerState<TeamChatScreen> {
                   child: TextField(
                     controller: _textController,
                     decoration: InputDecoration(
-                      hintText: 'Mesaj yazın… @etiket',
+                      hintText: 'Mesaj yazın… @üye #dosya',
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(24),
                         borderSide: BorderSide.none,
@@ -255,33 +355,90 @@ class _TeamChatScreenState extends ConsumerState<TeamChatScreen> {
     );
   }
 
+  IconData _fileTagIcon(TeamFolderItem item) {
+    if (item.isFolder) return Icons.folder_rounded;
+    if (item.isCanvas || item.isCanvas3d) return Icons.draw_rounded;
+    if (item.isPdf) return Icons.picture_as_pdf_rounded;
+    return Icons.image_rounded;
+  }
+
+  String _fileTagSubtitle(TeamFolderItem item) {
+    if (item.isFolder) return 'Klasör';
+    if (item.isCanvas) return '2D kanvas';
+    if (item.isCanvas3d) return '3D kanvas';
+    if (item.isPdf) return 'PDF projesi';
+    return 'Resim projesi';
+  }
+
+  void _openFileTag(ChatFileTag tag) {
+    final folderCtrl = ref.read(teamFolderControllerProvider.notifier);
+    if (tag.isFolder) {
+      folderCtrl.revealFolder(tag.itemId);
+      widget.onOpenFolderTab?.call();
+      return;
+    }
+    if (tag.projectId != null) {
+      final teamState = ref.read(teamControllerProvider);
+      final uid = FirebaseAuth.instance.currentUser?.uid ?? '';
+      final role = teamState.activeTeam?.getRole(uid) ?? TeamRole.member;
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => TeamDrawScreen(
+            teamId: widget.teamId,
+            projectId: tag.projectId!,
+            projectName: tag.name,
+            imagePath: tag.imagePath,
+            role: role,
+          ),
+        ),
+      );
+    } else {
+      // Proje id yoksa en azından bulunduğu klasörü aç.
+      folderCtrl.revealItemLocation(tag.itemId);
+      widget.onOpenFolderTab?.call();
+    }
+  }
+
   void _sendText() {
     final chatState = ref.read(teamChatControllerProvider);
     if (chatState.isSending) return;
     final text = _textController.text.trim();
     if (text.isEmpty) return;
 
-    // Metinde kalan mention'ları filtrele
+    final lower = text.toLowerCase();
     final mentions = _pendingMentions.where((m) {
       final label = m.display ?? '';
       if (label.isEmpty) return false;
-      return text.toLowerCase().contains('@${label.toLowerCase()}');
+      return lower.contains('@${label.toLowerCase()}');
     }).toList();
+    final fileTags = _pendingFileTags
+        .where((t) => lower.contains('#${t.name.toLowerCase()}'))
+        .toList();
 
     ref.read(teamChatControllerProvider.notifier).sendText(
           text,
           mentions: mentions,
+          fileTags: fileTags,
         );
     _textController.clear();
     _pendingMentions.clear();
+    _pendingFileTags.clear();
     setState(() {
       _mentionQuery = null;
       _mentionStart = null;
+      _fileTagQuery = null;
+      _fileTagStart = null;
     });
   }
 
   Future<void> _pickAndSendImage() async {
-    final xFile = await _picker.pickImage(source: ImageSource.gallery);
+    final xFile = await _picker.pickImage(
+      source: ImageSource.gallery,
+      maxWidth: 2000,
+      maxHeight: 2000,
+      imageQuality: 88,
+    );
     if (xFile == null) return;
     ref.read(teamChatControllerProvider.notifier).sendImage(File(xFile.path));
   }

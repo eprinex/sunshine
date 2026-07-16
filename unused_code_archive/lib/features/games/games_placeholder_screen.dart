@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:sunshine_life_hub/features/games/game_2048.dart';
 import 'package:sunshine_life_hub/features/games/memory_game.dart';
 import 'package:sunshine_life_hub/features/games/number_puzzle_game.dart';
 
@@ -15,14 +14,6 @@ class GamesPlaceholderScreen extends StatelessWidget {
         onTap: () => Navigator.push(
           context,
           MaterialPageRoute(builder: (_) => const NumberPuzzleGame()),
-        ),
-      ),
-      (
-        name: '2048',
-        icon: Icons.apps,
-        onTap: () => Navigator.push(
-          context,
-          MaterialPageRoute(builder: (_) => const Game2048()),
         ),
       ),
       (

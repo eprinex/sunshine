@@ -1,7 +1,11 @@
 /**
- * Upload release APK + FCM broadcast to all token holders.
+ * Upload release APK + update Remote Config + FCM broadcast.
  * Usage (from admin-panel):
  *   node ../scripts/publish-update-notify.js <apkPath>
+ *
+ * Optional env:
+ *   UPDATE_TITLE=USTAMMMMM
+ *   UPDATE_BODY=
  */
 const fs = require("fs");
 const path = require("path");
@@ -15,6 +19,7 @@ const requireFromAdmin = createRequire(
 const { initializeApp, cert, getApps } = requireFromAdmin("firebase-admin/app");
 const { getFirestore, FieldValue } = requireFromAdmin("firebase-admin/firestore");
 const { getMessaging } = requireFromAdmin("firebase-admin/messaging");
+const { getRemoteConfig } = requireFromAdmin("firebase-admin/remote-config");
 const { getStorage } = requireFromAdmin("firebase-admin/storage");
 
 const saPath = path.join(__dirname, "..", "admin-panel", "service-account.json");
@@ -30,6 +35,7 @@ if (!getApps().length) {
 
 const db = getFirestore();
 const messaging = getMessaging();
+const remoteConfig = getRemoteConfig();
 const bucket = getStorage().bucket();
 
 const PLATFORM_SUFFIX = /_(android|ios|web|windows|macos|linux)$/i;
@@ -41,7 +47,25 @@ function resolveUid(docId, data) {
   return docId;
 }
 
+function appVersion() {
+  const pubspecPath = path.join(__dirname, "..", "pubspec.yaml");
+  const pubspec = fs.readFileSync(pubspecPath, "utf8");
+  const match = pubspec.match(/^version:\s*([^\s+]+)\+(\d+)\s*$/m);
+  if (!match) return { versionName: "1.0.4", buildNumber: "7" };
+  return { versionName: match[1], buildNumber: match[2] };
+}
+
+function setParam(template, name, value, description) {
+  const current = template.parameters[name] || {};
+  template.parameters[name] = {
+    ...current,
+    defaultValue: { value: String(value) },
+    description: current.description || description,
+  };
+}
+
 async function uploadApk(apkPath) {
+  const { versionName, buildNumber } = appVersion();
   const dest = "app-release.apk";
   const file = bucket.file(dest);
 
@@ -60,8 +84,8 @@ async function uploadApk(apkPath) {
       cacheControl: "public,max-age=60",
       metadata: {
         firebaseStorageDownloadTokens: token,
-        build: "7",
-        version: "1.0.4",
+        build: buildNumber,
+        version: versionName,
         uploadedAt: new Date().toISOString(),
       },
     },
@@ -71,14 +95,43 @@ async function uploadApk(apkPath) {
   await file.setMetadata({
     metadata: {
       firebaseStorageDownloadTokens: token,
-      build: "7",
-      version: "1.0.4",
+      build: buildNumber,
+      version: versionName,
       uploadedAt: new Date().toISOString(),
     },
   });
 
   const encoded = encodeURIComponent(dest);
   return `https://firebasestorage.googleapis.com/v0/b/${bucket.name}/o/${encoded}?alt=media&token=${token}`;
+}
+
+async function publishRemoteConfig({ apkUrl, title, body }) {
+  const { buildNumber } = appVersion();
+  const template = await remoteConfig.getTemplate();
+
+  setParam(
+    template,
+    "android_update_enabled",
+    "true",
+    "Android uygulama içi güncelleme açık/kapalı",
+  );
+  setParam(
+    template,
+    "android_latest_build",
+    buildNumber,
+    "En son APK build numarası (pubspec.yaml +N kısmı)",
+  );
+  setParam(
+    template,
+    "android_apk_url",
+    apkUrl,
+    "Firebase Storage APK indirme linki",
+  );
+  setParam(template, "update_title", title, "Güncelleme diyalog başlığı");
+  setParam(template, "update_message", body, "Güncelleme diyalog mesajı");
+
+  await remoteConfig.publishTemplate(template);
+  return { latestBuild: buildNumber };
 }
 
 async function allTokenUids() {
@@ -140,15 +193,16 @@ async function sendBroadcast({ title, body }) {
       continue;
     }
 
+    const notification = body ? { title, body } : { title };
     const result = await messaging.sendEachForMulticast({
       tokens,
-      notification: { title, body },
+      notification,
       data: {
         type: "app_update",
         campaignId,
         recipientUid: uid,
         title,
-        body,
+        body: body || "",
         payload: JSON.stringify({ type: "app_update", campaignId }),
       },
       android: {
@@ -189,17 +243,24 @@ async function main() {
     process.exit(1);
   }
 
+  const { versionName, buildNumber } = appVersion();
+  console.log(`Publishing ${versionName}+${buildNumber}`);
   console.log("Uploading APK...", apkPath);
   const url = await uploadApk(apkPath);
   console.log("APK_URL=" + url);
 
-  const title = "Güncelleme hazır — önce yedek alın";
+  const title = process.env.UPDATE_TITLE || "Güncelleme hazır — önce yedek alın";
   const body =
+    process.env.UPDATE_BODY ??
     "SunDraw 1.0.4 yayında (PDF düzeltmesi, destek sohbeti, takım paylaşımı). Daha önce hiç yedek almadıysanız önce Ayarlar → Yedek’ten yedek alın, sonra güncelleyin.";
+
+  console.log("Updating Remote Config...");
+  const rc = await publishRemoteConfig({ apkUrl: url, title, body });
+  console.log("REMOTE_CONFIG=" + JSON.stringify(rc));
 
   console.log("Sending FCM to all...");
   const result = await sendBroadcast({ title, body });
-  console.log(JSON.stringify({ apkUrl: url, ...result }, null, 2));
+  console.log(JSON.stringify({ apkUrl: url, ...rc, ...result }, null, 2));
   process.exit(0);
 }
 

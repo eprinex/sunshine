@@ -4,11 +4,13 @@ import 'package:sunshine_life_hub/features/team_collab/models/chat_message.dart'
 class ChatMessageBubble extends StatelessWidget {
   final ChatMessage message;
   final bool isMe;
+  final void Function(ChatFileTag tag)? onTapFileTag;
 
   const ChatMessageBubble({
     super.key,
     required this.message,
     required this.isMe,
+    this.onTapFileTag,
   });
 
   @override
@@ -91,7 +93,9 @@ class ChatMessageBubble extends StatelessWidget {
               _MentionText(
                 text: message.text!,
                 mentions: message.mentions,
+                fileTags: message.fileTags,
                 accent: theme.colorScheme.primary,
+                onTapFileTag: onTapFileTag,
               ),
             const SizedBox(height: 4),
             Text(
@@ -112,62 +116,120 @@ class ChatMessageBubble extends StatelessWidget {
 class _MentionText extends StatelessWidget {
   final String text;
   final List<ChatMention> mentions;
+  final List<ChatFileTag> fileTags;
   final Color accent;
+  final void Function(ChatFileTag tag)? onTapFileTag;
 
   const _MentionText({
     required this.text,
     required this.mentions,
+    this.fileTags = const [],
     required this.accent,
+    this.onTapFileTag,
   });
 
   @override
   Widget build(BuildContext context) {
-    final labels = <String>{
+    // Bilinen etiket sözlükleri (küçük harfe göre eşleştirilir).
+    final fileTokens = <String, ChatFileTag>{};
+    for (final t in fileTags) {
+      if (t.name.isNotEmpty) fileTokens['#${t.name}'.toLowerCase()] = t;
+    }
+    final mentionTokens = <String>{
       for (final m in mentions)
-        if (m.display != null && m.display!.isNotEmpty) '@${m.display}',
+        if (m.display != null && m.display!.isNotEmpty)
+          '@${m.display}'.toLowerCase(),
       '@herkes',
       '@kaptanlar',
       '@kıdemliler',
       '@kidemliler',
     };
 
-    final pattern = RegExp(
-      r'@(herkes|kaptanlar|kıdemliler|kidemliler|[^\s@]+)',
-      caseSensitive: false,
-      unicode: true,
-    );
+    // Uzun eşleşmeleri önce dene (çok kelimeli dosya adları için).
+    final tokens = <String>[...fileTokens.keys, ...mentionTokens]
+      ..sort((a, b) => b.length.compareTo(a.length));
 
     final spans = <InlineSpan>[];
-    var start = 0;
-    for (final match in pattern.allMatches(text)) {
-      if (match.start > start) {
-        spans.add(TextSpan(text: text.substring(start, match.start)));
+    final buffer = StringBuffer();
+    void flush() {
+      if (buffer.isNotEmpty) {
+        spans.add(TextSpan(text: buffer.toString()));
+        buffer.clear();
       }
-      final token = match.group(0)!;
-      final lower = token.toLowerCase();
-      final isKnown = labels.any((l) => l.toLowerCase() == lower) ||
-          lower == '@herkes' ||
-          lower == '@kaptanlar' ||
-          lower == '@kıdemliler' ||
-          lower == '@kidemliler' ||
-          mentions.any((m) =>
-              m.display != null &&
-              '@${m.display}'.toLowerCase() == lower);
-      spans.add(
-        TextSpan(
-          text: token,
-          style: TextStyle(
-            color: isKnown ? accent : null,
-            fontWeight: isKnown ? FontWeight.w700 : FontWeight.normal,
-          ),
-        ),
-      );
-      start = match.end;
-    }
-    if (start < text.length) {
-      spans.add(TextSpan(text: text.substring(start)));
     }
 
+    var i = 0;
+    while (i < text.length) {
+      String? matched;
+      for (final tok in tokens) {
+        if (tok.isEmpty) continue;
+        final end = i + tok.length;
+        if (end <= text.length &&
+            text.substring(i, end).toLowerCase() == tok) {
+          matched = tok;
+          break;
+        }
+      }
+
+      if (matched != null) {
+        flush();
+        final actual = text.substring(i, i + matched.length);
+        final tag = fileTokens[matched];
+        if (tag != null) {
+          spans.add(
+            WidgetSpan(
+              alignment: PlaceholderAlignment.middle,
+              child: GestureDetector(
+                onTap: onTapFileTag == null ? null : () => onTapFileTag!(tag),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(_iconFor(tag), size: 15, color: accent),
+                    const SizedBox(width: 2),
+                    Text(
+                      actual.substring(1), // baştaki # yerine ikon
+                      style: TextStyle(
+                        color: accent,
+                        fontWeight: FontWeight.w700,
+                        decoration: TextDecoration.underline,
+                        decorationColor: accent,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        } else {
+          spans.add(
+            TextSpan(
+              text: actual,
+              style: TextStyle(color: accent, fontWeight: FontWeight.w700),
+            ),
+          );
+        }
+        i += matched.length;
+      } else {
+        buffer.write(text[i]);
+        i++;
+      }
+    }
+    flush();
+
     return Text.rich(TextSpan(children: spans));
+  }
+
+  IconData _iconFor(ChatFileTag tag) {
+    switch (tag.type) {
+      case 'folder':
+        return Icons.folder_rounded;
+      case 'canvas':
+      case 'canvas3d':
+        return Icons.draw_rounded;
+      case 'pdf':
+        return Icons.picture_as_pdf_rounded;
+      default:
+        return Icons.image_rounded;
+    }
   }
 }

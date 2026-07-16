@@ -65,6 +65,7 @@ class TeamChatController extends Notifier<TeamChatState> {
   Future<void> sendText(
     String text, {
     List<ChatMention> mentions = const [],
+    List<ChatFileTag> fileTags = const [],
   }) async {
     if (_currentTeamId == null || text.trim().isEmpty || state.isSending) return;
     state = state.copyWith(isSending: true);
@@ -73,6 +74,7 @@ class TeamChatController extends Notifier<TeamChatState> {
         _currentTeamId!,
         text.trim(),
         mentions: mentions,
+        fileTags: fileTags,
       );
       state = state.copyWith(isSending: false);
     } catch (e) {

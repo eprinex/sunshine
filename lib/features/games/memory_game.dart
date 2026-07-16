@@ -8,18 +8,6 @@ class MemoryGame extends StatefulWidget {
   State<MemoryGame> createState() => _MemoryGameState();
 }
 
-class _CardAnimationController {
-  final AnimationController controller;
-  final Animation<double> flipAnimation;
-  final Animation<double> matchAnimation;
-
-  _CardAnimationController({
-    required this.controller,
-    required this.flipAnimation,
-    required this.matchAnimation,
-  });
-}
-
 class MemoryCard {
   final int id;
   final String symbol;
@@ -326,7 +314,7 @@ class _MemoryGameState extends State<MemoryGame> with TickerProviderStateMixin {
                               alignment: Alignment.center,
                               transform: Matrix4.identity()
                                 ..setEntry(3, 2, 0.001)
-                                ..scale(scale)
+                                ..scaleByDouble(scale, scale, scale, 1.0)
                                 ..rotateY(angle),
                               child: Container(
                                 decoration: BoxDecoration(

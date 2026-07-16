@@ -13,16 +13,16 @@ class AppTheme {
   static const Color lightCard = Colors.white;
 
   static ThemeData light({Color seed = sunPrimary}) {
+    final scheme = ColorScheme.fromSeed(
+      brightness: Brightness.light,
+      seedColor: seed,
+    ).copyWith(
+      primary: seed,
+      surface: lightCard,
+    );
     final base = ThemeData(
       useMaterial3: true,
-      colorScheme: ColorScheme.fromSeed(
-        brightness: Brightness.light,
-        seedColor: seed,
-        primary: seed,
-        secondary: sunSecondary,
-        tertiary: sunTertiary,
-        surface: lightCard,
-      ),
+      colorScheme: scheme,
     );
     return base.copyWith(
       textTheme: GoogleFonts.poppinsTextTheme(base.textTheme),
@@ -68,16 +68,16 @@ class AppTheme {
   }
 
   static ThemeData dark({Color seed = sunPrimary}) {
+    final scheme = ColorScheme.fromSeed(
+      brightness: Brightness.dark,
+      seedColor: seed,
+    ).copyWith(
+      primary: seed,
+      surface: darkCard,
+    );
     final base = ThemeData(
       useMaterial3: true,
-      colorScheme: ColorScheme.fromSeed(
-        brightness: Brightness.dark,
-        seedColor: seed,
-        primary: seed,
-        secondary: sunSecondary,
-        tertiary: sunTertiary,
-        surface: darkCard,
-      ),
+      colorScheme: scheme,
     );
     return base.copyWith(
       textTheme: GoogleFonts.poppinsTextTheme(
@@ -102,8 +102,8 @@ class AppTheme {
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
-          foregroundColor: Colors.black,
-          backgroundColor: sunSecondary,
+          foregroundColor: Colors.white,
+          backgroundColor: seed,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
           ),

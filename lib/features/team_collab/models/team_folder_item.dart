@@ -20,6 +20,7 @@ class TeamFolderItem {
   final List<String> editorIds;
   final DateTime? projectDate;
   final String? projectNote;
+  final DateTime? deletedAt;
 
   const TeamFolderItem({
     required this.id,
@@ -39,6 +40,7 @@ class TeamFolderItem {
     this.editorIds = const [],
     this.projectDate,
     this.projectNote,
+    this.deletedAt,
   });
 
   factory TeamFolderItem.fromFirestore(DocumentSnapshot doc, String teamId) {
@@ -64,6 +66,7 @@ class TeamFolderItem {
       editorIds: List<String>.from(data['editorIds'] ?? []),
       projectDate: (data['projectDate'] as Timestamp?)?.toDate(),
       projectNote: data['projectNote'],
+      deletedAt: (data['deletedAt'] as Timestamp?)?.toDate(),
     );
   }
 
@@ -83,6 +86,7 @@ class TeamFolderItem {
         'editorIds': editorIds,
         'projectDate': projectDate != null ? Timestamp.fromDate(projectDate!) : null,
         'projectNote': projectNote,
+        if (deletedAt != null) 'deletedAt': Timestamp.fromDate(deletedAt!),
       };
 
   TeamFolderItem copyWith({
@@ -103,6 +107,8 @@ class TeamFolderItem {
     List<String>? editorIds,
     DateTime? projectDate,
     String? projectNote,
+    DateTime? deletedAt,
+    bool clearDeletedAt = false,
   }) {
     return TeamFolderItem(
       id: id ?? this.id,
@@ -122,6 +128,7 @@ class TeamFolderItem {
       editorIds: editorIds ?? this.editorIds,
       projectDate: projectDate ?? this.projectDate,
       projectNote: projectNote ?? this.projectNote,
+      deletedAt: clearDeletedAt ? null : (deletedAt ?? this.deletedAt),
     );
   }
 
@@ -145,4 +152,12 @@ class TeamFolderItem {
   bool get isCanvas3d => type == TeamFolderItemType.canvas3d;
   bool get isPdf => type == TeamFolderItemType.pdf;
   bool get isProject => isImage || isCanvas || isCanvas3d || isPdf;
+  bool get isTrashed => deletedAt != null;
+
+  /// Çöp kutusunda kalan gün (0–30).
+  int get trashDaysLeft {
+    if (deletedAt == null) return 30;
+    final days = DateTime.now().difference(deletedAt!).inDays;
+    return (30 - days).clamp(0, 30);
+  }
 }

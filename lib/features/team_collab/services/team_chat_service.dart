@@ -22,6 +22,7 @@ class TeamChatService {
     String teamId,
     String text, {
     List<ChatMention> mentions = const [],
+    List<ChatFileTag> fileTags = const [],
   }) async {
     final user = _auth.currentUser;
     if (user == null) throw Exception('Giriş yapılmamış');
@@ -34,6 +35,8 @@ class TeamChatService {
       'createdAt': FieldValue.serverTimestamp(),
       if (mentions.isNotEmpty)
         'mentions': mentions.map((m) => m.toMap()).toList(),
+      if (fileTags.isNotEmpty)
+        'fileTags': fileTags.map((t) => t.toMap()).toList(),
     });
   }
 

@@ -96,7 +96,11 @@ class _TeamHomeScreenState extends ConsumerState<TeamHomeScreen>
 
     // Deep-link ile açıldıysa takım listesine dön
     if (widget.showBackToTeamList) {
-      context.go('/team-collaboration');
+      if (context.canPop()) {
+        context.pushReplacement('/team-collaboration');
+      } else {
+        context.go('/team-collaboration');
+      }
       return;
     }
     if (context.canPop()) {
@@ -203,7 +207,10 @@ class _TeamHomeScreenState extends ConsumerState<TeamHomeScreen>
           controller: _tabController,
           children: [
             TeamFolderScreen(teamId: widget.teamId),
-            TeamChatScreen(teamId: widget.teamId),
+            TeamChatScreen(
+              teamId: widget.teamId,
+              onOpenFolderTab: () => _tabController.animateTo(0),
+            ),
             TeamDirectHubScreen(teamId: widget.teamId),
             TeamMembersScreen(teamId: widget.teamId),
           ],

@@ -34,6 +34,47 @@ class ChatMention {
   bool get isSeniors => type == 'seniors';
 }
 
+/// Sohbette # ile etiketlenen klasör / proje (resim, kanvas, PDF).
+/// Dokunulunca ilgili öğeye gidilir.
+class ChatFileTag {
+  final String itemId;
+  final String? projectId;
+  final String name;
+
+  /// folder | image | canvas | canvas3d | pdf
+  final String type;
+  final String? imagePath;
+
+  const ChatFileTag({
+    required this.itemId,
+    this.projectId,
+    required this.name,
+    required this.type,
+    this.imagePath,
+  });
+
+  factory ChatFileTag.fromMap(Map<String, dynamic> map) {
+    return ChatFileTag(
+      itemId: map['itemId'] as String? ?? '',
+      projectId: map['projectId'] as String?,
+      name: map['name'] as String? ?? '',
+      type: map['type'] as String? ?? 'folder',
+      imagePath: map['imagePath'] as String?,
+    );
+  }
+
+  Map<String, dynamic> toMap() => {
+        'itemId': itemId,
+        if (projectId != null) 'projectId': projectId,
+        'name': name,
+        'type': type,
+        if (imagePath != null) 'imagePath': imagePath,
+      };
+
+  bool get isFolder => type == 'folder';
+  bool get isProject => !isFolder;
+}
+
 class ChatMessage {
   final String id;
   final String senderId;
@@ -45,6 +86,7 @@ class ChatMessage {
   final DateTime createdAt;
   final bool isAdminSupport;
   final List<ChatMention> mentions;
+  final List<ChatFileTag> fileTags;
 
   const ChatMessage({
     required this.id,
@@ -57,11 +99,13 @@ class ChatMessage {
     required this.createdAt,
     this.isAdminSupport = false,
     this.mentions = const [],
+    this.fileTags = const [],
   });
 
   factory ChatMessage.fromFirestore(DocumentSnapshot doc) {
     final data = doc.data() as Map<String, dynamic>;
     final rawMentions = data['mentions'] as List<dynamic>? ?? [];
+    final rawFileTags = data['fileTags'] as List<dynamic>? ?? [];
     return ChatMessage(
       id: doc.id,
       senderId: data['senderId'] ?? '',
@@ -79,6 +123,10 @@ class ChatMessage {
           .whereType<Map>()
           .map((m) => ChatMention.fromMap(Map<String, dynamic>.from(m)))
           .toList(),
+      fileTags: rawFileTags
+          .whereType<Map>()
+          .map((m) => ChatFileTag.fromMap(Map<String, dynamic>.from(m)))
+          .toList(),
     );
   }
 
@@ -93,5 +141,7 @@ class ChatMessage {
         if (isAdminSupport) 'isAdminSupport': true,
         if (mentions.isNotEmpty)
           'mentions': mentions.map((m) => m.toMap()).toList(),
+        if (fileTags.isNotEmpty)
+          'fileTags': fileTags.map((t) => t.toMap()).toList(),
       };
 }

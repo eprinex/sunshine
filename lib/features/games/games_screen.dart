@@ -2,8 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:sunshine_life_hub/features/games/memory_game.dart';
 import 'package:sunshine_life_hub/features/games/number_puzzle_game.dart';
-import 'package:sunshine_life_hub/features/games/game_2048.dart';
-import 'package:sunshine_life_hub/features/games/sun_arrows/sun_arrows_game.dart';
 import 'package:sunshine_life_hub/features/games/draw_guess/widgets/draw_guess_leaderboard_card.dart';
 
 class GamesScreen extends StatelessWidget {
@@ -22,25 +20,11 @@ class GamesScreen extends StatelessWidget {
         live: true,
       ),
       GameItem(
-        'Güneş Okları',
-        Icons.wb_sunny_rounded,
-        'Ok bulmaca · 60 seviye',
-        const Color(0xFFE8A838),
-        const Color(0xFFC45C26),
-      ),
-      GameItem(
         'Sayı Bulmacası',
         Icons.grid_on,
         '15-puzzle klasiği',
         const Color(0xFF2563EB),
         const Color(0xFF1E40AF),
-      ),
-      GameItem(
-        '2048',
-        Icons.apps,
-        'Karoları birleştir',
-        const Color(0xFFF59E0B),
-        const Color(0xFFD97706),
       ),
       GameItem(
         'Hafıza Oyunu',
@@ -163,14 +147,8 @@ class _AnimatedGameCardState extends State<_AnimatedGameCard>
     }
     Widget? gameScreen;
     switch (widget.game.title) {
-      case 'Güneş Okları':
-        gameScreen = const SunArrowsGame();
-        break;
       case 'Hafıza Oyunu':
         gameScreen = const MemoryGame();
-        break;
-      case '2048':
-        gameScreen = const Game2048();
         break;
       case 'Sayı Bulmacası':
         gameScreen = const NumberPuzzleGame();

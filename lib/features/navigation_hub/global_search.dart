@@ -134,7 +134,6 @@ class GlobalSearchService {
   static const _gameEntries = <(String, String, String?)>[
     ('Çiz & Tahmin', 'Canlı çok oyunculu çizim', '/games/draw-guess'),
     ('Sayı Bulmacası', '15-puzzle klasiği', null),
-    ('2048', 'Karoları birleştir', null),
     ('Hafıza Oyunu', 'Kartları eşleştir', null),
     ('Oyunlar', 'Tüm akıl oyunları', '/games'),
   ];

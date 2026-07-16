@@ -223,8 +223,9 @@ class DirectChatService {
   Future<void> sendTextMessage(
     String teamId,
     String conversationId,
-    String text,
-  ) async {
+    String text, {
+    List<ChatFileTag> fileTags = const [],
+  }) async {
     final user = _auth.currentUser;
     if (user == null) throw Exception('Giriş yapılmamış');
 
@@ -245,6 +246,8 @@ class DirectChatService {
       'text': text,
       'type': ChatMessageType.text.name,
       'createdAt': FieldValue.serverTimestamp(),
+      if (fileTags.isNotEmpty)
+        'fileTags': fileTags.map((t) => t.toMap()).toList(),
     });
 
     await _firestore

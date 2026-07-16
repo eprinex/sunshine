@@ -158,10 +158,65 @@ class UserProfileService {
     }
   }
 
+  static Future<String?> _getReservedUsernameForUid(String uid) async {
+    try {
+      final snap = await _firestore
+          .collection('usernames')
+          .where('uid', isEqualTo: uid)
+          .limit(1)
+          .get();
+      if (snap.docs.isEmpty) return null;
+      final data = snap.docs.first.data();
+      final username = data['username'] as String?;
+      final fallback = snap.docs.first.id;
+      final resolved = (username == null || username.trim().isEmpty)
+          ? fallback
+          : username.trim();
+      return resolved.isEmpty ? null : resolved;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<bool> _usernameReservedByCurrentUser(
+    String usernameLower,
+    String uid,
+  ) async {
+    try {
+      final doc = await _firestore.collection('usernames').doc(usernameLower).get();
+      return doc.exists && doc.data()?['uid'] == uid;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<void> _repairUserUsername({
+    required String uid,
+    required String username,
+  }) async {
+    try {
+      await _firestore.collection('users').doc(uid).set({
+        'uid': uid,
+        'username': username,
+        'usernameLower': username.toLowerCase(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+    } catch (_) {}
+  }
+
   static Future<String?> getCurrentUsername() async {
     final uid = _auth.currentUser?.uid;
     if (uid == null) return null;
-    return getUsername(uid);
+    final username = await getUsername(uid);
+    if (username != null && username.isNotEmpty) return username;
+
+    // Uygulama verisi sıfırlandıktan sonra `users/{uid}` geç dolabilir.
+    // Rezerve edilmiş kullanıcı adını `usernames` koleksiyonundan geri yükle.
+    final reserved = await _getReservedUsernameForUid(uid);
+    if (reserved != null && reserved.isNotEmpty) {
+      await _repairUserUsername(uid: uid, username: reserved);
+    }
+    return reserved;
   }
 
   /// null = başarı, aksi halde hata mesajı.
@@ -224,6 +279,14 @@ class UserProfileService {
       // Doğrula
       final saved = await getUsername(user.uid);
       if (saved == null || saved.toLowerCase() != usernameLower) {
+        final reservedByMe = await _usernameReservedByCurrentUser(
+          usernameLower,
+          user.uid,
+        );
+        if (reservedByMe) {
+          await _repairUserUsername(uid: user.uid, username: username);
+          return null;
+        }
         return 'Kayıt doğrulanamadı. İnternet bağlantınızı kontrol edip tekrar deneyin.';
       }
       return null;

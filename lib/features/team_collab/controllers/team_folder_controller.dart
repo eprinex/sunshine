@@ -38,13 +38,25 @@ class TeamFolderState {
 
   List<TeamFolderItem> get currentItems {
     return allItems
-        .where((item) => item.parentId == currentParentId)
+        .where((item) =>
+            item.parentId == currentParentId && item.deletedAt == null)
         .toList()
       ..sort((a, b) {
         if (a.isFolder && !b.isFolder) return -1;
         if (!a.isFolder && b.isFolder) return 1;
         return a.name.compareTo(b.name);
       });
+  }
+
+  /// Doğrudan çöp kutusuna taşınmış öğeler (iç içe alt öğeler hariç).
+  List<TeamFolderItem> get trashedItems {
+    final byId = {for (final i in allItems) i.id: i};
+    return allItems.where((item) {
+      if (item.deletedAt == null) return false;
+      final parent = item.parentId != null ? byId[item.parentId] : null;
+      return parent == null || parent.deletedAt == null;
+    }).toList()
+      ..sort((a, b) => b.deletedAt!.compareTo(a.deletedAt!));
   }
 
   List<TeamFolderItem> visibleItems(String uid, {required bool isCaptain}) {
@@ -55,6 +67,7 @@ class TeamFolderState {
 class TeamFolderController extends Notifier<TeamFolderState> {
   final TeamFolderService _service = TeamFolderService();
   StreamSubscription? _foldersSub;
+  String? _watchingTeamId;
 
   @override
   TeamFolderState build() {
@@ -65,8 +78,11 @@ class TeamFolderController extends Notifier<TeamFolderState> {
   }
 
   void watchTeamFolders(String teamId) {
+    _watchingTeamId = teamId;
     _foldersSub?.cancel();
     state = state.copyWith(isLoading: true, clearParent: true, breadcrumb: []);
+    // 30 günden eski çöp öğelerini arka planda temizle
+    unawaited(_service.purgeExpiredTrash(teamId));
     _foldersSub = _service.watchFolders(teamId).listen(
       (items) {
         state = state.copyWith(allItems: items, isLoading: false, clearError: true);
@@ -75,6 +91,41 @@ class TeamFolderController extends Notifier<TeamFolderState> {
         state = state.copyWith(error: e.toString(), isLoading: false);
       },
     );
+  }
+
+  /// Klasör konumunu bozmadan, sadece izleme yoksa başlatır.
+  /// (Ör. DM ekranından # dosya seçici için öğe listesi gerekince.)
+  void ensureWatching(String teamId) {
+    if (_watchingTeamId == teamId && _foldersSub != null) return;
+    watchTeamFolders(teamId);
+  }
+
+  /// Verilen klasörü aç ve kök -> hedef zincirini breadcrumb olarak kur.
+  void revealFolder(String folderId) {
+    final byId = {for (final i in state.allItems) i.id: i};
+    if (!byId.containsKey(folderId)) return;
+    final chain = <String>[];
+    String? current = folderId;
+    final guard = <String>{};
+    while (current != null && guard.add(current)) {
+      chain.insert(0, current);
+      current = byId[current]?.parentId;
+    }
+    state = state.copyWith(currentParentId: folderId, breadcrumb: chain);
+  }
+
+  /// Bir öğenin bulunduğu klasörü aç (öğe klasörse kendisini açar).
+  void revealItemLocation(String itemId) {
+    final byId = {for (final i in state.allItems) i.id: i};
+    final item = byId[itemId];
+    if (item == null) return;
+    if (item.isFolder) {
+      revealFolder(item.id);
+    } else if (item.parentId != null) {
+      revealFolder(item.parentId!);
+    } else {
+      navigateToRoot();
+    }
   }
 
   void navigateToFolder(String folderId, String folderName) {
@@ -218,8 +269,31 @@ class TeamFolderController extends Notifier<TeamFolderState> {
     );
   }
 
+  Future<void> moveToTrash(String teamId, String itemId) async {
+    await _service.moveToTrash(teamId, itemId);
+  }
+
+  Future<void> restoreItem(String teamId, String itemId) async {
+    await _service.restore(teamId, itemId);
+  }
+
+  Future<void> permanentlyDeleteItem(String teamId, String itemId) async {
+    await _service.permanentlyDelete(teamId, itemId);
+  }
+
+  Future<void> emptyTrash(String teamId) async {
+    final ids = state.trashedItems.map((i) => i.id).toList();
+    for (final id in ids) {
+      await _service.permanentlyDelete(teamId, id);
+    }
+  }
+
+  Future<void> purgeExpiredTrash(String teamId) async {
+    await _service.purgeExpiredTrash(teamId);
+  }
+
   Future<void> deleteItem(String teamId, String itemId) async {
-    await _service.deleteItem(teamId, itemId);
+    await _service.moveToTrash(teamId, itemId);
   }
 
   Future<void> renameItem(String teamId, String itemId, String name) async {

@@ -68,8 +68,10 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(info.message),
-            const SizedBox(height: 12),
+            if (info.message.trim().isNotEmpty) ...[
+              Text(info.message),
+              const SizedBox(height: 12),
+            ],
             Text(
               'Mevcut: ${info.currentBuild}  →  Yeni: ${info.latestBuild}',
               style: TextStyle(fontSize: 12, color: Colors.grey.shade600),

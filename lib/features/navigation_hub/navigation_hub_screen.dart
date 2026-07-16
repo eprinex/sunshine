@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
+
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:sunshine_life_hub/core/theme/app_theme.dart';
+import 'package:sunshine_life_hub/core/theme/accent_controller.dart';
 import 'package:sunshine_life_hub/core/widgets/app_drawer.dart';
 import 'package:sunshine_life_hub/features/annotate/annotate_screen.dart';
 import 'package:sunshine_life_hub/features/annotate/annotation_storage_service.dart';
@@ -13,30 +15,52 @@ import 'package:sunshine_life_hub/features/annotate/folder_model.dart';
 import 'package:sunshine_life_hub/features/annotate/folder_storage_service.dart';
 import 'package:sunshine_life_hub/features/annotate/services/project_share_service.dart';
 import 'package:sunshine_life_hub/features/auth/providers/auth_provider.dart';
-import 'package:sunshine_life_hub/features/cloud/widgets/sync_status_widget.dart';
-import 'package:sunshine_life_hub/services/notifications/notification_inbox.dart';
 import 'package:sunshine_life_hub/features/auth/widgets/username_setup_gate.dart';
-import 'package:sunshine_life_hub/widgets/app_update_dialog.dart';
+import 'package:sunshine_life_hub/features/chat/conversations_service.dart';
+import 'package:sunshine_life_hub/features/cloud/widgets/sync_status_widget.dart';
 import 'package:sunshine_life_hub/features/commemorate/commemorate_prompt.dart';
 import 'package:sunshine_life_hub/features/friends/controllers/friends_controller.dart';
-import 'package:sunshine_life_hub/features/navigation_hub/global_search.dart';
-import 'package:sunshine_life_hub/features/team_collab/controllers/team_controller.dart';
-import 'package:sunshine_life_hub/features/team_collab/services/support_ticket_service.dart';
-import 'package:sunshine_life_hub/features/work/controllers/task_controller.dart';
 import 'package:sunshine_life_hub/features/games/memory_game.dart';
 import 'package:sunshine_life_hub/features/games/number_puzzle_game.dart';
-import 'package:sunshine_life_hub/features/games/game_2048.dart';
-const _kTeal = Color(0xFF2DD4BF);
-const _kOrangeFab = Color(0xFFF97316);
+import 'package:sunshine_life_hub/features/navigation_hub/global_search.dart';
+import 'package:sunshine_life_hub/features/team_collab/controllers/team_controller.dart';
+import 'package:sunshine_life_hub/features/team_collab/models/chat_message.dart';
+import 'package:sunshine_life_hub/features/team_collab/models/team_folder_item.dart';
+import 'package:sunshine_life_hub/features/team_collab/models/team_model.dart';
+import 'package:sunshine_life_hub/features/team_collab/screens/team_dm_chat_screen.dart';
+import 'package:sunshine_life_hub/features/team_collab/services/support_ticket_service.dart';
+import 'package:sunshine_life_hub/features/work/controllers/task_controller.dart';
+import 'package:sunshine_life_hub/services/notifications/notification_inbox.dart';
+import 'package:sunshine_life_hub/widgets/app_update_dialog.dart';
+
 const _kCardBg = Color(0xFF1E1E1E);
 const _kSearchBg = Color(0xFF2A2A2A);
 const _kHubBg = Color(0xFF121212);
+
+bool _isDark(BuildContext context) => Theme.of(context).brightness == Brightness.dark;
+Color _hubBackground(BuildContext context) =>
+    _isDark(context) ? _kHubBg : const Color(0xFFF5F5F5);
+Color _cardBackground(BuildContext context) =>
+    _isDark(context) ? _kCardBg : Colors.white;
+Color _searchBackground(BuildContext context) =>
+    _isDark(context) ? _kSearchBg : Colors.white;
+Color _primaryText(BuildContext context) =>
+    _isDark(context) ? Colors.white : const Color(0xFF111827);
+Color _secondaryText(BuildContext context) =>
+    _isDark(context) ? Colors.grey[500]! : Colors.grey[600]!;
+Color _tertiaryText(BuildContext context) =>
+    _isDark(context) ? Colors.grey[600]! : Colors.grey[500]!;
+Color _outline(BuildContext context) =>
+    _isDark(context) ? Colors.white.withValues(alpha: 0.06) : Colors.black.withValues(alpha: 0.06);
+Color _placeholderBackground(BuildContext context) =>
+    _isDark(context) ? const Color(0xFF2A2A2A) : const Color(0xFFE5E7EB);
 
 class NavigationHubScreen extends ConsumerStatefulWidget {
   const NavigationHubScreen({super.key});
 
   @override
-  ConsumerState<NavigationHubScreen> createState() => _NavigationHubScreenState();
+  ConsumerState<NavigationHubScreen> createState() =>
+      _NavigationHubScreenState();
 }
 
 class _NavigationHubScreenState extends ConsumerState<NavigationHubScreen>
@@ -46,45 +70,21 @@ class _NavigationHubScreenState extends ConsumerState<NavigationHubScreen>
   final _folderService = FolderStorageService();
   final _annotationStorage = AnnotationStorageService();
   final _globalSearch = GlobalSearchService();
+  final _conversationsService = ConversationsService();
 
   List<_RecentProject> _recent = [];
   bool _loadingRecent = true;
+  List<_TeamActivity> _teamActivities = [];
+  List<_TeamProject> _teamProjects = [];
+  bool _loadingActivities = true;
+  List<ConversationEntry> _recentChats = [];
+  bool _loadingChats = true;
   String _query = '';
   List<GlobalSearchHit> _searchHits = [];
   bool _searching = false;
   Timer? _searchDebounce;
   List<SupportTicket> _tickets = [];
   StreamSubscription? _ticketsSub;
-
-  static const _shortcuts = [
-    _HubShortcut(
-      title: 'Ölçüm & Notlar',
-      subtitle: 'Ölçü al, not ekle ve düzenle',
-      icon: Icons.straighten_rounded,
-      route: '/annotate',
-    ),
-    _HubShortcut(
-      title: 'Takım',
-      subtitle: 'Ekip üyeleri ve sohbetler',
-      icon: Icons.groups_rounded,
-      route: '/team-collaboration',
-    ),
-    _HubShortcut(
-      title: 'Notlarım',
-      subtitle: 'Notlar ve görevler',
-      icon: Icons.note_alt_rounded,
-      route: '/work',
-    ),
-  ];
-
-  static const _bottomLinks = [
-    _HubShortcut(
-      title: 'Oyunlar',
-      subtitle: 'Akıl oyunları ve eğlence',
-      icon: Icons.sports_esports_rounded,
-      route: '/games',
-    ),
-  ];
 
   @override
   void initState() {
@@ -108,6 +108,8 @@ class _NavigationHubScreenState extends ConsumerState<NavigationHubScreen>
       if (!mounted) return;
       _dismissKeyboard();
       AppUpdateChecker.maybePrompt(context);
+      if (!mounted) return;
+      _loadTeamFeed();
     });
   }
 
@@ -201,19 +203,11 @@ class _NavigationHubScreenState extends ConsumerState<NavigationHubScreen>
       }
     }
 
-    // Local-only games without dedicated routes
     if (hit.group == GlobalSearchGroup.games) {
       if (hit.title == 'Sayı Bulmacası') {
         await Navigator.push(
           context,
           MaterialPageRoute(builder: (_) => const NumberPuzzleGame()),
-        );
-        return;
-      }
-      if (hit.title == '2048') {
-        await Navigator.push(
-          context,
-          MaterialPageRoute(builder: (_) => const Game2048()),
         );
         return;
       }
@@ -235,6 +229,7 @@ class _NavigationHubScreenState extends ConsumerState<NavigationHubScreen>
       _dismissKeyboard();
       NotificationInbox.refreshFromDisk();
       _loadRecent();
+      _loadTeamFeed();
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         AppUpdateChecker.maybePrompt(context, forceRefresh: true);
@@ -276,10 +271,7 @@ class _NavigationHubScreenState extends ConsumerState<NavigationHubScreen>
           measurements = loaded?.annotations.length ?? 0;
         } catch (_) {}
         recent.add(
-          _RecentProject(
-            item: item,
-            measurements: measurements,
-          ),
+          _RecentProject(item: item, measurements: measurements),
         );
       }
 
@@ -297,9 +289,120 @@ class _NavigationHubScreenState extends ConsumerState<NavigationHubScreen>
     }
   }
 
-  List<_RecentProject> get _filteredRecent {
-    // Global search replaces project-only filtering when query is active.
-    return _recent;
+  Future<void> _loadTeamFeed() async {
+    final teams = ref.read(teamControllerProvider).teams;
+    if (teams.isEmpty) {
+      if (!mounted) return;
+      setState(() {
+        _teamActivities = [];
+        _teamProjects = [];
+        _recentChats = [];
+        _loadingActivities = false;
+        _loadingChats = false;
+      });
+      return;
+    }
+
+    setState(() {
+      _loadingActivities = true;
+      _loadingChats = true;
+    });
+
+    final activities = <_TeamActivity>[];
+    final teamProjects = <_TeamProject>[];
+    final db = FirebaseFirestore.instance;
+
+    await Future.wait(
+      teams.take(10).map((team) async {
+        try {
+          final chatSnap = await db
+              .collection('teams')
+              .doc(team.id)
+              .collection('chat')
+              .orderBy('createdAt', descending: true)
+              .limit(3)
+              .get();
+          for (final doc in chatSnap.docs) {
+            final msg = ChatMessage.fromFirestore(doc);
+            final preview = msg.type == ChatMessageType.image
+                ? 'Bir görsel gönderdi'
+                : (msg.text?.trim().isNotEmpty == true
+                    ? msg.text!.trim()
+                    : 'Mesaj');
+            activities.add(
+              _TeamActivity(
+                teamId: team.id,
+                teamName: team.name,
+                title: msg.senderName,
+                subtitle: preview,
+                at: msg.createdAt,
+                icon: Icons.chat_bubble_outline_rounded,
+                openTab: 'chat',
+              ),
+            );
+          }
+        } catch (_) {}
+
+        try {
+          final folderSnap = await db
+              .collection('teams')
+              .doc(team.id)
+              .collection('folders')
+              .orderBy('createdAt', descending: true)
+              .limit(4)
+              .get();
+          for (final doc in folderSnap.docs) {
+            final item = TeamFolderItem.fromFirestore(doc, team.id);
+            if (item.deletedAt != null) continue;
+            if (item.type != TeamFolderItemType.folder) {
+              teamProjects.add(
+                _TeamProject(
+                  item: item,
+                  teamId: team.id,
+                  teamName: team.name,
+                ),
+              );
+            }
+            activities.add(
+              _TeamActivity(
+                teamId: team.id,
+                teamName: team.name,
+                title: item.name,
+                subtitle: _folderTypeLabel(item.type),
+                at: item.createdAt,
+                icon: _folderTypeIcon(item.type),
+                openTab: 'files',
+              ),
+            );
+          }
+        } catch (_) {}
+      }),
+    );
+
+    activities.sort((a, b) => b.at.compareTo(a.at));
+    teamProjects.sort((a, b) => b.item.createdAt.compareTo(a.item.createdAt));
+
+    List<ConversationEntry> chats = const [];
+    try {
+      chats = await _conversationsService.loadAll(teams);
+    } catch (_) {}
+
+    if (!mounted) return;
+    setState(() {
+      _teamActivities = activities.take(3).toList();
+      _teamProjects = teamProjects.take(8).toList();
+      _recentChats = chats
+          .where(
+            (c) =>
+                c.kind == ConversationKind.directMessage ||
+                (c.lastMessage != null && c.lastMessage!.isNotEmpty) ||
+                c.kind == ConversationKind.teamChat,
+          )
+          .take(3)
+          .toList();
+      _loadingActivities = false;
+      _loadingChats = false;
+    });
   }
 
   String get _greeting {
@@ -307,6 +410,32 @@ class _NavigationHubScreenState extends ConsumerState<NavigationHubScreen>
     if (hour < 12) return 'Günaydın 👋';
     if (hour < 18) return 'İyi günler 👋';
     return 'İyi akşamlar 👋';
+  }
+
+  List<Team> _sortedRecentTeams(List<Team> teams) {
+    final lastByTeam = <String, DateTime>{};
+    for (final chat in _recentChats) {
+      final at = chat.lastAt;
+      if (at == null) continue;
+      final prev = lastByTeam[chat.teamId];
+      if (prev == null || at.isAfter(prev)) {
+        lastByTeam[chat.teamId] = at;
+      }
+    }
+    for (final a in _teamActivities) {
+      final prev = lastByTeam[a.teamId];
+      if (prev == null || a.at.isAfter(prev)) {
+        lastByTeam[a.teamId] = a.at;
+      }
+    }
+
+    final sorted = List<Team>.from(teams)
+      ..sort((a, b) {
+        final aTime = lastByTeam[a.id] ?? a.createdAt;
+        final bTime = lastByTeam[b.id] ?? b.createdAt;
+        return bTime.compareTo(aTime);
+      });
+    return sorted.take(8).toList();
   }
 
   Future<void> _openProject(_RecentProject recent) async {
@@ -334,10 +463,103 @@ class _NavigationHubScreenState extends ConsumerState<NavigationHubScreen>
     }
   }
 
+  Future<void> _openChat(ConversationEntry entry) async {
+    _dismissKeyboard();
+    if (entry.kind == ConversationKind.teamChat) {
+      context.push('/team-collaboration?teamId=${entry.teamId}&tab=chat');
+      return;
+    }
+    final dm = entry.dm;
+    if (dm == null) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => TeamDmChatScreen(
+          teamId: entry.teamId,
+          conversation: dm,
+        ),
+      ),
+    );
+    if (mounted) _loadTeamFeed();
+  }
+
+  Future<void> _refreshAll() async {
+    await Future.wait([_loadRecent(), _loadTeamFeed()]);
+  }
+
+  Widget _buildRecentTeamsSection(
+    TeamState teamState,
+    List<Team> recentTeams,
+    Color accent,
+  ) {
+    return SliverToBoxAdapter(
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
+            child: _SectionHeader(
+              title: 'Son takımlar',
+              accent: accent,
+              actionLabel: 'Tümü',
+              onAction: () => _go('/team-collaboration'),
+            ),
+          ),
+          teamState.isLoading && recentTeams.isEmpty
+              ? Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Center(
+                    child: SizedBox(
+                      width: 24,
+                      height: 24,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: accent,
+                      ),
+                    ),
+                  ),
+                )
+              : recentTeams.isEmpty
+                  ? _EmptyHint(
+                      text: 'Henüz takım yok',
+                      actionLabel: 'Takım oluştur',
+                      onAction: () => _go('/team-collaboration'),
+                    )
+                  : SizedBox(
+                      height: 96,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+                        itemCount: recentTeams.length,
+                        separatorBuilder: (_, __) => const SizedBox(width: 10),
+                        itemBuilder: (context, index) {
+                          final team = recentTeams[index];
+                          return _TeamChip(
+                            team: team,
+                            accent: accent,
+                            onTap: () => _go(
+                              '/team-collaboration?teamId=${team.id}',
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final authState = ref.watch(authProvider);
-    final filtered = _filteredRecent;
+    final accent = ref.watch(accentControllerProvider);
+    final teamState = ref.watch(teamControllerProvider);
+    final recentTeams = _sortedRecentTeams(teamState.teams);
+
+    ref.listen(teamControllerProvider, (prev, next) {
+      if (prev?.teams.length != next.teams.length ||
+          (prev?.isLoading == true && next.isLoading == false)) {
+        _loadTeamFeed();
+      }
+    });
 
     return PopScope(
       canPop: false,
@@ -369,11 +591,15 @@ class _NavigationHubScreenState extends ConsumerState<NavigationHubScreen>
         if (ok == true) exit(0);
       },
       child: Scaffold(
-        backgroundColor: _kHubBg,
+        backgroundColor: _hubBackground(context),
         drawer: const AppDrawer(),
-        floatingActionButton: _HubFabs(
-          onChat: () => _go('/conversations'),
-          onAdd: () => _go('/annotate'),
+        floatingActionButton: FloatingActionButton(
+          heroTag: 'hub_chat_fab',
+          backgroundColor: accent,
+          foregroundColor: Colors.white,
+          tooltip: 'Yazışmalar',
+          onPressed: () => _go('/conversations'),
+          child: const Icon(Icons.chat_bubble_rounded),
         ),
         body: Stack(
           children: [
@@ -382,26 +608,29 @@ class _NavigationHubScreenState extends ConsumerState<NavigationHubScreen>
               bottom: -20,
               child: CustomPaint(
                 size: const Size(280, 280),
-                painter: _SunGlowPainter(),
+                painter: _SunGlowPainter(accent: accent),
               ),
             ),
             SafeArea(
               child: RefreshIndicator(
-                color: _kTeal,
-                onRefresh: _loadRecent,
+                color: accent,
+                onRefresh: _refreshAll,
                 child: CustomScrollView(
                   physics: const AlwaysScrollableScrollPhysics(
                     parent: BouncingScrollPhysics(),
                   ),
                   slivers: [
-                    sliverPadding(
+                    SliverPadding(
                       padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-                      child: _HubHeader(
-                        greeting: _greeting,
-                        photoUrl: authState.user?.photoUrl,
-                        displayName: authState.user?.displayName,
-                        onProfileTap: () => _go('/settings'),
-                        onNotificationsTap: () => _go('/notifications'),
+                      sliver: SliverToBoxAdapter(
+                        child: _HubHeader(
+                          greeting: _greeting,
+                          photoUrl: authState.user?.photoUrl,
+                          displayName: authState.user?.displayName,
+                          accent: accent,
+                          onProfileTap: () => _go('/settings'),
+                          onNotificationsTap: () => _go('/notifications'),
+                        ),
                       ),
                     ),
                     SliverToBoxAdapter(
@@ -410,6 +639,7 @@ class _NavigationHubScreenState extends ConsumerState<NavigationHubScreen>
                         child: _SearchField(
                           controller: _searchController,
                           focusNode: _searchFocus,
+                          accent: accent,
                         ),
                       ),
                     ),
@@ -418,6 +648,7 @@ class _NavigationHubScreenState extends ConsumerState<NavigationHubScreen>
                         child: _GlobalSearchResults(
                           searching: _searching,
                           hits: _searchHits,
+                          accent: accent,
                           onTap: _openSearchHit,
                         ),
                       ),
@@ -431,6 +662,7 @@ class _NavigationHubScreenState extends ConsumerState<NavigationHubScreen>
                             padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
                             child: _PendingSharesChip(
                               count: count,
+                              accent: accent,
                               onTap: () => _go('/incoming-shares'),
                             ),
                           );
@@ -438,109 +670,223 @@ class _NavigationHubScreenState extends ConsumerState<NavigationHubScreen>
                       ),
                     ),
                     if (_query.isEmpty) ...[
-                    SliverToBoxAdapter(
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
-                        child: _SectionHeader(
-                          title: 'Son kullanılanlar',
-                          actionLabel: 'Tümünü gör',
-                          onAction: () => _go('/annotate'),
+                      _buildRecentTeamsSection(teamState, recentTeams, accent),
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
+                          child: _SectionHeader(
+                            title: 'Son çalışılan projeler',
+                            accent: accent,
+                            actionLabel: 'Tümü',
+                            onAction: () => _go('/annotate'),
+                          ),
                         ),
                       ),
-                    ),
-                    SliverToBoxAdapter(
-                      child: SizedBox(
-                        height: 168,
-                        child: _loadingRecent
-                            ? const Center(
-                                child: SizedBox(
-                                  width: 24,
-                                  height: 24,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: _kTeal,
+                      SliverToBoxAdapter(
+                        child: SizedBox(
+                          height: 168,
+                          child: _loadingRecent
+                              ? Center(
+                                  child: SizedBox(
+                                    width: 24,
+                                    height: 24,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: accent,
+                                    ),
+                                  ),
+                                )
+                              : _recent.isEmpty
+                                  ? _EmptyHint(
+                                      text:
+                                          'Henüz kişisel proje yok — Ölçüm & Notlar ile başlayın',
+                                      actionLabel: 'Ölçüm & Notlar',
+                                      onAction: () => _go('/annotate'),
+                                    )
+                                  : ListView.separated(
+                                      scrollDirection: Axis.horizontal,
+                                      padding: const EdgeInsets.fromLTRB(
+                                        20,
+                                        12,
+                                        20,
+                                        4,
+                                      ),
+                                      itemCount: _recent.length,
+                                      separatorBuilder: (_, __) =>
+                                          const SizedBox(width: 12),
+                                      itemBuilder: (context, index) {
+                                        final project = _recent[index];
+                                        return _RecentCard(
+                                          project: project,
+                                          accent: accent,
+                                          onTap: () => _openProject(project),
+                                        );
+                                      },
+                                    ),
+                        ),
+                      ),
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
+                          child: _SectionHeader(
+                            title: 'Takımda son çalışılan projeler',
+                            accent: accent,
+                            actionLabel: 'Takımlar',
+                            onAction: () => _go('/team-collaboration'),
+                          ),
+                        ),
+                      ),
+                      SliverToBoxAdapter(
+                        child: _loadingActivities
+                            ? Padding(
+                                padding: const EdgeInsets.all(24),
+                                child: Center(
+                                  child: SizedBox(
+                                    width: 24,
+                                    height: 24,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: accent,
+                                    ),
                                   ),
                                 ),
                               )
-                            : filtered.isEmpty
-                                ? _EmptyRecent(
-                                    hasQuery: false,
-                                    onBrowse: () => _go('/annotate'),
+                            : _teamProjects.isEmpty
+                                ? const _EmptyHint(
+                                    text: 'Takımda henüz proje yok',
                                   )
-                                : ListView.separated(
-                                    scrollDirection: Axis.horizontal,
+                                : SizedBox(
+                                    height: 112,
+                                    child: ListView.separated(
+                                      scrollDirection: Axis.horizontal,
+                                      padding: const EdgeInsets.fromLTRB(
+                                        20,
+                                        12,
+                                        20,
+                                        0,
+                                      ),
+                                      itemCount: _teamProjects.length,
+                                      separatorBuilder: (_, __) =>
+                                          const SizedBox(width: 10),
+                                      itemBuilder: (context, index) {
+                                        final project = _teamProjects[index];
+                                        return _TeamProjectChip(
+                                          project: project,
+                                          accent: accent,
+                                          onTap: () => _go(
+                                            '/team-collaboration?teamId=${project.teamId}&tab=files',
+                                          ),
+                                        );
+                                      },
+                                    ),
+                                  ),
+                      ),
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
+                          child: _SectionHeader(
+                            title: 'Takımda son hareketler',
+                            accent: accent,
+                            actionLabel: 'Takımlar',
+                            onAction: () => _go('/team-collaboration'),
+                          ),
+                        ),
+                      ),
+                      SliverToBoxAdapter(
+                        child: _loadingActivities
+                            ? Padding(
+                                padding: const EdgeInsets.all(24),
+                                child: Center(
+                                  child: SizedBox(
+                                    width: 24,
+                                    height: 24,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: accent,
+                                    ),
+                                  ),
+                                ),
+                              )
+                            : _teamActivities.isEmpty
+                                ? const _EmptyHint(
+                                    text: 'Takımda henüz hareket yok',
+                                  )
+                                : Padding(
                                     padding: const EdgeInsets.fromLTRB(
                                       20,
                                       12,
                                       20,
-                                      4,
+                                      0,
                                     ),
-                                    itemCount: filtered.length,
-                                    separatorBuilder: (_, __) =>
-                                        const SizedBox(width: 12),
-                                    itemBuilder: (context, index) {
-                                      final project = filtered[index];
-                                      return _RecentCard(
-                                        project: project,
-                                        onTap: () => _openProject(project),
-                                      );
-                                    },
+                                    child: Column(
+                                      children: [
+                                        for (var i = 0;
+                                            i < _teamActivities.length;
+                                            i++) ...[
+                                          if (i > 0) const SizedBox(height: 8),
+                                          _ActivityTile(
+                                            activity: _teamActivities[i],
+                                            accent: accent,
+                                            onTap: () {
+                                              final a = _teamActivities[i];
+                                              _go(
+                                                '/team-collaboration?teamId=${a.teamId}&tab=${a.openTab}',
+                                              );
+                                            },
+                                          ),
+                                        ],
+                                      ],
+                                    ),
                                   ),
                       ),
-                    ),
-                    SliverToBoxAdapter(
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
-                        child: _SectionHeader(title: 'Kısayollar'),
-                      ),
-                    ),
-                    SliverPadding(
-                      padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-                      sliver: SliverList(
-                        delegate: SliverChildBuilderDelegate(
-                          (context, index) {
-                            final item = _shortcuts[index];
-                            return Padding(
-                              padding: EdgeInsets.only(
-                                bottom: index == _shortcuts.length - 1 ? 0 : 10,
-                              ),
-                              child: _ShortcutTile(
-                                item: item,
-                                onTap: () => _go(item.route),
-                              ),
-                            );
-                          },
-                          childCount: _shortcuts.length,
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
+                          child: _SectionHeader(
+                            title: 'Son sohbetler',
+                            accent: accent,
+                            actionLabel: 'Tümü',
+                            onAction: () => _go('/conversations'),
+                          ),
                         ),
                       ),
-                    ),
-                    SliverToBoxAdapter(
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
-                        child: _SectionHeader(title: 'Oyunlar'),
-                      ),
-                    ),
-                    SliverPadding(
-                      padding: const EdgeInsets.fromLTRB(20, 12, 20, 100),
-                      sliver: SliverList(
-                        delegate: SliverChildBuilderDelegate(
-                          (context, index) {
-                            final item = _bottomLinks[index];
-                            return Padding(
-                              padding: EdgeInsets.only(
-                                bottom:
-                                    index == _bottomLinks.length - 1 ? 0 : 10,
-                              ),
-                              child: _ShortcutTile(
-                                item: item,
-                                onTap: () => _go(item.route),
-                              ),
-                            );
-                          },
-                          childCount: _bottomLinks.length,
+                      SliverPadding(
+                        padding: const EdgeInsets.fromLTRB(20, 12, 20, 100),
+                        sliver: SliverToBoxAdapter(
+                          child: _loadingChats
+                              ? Center(
+                                  child: SizedBox(
+                                    width: 24,
+                                    height: 24,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: accent,
+                                    ),
+                                  ),
+                                )
+                              : _recentChats.isEmpty
+                                  ? _EmptyHint(
+                                      text: 'Henüz sohbet yok',
+                                      actionLabel: 'Konuşmalar',
+                                      onAction: () => _go('/conversations'),
+                                    )
+                                  : Column(
+                                      children: [
+                                        for (var i = 0;
+                                            i < _recentChats.length;
+                                            i++) ...[
+                                          if (i > 0) const SizedBox(height: 8),
+                                          _ChatTile(
+                                            entry: _recentChats[i],
+                                            accent: accent,
+                                            onTap: () =>
+                                                _openChat(_recentChats[i]),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
                         ),
                       ),
-                    ),
                     ] else
                       const SliverToBoxAdapter(child: SizedBox(height: 100)),
                   ],
@@ -549,20 +895,12 @@ class _NavigationHubScreenState extends ConsumerState<NavigationHubScreen>
             ),
             const Positioned(
               right: 16,
-              bottom: 96,
+              bottom: 88,
               child: SyncStatusWidget(compact: true),
             ),
           ],
         ),
       ),
-    );
-  }
-
-  /// Helper so header stays a Sliver without wrapping boilerplate at call site.
-  Widget sliverPadding({required EdgeInsets padding, required Widget child}) {
-    return SliverPadding(
-      padding: padding,
-      sliver: SliverToBoxAdapter(child: child),
     );
   }
 }
@@ -577,17 +915,35 @@ class _RecentProject {
   });
 }
 
-class _HubShortcut {
+class _TeamActivity {
+  final String teamId;
+  final String teamName;
   final String title;
   final String subtitle;
+  final DateTime at;
   final IconData icon;
-  final String route;
+  final String openTab;
 
-  const _HubShortcut({
+  const _TeamActivity({
+    required this.teamId,
+    required this.teamName,
     required this.title,
     required this.subtitle,
+    required this.at,
     required this.icon,
-    required this.route,
+    required this.openTab,
+  });
+}
+
+class _TeamProject {
+  final TeamFolderItem item;
+  final String teamId;
+  final String teamName;
+
+  const _TeamProject({
+    required this.item,
+    required this.teamId,
+    required this.teamName,
   });
 }
 
@@ -595,6 +951,7 @@ class _HubHeader extends StatelessWidget {
   final String greeting;
   final String? photoUrl;
   final String? displayName;
+  final Color accent;
   final VoidCallback onProfileTap;
   final VoidCallback onNotificationsTap;
 
@@ -602,6 +959,7 @@ class _HubHeader extends StatelessWidget {
     required this.greeting,
     required this.photoUrl,
     required this.displayName,
+    required this.accent,
     required this.onProfileTap,
     required this.onNotificationsTap,
   });
@@ -628,7 +986,7 @@ class _HubHeader extends StatelessWidget {
                       onPressed: () => Scaffold.of(context).openDrawer(),
                       icon: Icon(
                         Icons.menu_rounded,
-                        color: Colors.grey[400],
+                        color: _secondaryText(context),
                         size: 22,
                       ),
                     ),
@@ -636,8 +994,8 @@ class _HubHeader extends StatelessWidget {
                   Expanded(
                     child: Text(
                       greeting,
-                      style: const TextStyle(
-                        color: Colors.white,
+                      style: TextStyle(
+                        color: _primaryText(context),
                         fontSize: 26,
                         fontWeight: FontWeight.w700,
                         height: 1.2,
@@ -654,13 +1012,13 @@ class _HubHeader extends StatelessWidget {
                     Icon(
                       Icons.wb_sunny_rounded,
                       size: 16,
-                      color: AppTheme.sunPrimary.withValues(alpha: 0.9),
+                      color: accent.withValues(alpha: 0.9),
                     ),
                     const SizedBox(width: 6),
                     Text(
                       'Sunshine Life Hub',
                       style: TextStyle(
-                        color: Colors.grey[500],
+                        color: _secondaryText(context),
                         fontSize: 13,
                         fontWeight: FontWeight.w500,
                       ),
@@ -683,7 +1041,7 @@ class _HubHeader extends StatelessWidget {
                   tooltip: 'Bildirimler',
                   icon: Icon(
                     Icons.notifications_none_rounded,
-                    color: Colors.grey[300],
+                    color: _secondaryText(context),
                   ),
                 ),
                 if (unread > 0)
@@ -719,11 +1077,11 @@ class _HubHeader extends StatelessWidget {
               ? CircleAvatar(
                   radius: 22,
                   backgroundImage: NetworkImage(photoUrl!),
-                  backgroundColor: AppTheme.sunPrimary,
+                  backgroundColor: accent,
                 )
               : CircleAvatar(
                   radius: 22,
-                  backgroundColor: AppTheme.sunPrimary,
+                  backgroundColor: accent,
                   child: Text(
                     displayName != null && displayName!.isNotEmpty
                         ? displayName![0].toUpperCase()
@@ -744,10 +1102,12 @@ class _HubHeader extends StatelessWidget {
 class _SearchField extends StatelessWidget {
   final TextEditingController controller;
   final FocusNode focusNode;
+  final Color accent;
 
   const _SearchField({
     required this.controller,
     required this.focusNode,
+    required this.accent,
   });
 
   @override
@@ -756,14 +1116,14 @@ class _SearchField extends StatelessWidget {
       controller: controller,
       focusNode: focusNode,
       autofocus: false,
-      style: const TextStyle(color: Colors.white, fontSize: 15),
-      cursorColor: _kTeal,
+      style: TextStyle(color: _primaryText(context), fontSize: 15),
+      cursorColor: accent,
       decoration: InputDecoration(
         hintText: 'Uygulamada ara...',
-        hintStyle: TextStyle(color: Colors.grey[500], fontSize: 15),
-        prefixIcon: Icon(Icons.search_rounded, color: Colors.grey[400]),
+        hintStyle: TextStyle(color: _secondaryText(context), fontSize: 15),
+        prefixIcon: Icon(Icons.search_rounded, color: _secondaryText(context)),
         filled: true,
-        fillColor: _kSearchBg,
+        fillColor: _searchBackground(context),
         contentPadding: const EdgeInsets.symmetric(vertical: 14),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
@@ -775,7 +1135,7 @@ class _SearchField extends StatelessWidget {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: _kTeal, width: 1.2),
+          borderSide: BorderSide(color: accent, width: 1.2),
         ),
       ),
     );
@@ -785,24 +1145,26 @@ class _SearchField extends StatelessWidget {
 class _GlobalSearchResults extends StatelessWidget {
   final bool searching;
   final List<GlobalSearchHit> hits;
+  final Color accent;
   final ValueChanged<GlobalSearchHit> onTap;
 
   const _GlobalSearchResults({
     required this.searching,
     required this.hits,
+    required this.accent,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
     if (searching && hits.isEmpty) {
-      return const Padding(
-        padding: EdgeInsets.fromLTRB(20, 24, 20, 0),
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
         child: Center(
           child: SizedBox(
             width: 24,
             height: 24,
-            child: CircularProgressIndicator(strokeWidth: 2, color: _kTeal),
+            child: CircularProgressIndicator(strokeWidth: 2, color: accent),
           ),
         ),
       );
@@ -812,7 +1174,7 @@ class _GlobalSearchResults extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
         child: Text(
           'Sonuç bulunamadı',
-          style: TextStyle(color: Colors.grey[500], fontSize: 14),
+          style: TextStyle(color: _secondaryText(context), fontSize: 14),
         ),
       );
     }
@@ -832,12 +1194,12 @@ class _GlobalSearchResults extends StatelessWidget {
               padding: const EdgeInsets.only(top: 8, bottom: 8),
               child: Row(
                 children: [
-                  Icon(entry.key.icon, size: 16, color: _kTeal),
+                  Icon(entry.key.icon, size: 16, color: accent),
                   const SizedBox(width: 8),
                   Text(
                     entry.key.label,
-                    style: const TextStyle(
-                      color: Colors.white,
+                    style: TextStyle(
+                      color: _primaryText(context),
                       fontWeight: FontWeight.w700,
                       fontSize: 14,
                     ),
@@ -849,7 +1211,7 @@ class _GlobalSearchResults extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.only(bottom: 8),
                 child: Material(
-                  color: _kCardBg,
+                  color: _cardBackground(context),
                   borderRadius: BorderRadius.circular(12),
                   child: InkWell(
                     onTap: () => onTap(hit),
@@ -869,8 +1231,8 @@ class _GlobalSearchResults extends StatelessWidget {
                                   hit.title,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    color: Colors.white,
+                                  style: TextStyle(
+                                    color: _primaryText(context),
                                     fontWeight: FontWeight.w600,
                                     fontSize: 14,
                                   ),
@@ -883,7 +1245,7 @@ class _GlobalSearchResults extends StatelessWidget {
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
-                                      color: Colors.grey[500],
+                                      color: _secondaryText(context),
                                       fontSize: 12,
                                     ),
                                   ),
@@ -893,7 +1255,7 @@ class _GlobalSearchResults extends StatelessWidget {
                           ),
                           Icon(
                             Icons.chevron_right_rounded,
-                            color: Colors.grey[600],
+                            color: _tertiaryText(context),
                           ),
                         ],
                       ),
@@ -910,14 +1272,19 @@ class _GlobalSearchResults extends StatelessWidget {
 
 class _PendingSharesChip extends StatelessWidget {
   final int count;
+  final Color accent;
   final VoidCallback onTap;
 
-  const _PendingSharesChip({required this.count, required this.onTap});
+  const _PendingSharesChip({
+    required this.count,
+    required this.accent,
+    required this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: _kTeal.withValues(alpha: 0.12),
+      color: accent.withValues(alpha: 0.12),
       borderRadius: BorderRadius.circular(12),
       child: InkWell(
         onTap: onTap,
@@ -926,19 +1293,19 @@ class _PendingSharesChip extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           child: Row(
             children: [
-              const Icon(Icons.inbox_rounded, color: _kTeal, size: 20),
+              Icon(Icons.inbox_rounded, color: accent, size: 20),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
                   '$count bekleyen paylaşım',
-                  style: const TextStyle(
-                    color: Colors.white,
+                  style: TextStyle(
+                    color: _primaryText(context),
                     fontWeight: FontWeight.w600,
                     fontSize: 13,
                   ),
                 ),
               ),
-              Icon(Icons.chevron_right_rounded, color: Colors.grey[500], size: 20),
+              Icon(Icons.chevron_right_rounded, color: _secondaryText(context), size: 20),
             ],
           ),
         ),
@@ -949,11 +1316,13 @@ class _PendingSharesChip extends StatelessWidget {
 
 class _SectionHeader extends StatelessWidget {
   final String title;
+  final Color accent;
   final String? actionLabel;
   final VoidCallback? onAction;
 
   const _SectionHeader({
     required this.title,
+    required this.accent,
     this.actionLabel,
     this.onAction,
   });
@@ -965,8 +1334,8 @@ class _SectionHeader extends StatelessWidget {
         Expanded(
           child: Text(
             title,
-            style: const TextStyle(
-              color: Colors.white,
+            style: TextStyle(
+              color: _primaryText(context),
               fontSize: 18,
               fontWeight: FontWeight.w700,
             ),
@@ -977,8 +1346,8 @@ class _SectionHeader extends StatelessWidget {
             onTap: onAction,
             child: Text(
               '$actionLabel >',
-              style: const TextStyle(
-                color: _kTeal,
+              style: TextStyle(
+                color: accent,
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
               ),
@@ -989,32 +1358,31 @@ class _SectionHeader extends StatelessWidget {
   }
 }
 
-class _EmptyRecent extends StatelessWidget {
-  final bool hasQuery;
-  final VoidCallback onBrowse;
+class _EmptyHint extends StatelessWidget {
+  final String text;
+  final String? actionLabel;
+  final VoidCallback? onAction;
 
-  const _EmptyRecent({required this.hasQuery, required this.onBrowse});
+  const _EmptyHint({
+    required this.text,
+    this.actionLabel,
+    this.onAction,
+  });
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
       child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
         children: [
           Text(
-            hasQuery
-                ? 'Aramayla eşleşen proje yok'
-                : 'Henüz proje yok — Ölçüm & Notlar ile başlayın',
+            text,
             textAlign: TextAlign.center,
-            style: TextStyle(color: Colors.grey[500], fontSize: 13),
+            style: TextStyle(color: _secondaryText(context), fontSize: 13),
           ),
-          if (!hasQuery) ...[
-            const SizedBox(height: 10),
-            TextButton(
-              onPressed: onBrowse,
-              child: const Text('Ölçüm & Notlar'),
-            ),
+          if (actionLabel != null && onAction != null) ...[
+            const SizedBox(height: 8),
+            TextButton(onPressed: onAction, child: Text(actionLabel!)),
           ],
         ],
       ),
@@ -1024,9 +1392,14 @@ class _EmptyRecent extends StatelessWidget {
 
 class _RecentCard extends StatelessWidget {
   final _RecentProject project;
+  final Color accent;
   final VoidCallback onTap;
 
-  const _RecentCard({required this.project, required this.onTap});
+  const _RecentCard({
+    required this.project,
+    required this.accent,
+    required this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -1040,9 +1413,9 @@ class _RecentCard extends StatelessWidget {
       child: Container(
         width: 148,
         decoration: BoxDecoration(
-          color: _kCardBg,
+          color: _cardBackground(context),
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
+          border: Border.all(color: _outline(context)),
         ),
         clipBehavior: Clip.antiAlias,
         child: Column(
@@ -1056,10 +1429,10 @@ class _RecentCard extends StatelessWidget {
                     Image.file(
                       File(imagePath),
                       fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => _thumbPlaceholder(item),
+                      errorBuilder: (_, __, ___) => _thumbPlaceholder(context, item),
                     )
                   else
-                    _thumbPlaceholder(item),
+                    _thumbPlaceholder(context, item),
                   Positioned(
                     left: 8,
                     bottom: 8,
@@ -1067,7 +1440,7 @@ class _RecentCard extends StatelessWidget {
                       width: 28,
                       height: 28,
                       decoration: BoxDecoration(
-                        color: _kTeal,
+                        color: accent,
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Icon(
@@ -1089,8 +1462,8 @@ class _RecentCard extends StatelessWidget {
                     item.name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Colors.white,
+                    style: TextStyle(
+                      color: _primaryText(context),
                       fontWeight: FontWeight.w600,
                       fontSize: 13,
                     ),
@@ -1101,7 +1474,7 @@ class _RecentCard extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: Colors.grey[500],
+                      color: _secondaryText(context),
                       fontSize: 11,
                     ),
                   ),
@@ -1114,11 +1487,11 @@ class _RecentCard extends StatelessWidget {
     );
   }
 
-  Widget _thumbPlaceholder(FolderItem item) {
+  Widget _thumbPlaceholder(BuildContext context, FolderItem item) {
     return Container(
-      color: const Color(0xFF2A2A2A),
+      color: _placeholderBackground(context),
       alignment: Alignment.center,
-      child: Icon(_iconFor(item.type), color: Colors.grey[600], size: 36),
+      child: Icon(_iconFor(item.type), color: _tertiaryText(context), size: 36),
     );
   }
 
@@ -1134,78 +1507,72 @@ class _RecentCard extends StatelessWidget {
         return Icons.photo_rounded;
     }
   }
-
-  String _formatDate(DateTime d) {
-    const months = [
-      'Oca',
-      'Şub',
-      'Mar',
-      'Nis',
-      'May',
-      'Haz',
-      'Tem',
-      'Ağu',
-      'Eyl',
-      'Eki',
-      'Kas',
-      'Ara',
-    ];
-    return '${d.day} ${months[d.month - 1]}';
-  }
 }
 
-class _ShortcutTile extends StatelessWidget {
-  final _HubShortcut item;
+class _ActivityTile extends StatelessWidget {
+  final _TeamActivity activity;
+  final Color accent;
   final VoidCallback onTap;
 
-  const _ShortcutTile({required this.item, required this.onTap});
+  const _ActivityTile({
+    required this.activity,
+    required this.accent,
+    required this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: _kCardBg,
+      color: _cardBackground(context),
       borderRadius: BorderRadius.circular(14),
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(14),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
           child: Row(
             children: [
               Container(
-                width: 44,
-                height: 44,
+                width: 40,
+                height: 40,
                 decoration: BoxDecoration(
-                  color: _kTeal,
-                  borderRadius: BorderRadius.circular(12),
+                  color: accent.withValues(alpha: 0.18),
+                  borderRadius: BorderRadius.circular(11),
                 ),
-                child: Icon(item.icon, color: Colors.white, size: 22),
+                child: Icon(activity.icon, color: accent, size: 20),
               ),
-              const SizedBox(width: 14),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      item.title,
-                      style: const TextStyle(
-                        color: Colors.white,
+                      activity.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: _primaryText(context),
                         fontWeight: FontWeight.w600,
-                        fontSize: 15,
+                        fontSize: 14,
                       ),
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      item.subtitle,
+                      '${activity.teamName} · ${activity.subtitle}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: Colors.grey[500],
+                        color: _secondaryText(context),
                         fontSize: 12,
                       ),
                     ),
                   ],
                 ),
               ),
-              Icon(Icons.chevron_right_rounded, color: Colors.grey[600]),
+              Text(
+                _formatDate(activity.at),
+                style: TextStyle(color: _tertiaryText(context), fontSize: 11),
+              ),
             ],
           ),
         ),
@@ -1214,83 +1581,247 @@ class _ShortcutTile extends StatelessWidget {
   }
 }
 
-class _HubFabs extends StatelessWidget {
-  final VoidCallback onChat;
-  final VoidCallback onAdd;
+class _TeamChip extends StatelessWidget {
+  final Team team;
+  final Color accent;
+  final VoidCallback onTap;
 
-  const _HubFabs({required this.onChat, required this.onAdd});
+  const _TeamChip({
+    required this.team,
+    required this.accent,
+    required this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            boxShadow: [
-              BoxShadow(
-                color: _kTeal.withValues(alpha: 0.35),
-                blurRadius: 12,
-                offset: const Offset(0, 4),
+    return Material(
+      color: _cardBackground(context),
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          width: 140,
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 32,
+                height: 32,
+                decoration: BoxDecoration(
+                  color: accent,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(
+                  Icons.groups_rounded,
+                  color: Colors.white,
+                  size: 18,
+                ),
+              ),
+              const Spacer(),
+              Text(
+                team.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: _primaryText(context),
+                  fontWeight: FontWeight.w600,
+                  fontSize: 13,
+                ),
+              ),
+              Text(
+                '${team.memberCount} üye',
+                style: TextStyle(color: _secondaryText(context), fontSize: 11),
               ),
             ],
           ),
-          child: FloatingActionButton.small(
-            heroTag: 'hub_chat_fab',
-            backgroundColor: _kTeal,
-            foregroundColor: Colors.white,
-            onPressed: onChat,
-            child: const Icon(Icons.chat_bubble_rounded, size: 20),
-          ),
         ),
-        const SizedBox(width: 12),
-        Container(
+      ),
+    );
+  }
+}
+
+class _TeamProjectChip extends StatelessWidget {
+  final _TeamProject project;
+  final Color accent;
+  final VoidCallback onTap;
+
+  const _TeamProjectChip({
+    required this.project,
+    required this.accent,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final item = project.item;
+    return Material(
+      color: _cardBackground(context),
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          width: 172,
+          padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            boxShadow: [
-              BoxShadow(
-                color: _kOrangeFab.withValues(alpha: 0.45),
-                blurRadius: 16,
-                offset: const Offset(0, 4),
+            border: Border.all(color: _outline(context)),
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: accent.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(_folderTypeIcon(item.type), color: accent, size: 20),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      item.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: _primaryText(context),
+                        fontWeight: FontWeight.w600,
+                        fontSize: 13,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      project.teamName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: _secondaryText(context),
+                        fontSize: 11,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ],
           ),
-          child: FloatingActionButton(
-            heroTag: 'hub_add_fab',
-            backgroundColor: _kOrangeFab,
-            foregroundColor: Colors.white,
-            onPressed: onAdd,
-            child: const Icon(Icons.add_rounded, size: 28),
+        ),
+      ),
+    );
+  }
+}
+
+class _ChatTile extends StatelessWidget {
+  final ConversationEntry entry;
+  final Color accent;
+  final VoidCallback onTap;
+
+  const _ChatTile({
+    required this.entry,
+    required this.accent,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isTeam = entry.kind == ConversationKind.teamChat;
+    return Material(
+      color: _cardBackground(context),
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+          child: Row(
+            children: [
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: accent.withValues(alpha: 0.18),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(
+                  isTeam ? Icons.forum_rounded : Icons.chat_rounded,
+                  color: accent,
+                  size: 20,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      entry.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: _primaryText(context),
+                        fontWeight: FontWeight.w600,
+                        fontSize: 14,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      entry.lastMessage?.trim().isNotEmpty == true
+                          ? entry.lastMessage!
+                          : (entry.subtitle ?? entry.teamName),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: _secondaryText(context),
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (entry.lastAt != null)
+                Text(
+                  _formatDate(entry.lastAt!),
+                  style: TextStyle(color: _tertiaryText(context), fontSize: 11),
+                ),
+            ],
           ),
         ),
-      ],
+      ),
     );
   }
 }
 
 class _SunGlowPainter extends CustomPainter {
+  final Color accent;
+
+  _SunGlowPainter({required this.accent});
+
   @override
   void paint(Canvas canvas, Size size) {
     final center = Offset(size.width * 0.28, size.height * 0.72);
     final glow = Paint()
       ..shader = RadialGradient(
         colors: [
-          const Color(0xFFFDB813).withValues(alpha: 0.55),
-          const Color(0xFFF97316).withValues(alpha: 0.22),
-          const Color(0xFFF97316).withValues(alpha: 0.06),
+          accent.withValues(alpha: 0.45),
+          accent.withValues(alpha: 0.18),
+          accent.withValues(alpha: 0.05),
           Colors.transparent,
         ],
         stops: const [0.0, 0.35, 0.65, 1.0],
       ).createShader(Rect.fromCircle(center: center, radius: size.width * 0.7));
     canvas.drawCircle(center, size.width * 0.7, glow);
 
-    final core = Paint()
-      ..color = const Color(0xFFFDB813).withValues(alpha: 0.85);
+    final core = Paint()..color = accent.withValues(alpha: 0.8);
     canvas.drawCircle(center, 28, core);
 
     final ringPaint = Paint()
-      ..color = const Color(0xFFFDB813).withValues(alpha: 0.35)
+      ..color = accent.withValues(alpha: 0.3)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.2;
 
@@ -1300,7 +1831,7 @@ class _SunGlowPainter extends CustomPainter {
     }
 
     final rayPaint = Paint()
-      ..color = const Color(0xFFFDB813).withValues(alpha: 0.25)
+      ..color = accent.withValues(alpha: 0.22)
       ..strokeWidth = 1.5
       ..strokeCap = StrokeCap.round;
     for (var i = 0; i < 12; i++) {
@@ -1341,5 +1872,53 @@ class _SunGlowPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+  bool shouldRepaint(covariant _SunGlowPainter oldDelegate) =>
+      oldDelegate.accent != accent;
+}
+
+String _formatDate(DateTime d) {
+  const months = [
+    'Oca',
+    'Şub',
+    'Mar',
+    'Nis',
+    'May',
+    'Haz',
+    'Tem',
+    'Ağu',
+    'Eyl',
+    'Eki',
+    'Kas',
+    'Ara',
+  ];
+  return '${d.day} ${months[d.month - 1]}';
+}
+
+String _folderTypeLabel(TeamFolderItemType type) {
+  switch (type) {
+    case TeamFolderItemType.folder:
+      return 'Klasör eklendi';
+    case TeamFolderItemType.image:
+      return 'Görsel proje';
+    case TeamFolderItemType.canvas:
+      return 'Kanvas proje';
+    case TeamFolderItemType.canvas3d:
+      return '3D kanvas';
+    case TeamFolderItemType.pdf:
+      return 'PDF proje';
+  }
+}
+
+IconData _folderTypeIcon(TeamFolderItemType type) {
+  switch (type) {
+    case TeamFolderItemType.folder:
+      return Icons.folder_rounded;
+    case TeamFolderItemType.image:
+      return Icons.photo_rounded;
+    case TeamFolderItemType.canvas:
+    case TeamFolderItemType.canvas3d:
+      return Icons.grid_on_rounded;
+    case TeamFolderItemType.pdf:
+      return Icons.picture_as_pdf_rounded;
+  }
 }

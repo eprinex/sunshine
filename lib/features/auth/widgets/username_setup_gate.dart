@@ -9,8 +9,14 @@ class UsernameSetupGate {
   static Future<void> maybePrompt(BuildContext context) async {
     if (_prompting || !context.mounted) return;
 
-    final existing = await UserProfileService.getCurrentUsername();
-    if (existing != null && existing.isNotEmpty) return;
+    // Uygulama verisi sıfırlandıktan sonra Auth/Firestore biraz gecikebilir.
+    String? existing;
+    for (var i = 0; i < 4; i++) {
+      existing = await UserProfileService.getCurrentUsername();
+      if (existing != null && existing.isNotEmpty) return;
+      await Future<void>.delayed(Duration(milliseconds: 250 * (i + 1)));
+      if (!context.mounted) return;
+    }
     if (!context.mounted) return;
 
     _prompting = true;

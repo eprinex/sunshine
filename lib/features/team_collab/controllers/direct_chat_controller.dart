@@ -158,7 +158,10 @@ class DirectChatController extends Notifier<DirectChatState> {
     await _service.declineRequest(_teamId!, requestId);
   }
 
-  Future<void> sendText(String text) async {
+  Future<void> sendText(
+    String text, {
+    List<ChatFileTag> fileTags = const [],
+  }) async {
     if (_teamId == null ||
         state.activeConversationId == null ||
         text.trim().isEmpty ||
@@ -171,6 +174,7 @@ class DirectChatController extends Notifier<DirectChatState> {
         _teamId!,
         state.activeConversationId!,
         text,
+        fileTags: fileTags,
       );
       state = state.copyWith(isSending: false);
     } catch (e) {

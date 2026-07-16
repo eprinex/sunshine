@@ -2,7 +2,13 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sunshine_life_hub/features/team_collab/controllers/direct_chat_controller.dart';
+import 'package:sunshine_life_hub/features/team_collab/controllers/team_controller.dart';
+import 'package:sunshine_life_hub/features/team_collab/controllers/team_folder_controller.dart';
+import 'package:sunshine_life_hub/features/team_collab/models/chat_message.dart';
 import 'package:sunshine_life_hub/features/team_collab/models/dm_conversation.dart';
+import 'package:sunshine_life_hub/features/team_collab/models/team_folder_item.dart';
+import 'package:sunshine_life_hub/features/team_collab/models/team_model.dart';
+import 'package:sunshine_life_hub/features/team_collab/screens/team_draw_screen.dart';
 import 'package:sunshine_life_hub/features/team_collab/widgets/chat_message_bubble.dart';
 import 'package:sunshine_life_hub/services/notifications/chat_notification_listener.dart';
 
@@ -22,15 +28,23 @@ class TeamDmChatScreen extends ConsumerStatefulWidget {
 
 class _TeamDmChatScreenState extends ConsumerState<TeamDmChatScreen> {
   final _textController = TextEditingController();
+  final List<ChatFileTag> _pendingFileTags = [];
+  String? _fileTagQuery;
+  int? _fileTagStart;
 
   @override
   void initState() {
     super.initState();
+    _textController.addListener(_onTextChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref.read(directChatControllerProvider.notifier).watchConversation(
             widget.teamId,
             widget.conversation.id,
           );
+      // # dosya seçici için klasör listesini hazır tut (konumu bozmadan).
+      ref
+          .read(teamFolderControllerProvider.notifier)
+          .ensureWatching(widget.teamId);
     });
     ChatNotificationListener.instance.setActiveChat(
       teamId: widget.teamId,
@@ -41,16 +55,84 @@ class _TeamDmChatScreenState extends ConsumerState<TeamDmChatScreen> {
   @override
   void dispose() {
     ChatNotificationListener.instance.setActiveChat();
+    _textController.removeListener(_onTextChanged);
     _textController.dispose();
     super.dispose();
+  }
+
+  void _onTextChanged() {
+    final text = _textController.text;
+    final cursor = _textController.selection.baseOffset;
+    if (cursor < 0 || cursor > text.length) {
+      if (_fileTagQuery != null) setState(() => _fileTagQuery = null);
+      return;
+    }
+    final before = text.substring(0, cursor);
+    final fileMatch = RegExp(r'(^|[\s])#([^\s#]*)$').firstMatch(before);
+    if (fileMatch != null) {
+      setState(() {
+        _fileTagStart = fileMatch.start + fileMatch.group(1)!.length;
+        _fileTagQuery = fileMatch.group(2) ?? '';
+      });
+    } else if (_fileTagQuery != null) {
+      setState(() {
+        _fileTagQuery = null;
+        _fileTagStart = null;
+      });
+    }
+  }
+
+  List<TeamFolderItem> _fileTagOptions(List<TeamFolderItem> items) {
+    final q = (_fileTagQuery ?? '').toLowerCase();
+    final list = items.where((i) => i.name.isNotEmpty).toList()
+      ..sort((a, b) {
+        if (a.isFolder && !b.isFolder) return -1;
+        if (!a.isFolder && b.isFolder) return 1;
+        return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+      });
+    if (q.isEmpty) return list;
+    return list.where((i) => i.name.toLowerCase().contains(q)).toList();
+  }
+
+  void _insertFileTag(TeamFolderItem item) {
+    final text = _textController.text;
+    final cursor = _textController.selection.baseOffset;
+    final start = _fileTagStart ?? cursor;
+    final before = text.substring(0, start);
+    final after = text.substring(cursor);
+    final insert = '#${item.name} ';
+    final newText = '$before$insert$after';
+    _textController.value = TextEditingValue(
+      text: newText,
+      selection: TextSelection.collapsed(offset: before.length + insert.length),
+    );
+    _pendingFileTags.removeWhere((t) => t.itemId == item.id);
+    _pendingFileTags.add(
+      ChatFileTag(
+        itemId: item.id,
+        projectId: item.projectId,
+        name: item.name,
+        type: item.type.name,
+        imagePath: item.imagePath,
+      ),
+    );
+    setState(() {
+      _fileTagQuery = null;
+      _fileTagStart = null;
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(directChatControllerProvider);
+    final theme = Theme.of(context);
     final currentUid = FirebaseAuth.instance.currentUser?.uid;
     final otherName = widget.conversation.otherDisplayName(currentUid ?? '');
     final otherUsername = widget.conversation.otherUsername(currentUid ?? '');
+    final folderItems = ref.watch(teamFolderControllerProvider).allItems;
+    final fileTagOptions = _fileTagQuery != null
+        ? _fileTagOptions(folderItems)
+        : const <TeamFolderItem>[];
 
     ref.listen(directChatControllerProvider, (prev, next) {
       if (next.error != null && next.error != prev?.error) {
@@ -97,10 +179,33 @@ class _TeamDmChatScreenState extends ConsumerState<TeamDmChatScreen> {
                           return ChatMessageBubble(
                             message: msg,
                             isMe: msg.senderId == currentUid,
+                            onTapFileTag: _openFileTag,
                           );
                         },
                       ),
           ),
+          if (fileTagOptions.isNotEmpty)
+            Container(
+              constraints: const BoxConstraints(maxHeight: 200),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.surface,
+                border: Border(top: BorderSide(color: theme.dividerColor)),
+              ),
+              child: ListView.builder(
+                shrinkWrap: true,
+                itemCount: fileTagOptions.length.clamp(0, 8),
+                itemBuilder: (context, index) {
+                  final item = fileTagOptions[index];
+                  return ListTile(
+                    dense: true,
+                    leading: Icon(_fileTagIcon(item), size: 20),
+                    title: Text('#${item.name}'),
+                    subtitle: Text(_fileTagSubtitle(item)),
+                    onTap: () => _insertFileTag(item),
+                  );
+                },
+              ),
+            ),
           Padding(
             padding: const EdgeInsets.all(8),
             child: SafeArea(
@@ -110,7 +215,7 @@ class _TeamDmChatScreenState extends ConsumerState<TeamDmChatScreen> {
                     child: TextField(
                       controller: _textController,
                       decoration: InputDecoration(
-                        hintText: 'Mesaj yazın...',
+                        hintText: 'Mesaj yazın... #dosya',
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(24),
                         ),
@@ -141,12 +246,71 @@ class _TeamDmChatScreenState extends ConsumerState<TeamDmChatScreen> {
     );
   }
 
+  IconData _fileTagIcon(TeamFolderItem item) {
+    if (item.isFolder) return Icons.folder_rounded;
+    if (item.isCanvas || item.isCanvas3d) return Icons.draw_rounded;
+    if (item.isPdf) return Icons.picture_as_pdf_rounded;
+    return Icons.image_rounded;
+  }
+
+  String _fileTagSubtitle(TeamFolderItem item) {
+    if (item.isFolder) return 'Klasör';
+    if (item.isCanvas) return '2D kanvas';
+    if (item.isCanvas3d) return '3D kanvas';
+    if (item.isPdf) return 'PDF projesi';
+    return 'Resim projesi';
+  }
+
+  void _openFileTag(ChatFileTag tag) {
+    final folderCtrl = ref.read(teamFolderControllerProvider.notifier);
+    if (tag.isFolder) {
+      folderCtrl.revealFolder(tag.itemId);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('“${tag.name}” klasörü Dosyalar sekmesinde açıldı')),
+      );
+      return;
+    }
+    if (tag.projectId != null) {
+      final teamState = ref.read(teamControllerProvider);
+      final uid = FirebaseAuth.instance.currentUser?.uid ?? '';
+      final role = teamState.activeTeam?.getRole(uid) ?? TeamRole.member;
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => TeamDrawScreen(
+            teamId: widget.teamId,
+            projectId: tag.projectId!,
+            projectName: tag.name,
+            imagePath: tag.imagePath,
+            role: role,
+          ),
+        ),
+      );
+    } else {
+      folderCtrl.revealItemLocation(tag.itemId);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('“${tag.name}” Dosyalar sekmesinde açıldı')),
+      );
+    }
+  }
+
   Future<void> _send() async {
     final text = _textController.text.trim();
     if (text.isEmpty) return;
+    final lower = text.toLowerCase();
+    final fileTags = _pendingFileTags
+        .where((t) => lower.contains('#${t.name.toLowerCase()}'))
+        .toList();
     _textController.clear();
+    _pendingFileTags.clear();
+    setState(() {
+      _fileTagQuery = null;
+      _fileTagStart = null;
+    });
     try {
-      await ref.read(directChatControllerProvider.notifier).sendText(text);
+      await ref
+          .read(directChatControllerProvider.notifier)
+          .sendText(text, fileTags: fileTags);
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
