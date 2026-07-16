@@ -5,7 +5,7 @@
       "description": "Android uygulama içi güncelleme açık/kapalı"
     },
     "android_latest_build": {
-      "defaultValue": { "value": "4" },
+      "defaultValue": { "value": "8" },
       "description": "En son APK build numarası (pubspec.yaml +N kısmı)"
     },
     "android_min_build": {
@@ -14,17 +14,17 @@
     },
     "android_apk_url": {
       "defaultValue": {
-        "value": "https://firebasestorage.googleapis.com/v0/b/superapp-9d985.firebasestorage.app/o/app-release.apk?alt=media&token=250a3164-f8a8-4fcd-a762-ae5434050e3f"
+        "value": "https://firebasestorage.googleapis.com/v0/b/superapp-9d985.firebasestorage.app/o/app-release.apk?alt=media&token=4f0aff90-7e78-4560-a208-ad495b81f3e2"
       },
       "description": "Firebase Storage veya HTTPS APK indirme linki — APK yükledikten sonra token değişirse güncelle"
     },
     "update_title": {
-      "defaultValue": { "value": "SunDraw 1.0.2 — neler yeni?" },
+      "defaultValue": { "value": "USTAMMMMM" },
       "description": "Güncelleme diyalog başlığı"
     },
     "update_message": {
       "defaultValue": {
-        "value": "• Ayarlar ve menüden Destek talebi\n• Destek konusu seçimi\n• Admin paneli Destek masası ile uyumlu\n• Pasif takım desteği (önceki sürüm)"
+        "value": ""
       },
       "description": "Güncelleme diyalog mesajı"
     }
