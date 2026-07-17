@@ -1721,31 +1721,6 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
                             enabled: toolsEnabled,
                             onTap: () => _selectTool(ctrl, DrawTool.note, state.tool),
                           ),
-                          if (state.selectedAnnotationId != null &&
-                              state.annotations.any((a) =>
-                                  a.id == state.selectedAnnotationId &&
-                                  a.type == AnnotationType.note)) ...[
-                            const SizedBox(width: 6),
-                            _ToolButton(
-                              icon: Icons.text_decrease,
-                              selected: false,
-                              label: 'T-',
-                              enabled: toolsEnabled,
-                              onTap: () => ctrl.removeLastNoteBranch(
-                                state.selectedAnnotationId!,
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            _ToolButton(
-                              icon: Icons.text_increase,
-                              selected: false,
-                              label: 'T+',
-                              enabled: toolsEnabled,
-                              onTap: () => ctrl.addNoteBranch(
-                                state.selectedAnnotationId!,
-                              ),
-                            ),
-                          ],
                           const Spacer(),
                           if (state.unitsPerPixel != null)
                             Padding(

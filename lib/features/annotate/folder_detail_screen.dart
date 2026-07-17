@@ -412,8 +412,9 @@ class _FolderDetailScreenState extends ConsumerState<FolderDetailScreen> {
     final pdfFile = File(path);
 
     var pageIndex = 0;
+    var pageCount = 1;
     try {
-      final pageCount = await PdfPageRenderer.countPages(pdfFile);
+      pageCount = await PdfPageRenderer.countPages(pdfFile);
       if (!mounted) return;
       if (pageCount > 1) {
         final selected = await showDialog<int>(
@@ -506,6 +507,7 @@ class _FolderDetailScreenState extends ConsumerState<FolderDetailScreen> {
         parentId: widget.folderId,
         pdfFile: pdfFile,
         pageIndex: pageIndex,
+        pageCount: pageCount,
       );
       if (mounted) Navigator.pop(context); // loading
       await _refresh();

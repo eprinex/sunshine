@@ -1,37 +1,29 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
-import 'package:image/image.dart' as img;
 import 'package:path_provider/path_provider.dart';
 import 'package:printing/printing.dart';
 import 'package:uuid/uuid.dart';
 
-/// PDF sayfasını yüksek DPI bitmap'e çevirir (zoom kalitesi için).
+/// PDF sayfasını yüksek kaliteli bitmap'e çevirir (yakınlaştırmada net kalsın).
 class PdfPageRenderer {
   PdfPageRenderer._();
 
-  /// Uzun kenar hedefi — yakınlaştırmada net kalsın.
-  static const int targetLongEdgePx = 3200;
+  /// A4 ~3508 px uzun kenar — ölçümde zoom bozulmasın.
+  /// Hız için yalnızca seçilen sayfa render edilir (tüm sayfalar değil).
   static const double renderDpi = 300;
 
   static Future<PdfRenderResult> renderPage({
     required File pdfFile,
     int pageIndex = 0,
+    int? knownPageCount,
   }) async {
     final bytes = await pdfFile.readAsBytes();
-    var index = 0;
-    Uint8List? pngBytes;
-    var pageCount = 0;
+    final pageCount = knownPageCount ?? await countPagesFromBytes(bytes);
 
-    await for (final page in Printing.raster(bytes, dpi: renderDpi)) {
-      if (index == pageIndex) {
-        pngBytes = await page.toPng();
-      }
-      index++;
-    }
-    pageCount = index;
-
-    if (pngBytes == null) {
+    if (pageIndex < 0 || pageIndex >= pageCount) {
       throw Exception(
         pageCount == 0
             ? 'PDF sayfası okunamadı'
@@ -39,9 +31,22 @@ class PdfPageRenderer {
       );
     }
 
-    // PDF sayfaları genelde şeffaf arka planlıdır; koyu temada "karanlık delik"
-    // gibi görünmesin diye beyaz zemin üzerine bastır.
-    final flattened = _flattenOntoWhite(pngBytes);
+    // Sadece seçilen sayfa — eski kod tüm sayfaları 300 DPI çizerdi (~1 dk).
+    PdfRaster? raster;
+    await for (final page in Printing.raster(
+      bytes,
+      pages: [pageIndex],
+      dpi: renderDpi,
+    )) {
+      raster = page;
+      break;
+    }
+
+    if (raster == null) {
+      throw Exception('Sayfa ${pageIndex + 1} render edilemedi');
+    }
+
+    final pngBytes = await _flattenRasterOntoWhite(raster);
 
     final dir = await getApplicationDocumentsDirectory();
     final outDir = Directory('${dir.path}/sunshine_annotations/pdf_renders');
@@ -49,9 +54,8 @@ class PdfPageRenderer {
       await outDir.create(recursive: true);
     }
     final out = File('${outDir.path}/${const Uuid().v4()}.png');
-    await out.writeAsBytes(flattened, flush: true);
+    await out.writeAsBytes(pngBytes, flush: true);
 
-    // Kaynak PDF'i de sakla
     final pdfDir = Directory('${dir.path}/sunshine_annotations/pdf_sources');
     if (!await pdfDir.exists()) {
       await pdfDir.create(recursive: true);
@@ -67,29 +71,73 @@ class PdfPageRenderer {
     );
   }
 
-  /// Şeffaf PNG → opak beyaz zemin + içerik.
-  static Uint8List _flattenOntoWhite(Uint8List pngBytes) {
-    final decoded = img.decodeImage(pngBytes);
-    if (decoded == null) return pngBytes;
-
-    final canvas = img.Image(
-      width: decoded.width,
-      height: decoded.height,
-      numChannels: 4,
-    );
-    img.fill(canvas, color: img.ColorRgba8(255, 255, 255, 255));
-    img.compositeImage(canvas, decoded);
-    return Uint8List.fromList(img.encodePng(canvas));
+  /// Şeffaf PDF → opak beyaz zemin. Orijinal çözünürlük korunur (küçültme yok).
+  static Future<Uint8List> _flattenRasterOntoWhite(PdfRaster raster) async {
+    final src = await raster.toImage();
+    try {
+      final w = src.width;
+      final h = src.height;
+      final recorder = ui.PictureRecorder();
+      final canvas = ui.Canvas(recorder);
+      canvas.drawRect(
+        ui.Rect.fromLTWH(0, 0, w.toDouble(), h.toDouble()),
+        ui.Paint()..color = const ui.Color(0xFFFFFFFF),
+      );
+      canvas.drawImage(src, ui.Offset.zero, ui.Paint());
+      final picture = recorder.endRecording();
+      final flat = await picture.toImage(w, h);
+      try {
+        final data = await flat.toByteData(format: ui.ImageByteFormat.png);
+        if (data == null) {
+          throw Exception('PNG encode başarısız');
+        }
+        return data.buffer.asUint8List();
+      } finally {
+        flat.dispose();
+      }
+    } finally {
+      src.dispose();
+    }
   }
 
   static Future<int> countPages(File pdfFile) async {
     final bytes = await pdfFile.readAsBytes();
+    return countPagesFromBytes(bytes);
+  }
+
+  /// Sayfa sayısı: PDF meta verisinden (anında). Fallback: düşük DPI tarama.
+  static Future<int> countPagesFromBytes(Uint8List bytes) async {
+    final parsed = _tryParsePageCount(bytes);
+    if (parsed != null && parsed > 0) return parsed;
+
     var count = 0;
     await for (final _ in Printing.raster(bytes, dpi: 72)) {
       count++;
       if (count > 200) break;
     }
     return count;
+  }
+
+  static int? _tryParsePageCount(Uint8List bytes) {
+    final text = latin1.decode(bytes, allowInvalid: true);
+    var best = 0;
+
+    for (final m in RegExp(
+      r'/Type\s*/Pages\b(?:(?!>>).)*?/Count\s+(\d+)',
+      dotAll: true,
+    ).allMatches(text)) {
+      final n = int.tryParse(m.group(1)!) ?? 0;
+      if (n > best) best = n;
+    }
+    for (final m in RegExp(
+      r'/Count\s+(\d+)(?:(?!>>).)*?/Type\s*/Pages\b',
+      dotAll: true,
+    ).allMatches(text)) {
+      final n = int.tryParse(m.group(1)!) ?? 0;
+      if (n > best) best = n;
+    }
+
+    return best > 0 ? best : null;
   }
 }
 

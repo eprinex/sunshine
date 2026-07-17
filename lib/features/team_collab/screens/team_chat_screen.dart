@@ -30,6 +30,7 @@ class TeamChatScreen extends ConsumerStatefulWidget {
 
 class _TeamChatScreenState extends ConsumerState<TeamChatScreen> {
   final _textController = TextEditingController();
+  final _textFocus = FocusNode();
   final _scrollController = ScrollController();
   final _picker = ImagePicker();
   final List<ChatMention> _pendingMentions = [];
@@ -49,8 +50,18 @@ class _TeamChatScreenState extends ConsumerState<TeamChatScreen> {
   void dispose() {
     _textController.removeListener(_onTextChanged);
     _textController.dispose();
+    _textFocus.dispose();
     _scrollController.dispose();
     super.dispose();
+  }
+
+  void _keepKeyboard() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (!_textFocus.hasFocus) {
+        _textFocus.requestFocus();
+      }
+    });
   }
 
   void _onTextChanged() {
@@ -76,6 +87,7 @@ class _TeamChatScreenState extends ConsumerState<TeamChatScreen> {
         _fileTagQuery = null;
         _fileTagStart = null;
       });
+      _keepKeyboard();
     } else if (fileMatch != null) {
       setState(() {
         _fileTagStart = fileMatch.start + fileMatch.group(1)!.length;
@@ -83,6 +95,7 @@ class _TeamChatScreenState extends ConsumerState<TeamChatScreen> {
         _mentionQuery = null;
         _mentionStart = null;
       });
+      _keepKeyboard();
     } else if (_mentionQuery != null || _fileTagQuery != null) {
       setState(() {
         _mentionQuery = null;
@@ -161,6 +174,7 @@ class _TeamChatScreenState extends ConsumerState<TeamChatScreen> {
       _mentionQuery = null;
       _mentionStart = null;
     });
+    _keepKeyboard();
   }
 
   void _insertFileTag(TeamFolderItem item) {
@@ -189,6 +203,59 @@ class _TeamChatScreenState extends ConsumerState<TeamChatScreen> {
       _fileTagQuery = null;
       _fileTagStart = null;
     });
+    _keepKeyboard();
+  }
+
+  Widget _buildSuggestionPanel({
+    required ThemeData theme,
+    required List<_MentionOption> mentionOptions,
+    required List<TeamFolderItem> fileTagOptions,
+  }) {
+    if (mentionOptions.isEmpty && fileTagOptions.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    return Material(
+      elevation: 6,
+      color: theme.colorScheme.surface,
+      child: ExcludeFocus(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 200),
+          child: ListView.builder(
+            shrinkWrap: true,
+            padding: EdgeInsets.zero,
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.manual,
+            itemCount: mentionOptions.isNotEmpty
+                ? mentionOptions.length.clamp(0, 8)
+                : fileTagOptions.length.clamp(0, 8),
+            itemBuilder: (context, index) {
+              if (mentionOptions.isNotEmpty) {
+                final opt = mentionOptions[index];
+                return ListTile(
+                  dense: true,
+                  leading: Icon(
+                    opt.mention.isUser
+                        ? Icons.person_outline
+                        : Icons.alternate_email,
+                    size: 20,
+                  ),
+                  title: Text('@${opt.label}'),
+                  subtitle: Text(opt.subtitle),
+                  onTap: () => _insertMention(opt),
+                );
+              }
+              final item = fileTagOptions[index];
+              return ListTile(
+                dense: true,
+                leading: Icon(_fileTagIcon(item), size: 20),
+                title: Text('#${item.name}'),
+                subtitle: Text(_fileTagSubtitle(item)),
+                onTap: () => _insertFileTag(item),
+              );
+            },
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -209,97 +276,69 @@ class _TeamChatScreenState extends ConsumerState<TeamChatScreen> {
       return const Center(child: CircularProgressIndicator());
     }
 
+    final showSuggestions =
+        mentionOptions.isNotEmpty || fileTagOptions.isNotEmpty;
+
     return Column(
       children: [
         Expanded(
-          child: chatState.messages.isEmpty
-              ? Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(Icons.chat_bubble_outline,
-                          size: 64, color: Colors.grey.shade400),
-                      const SizedBox(height: 12),
-                      Text(
-                        'Henüz mesaj yok',
-                        style: TextStyle(
-                            fontSize: 16, color: Colors.grey.shade600),
+          child: Stack(
+            children: [
+              chatState.messages.isEmpty
+                  ? Center(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(Icons.chat_bubble_outline,
+                              size: 64, color: Colors.grey.shade400),
+                          const SizedBox(height: 12),
+                          Text(
+                            'Henüz mesaj yok',
+                            style: TextStyle(
+                                fontSize: 16, color: Colors.grey.shade600),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            '@ ile üye/rol, # ile dosya etiketleyin',
+                            style: TextStyle(
+                                fontSize: 13, color: Colors.grey.shade500),
+                          ),
+                        ],
                       ),
-                      const SizedBox(height: 8),
-                      Text(
-                        '@ ile üye/rol, # ile dosya etiketleyin',
-                        style: TextStyle(
-                            fontSize: 13, color: Colors.grey.shade500),
-                      ),
-                    ],
+                    )
+                  : ListView.builder(
+                      controller: _scrollController,
+                      reverse: true,
+                      keyboardDismissBehavior:
+                          ScrollViewKeyboardDismissBehavior.manual,
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 16, vertical: 8),
+                      itemCount: chatState.messages.length,
+                      itemBuilder: (context, index) {
+                        final msg = chatState.messages[index];
+                        final isMe = msg.senderId == currentUid;
+                        return ChatMessageBubble(
+                          message: msg,
+                          isMe: isMe,
+                          onTapFileTag: _openFileTag,
+                        );
+                      },
+                    ),
+              // Liste yazma alanının üstünde float — layout kaymasın, klavye kalsın.
+              if (showSuggestions)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: _buildSuggestionPanel(
+                    theme: theme,
+                    mentionOptions: mentionOptions,
+                    fileTagOptions: fileTagOptions,
                   ),
-                )
-              : ListView.builder(
-                  controller: _scrollController,
-                  reverse: true,
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                  itemCount: chatState.messages.length,
-                  itemBuilder: (context, index) {
-                    final msg = chatState.messages[index];
-                    final isMe = msg.senderId == currentUid;
-                    return ChatMessageBubble(
-                      message: msg,
-                      isMe: isMe,
-                      onTapFileTag: _openFileTag,
-                    );
-                  },
                 ),
+            ],
+          ),
         ),
-        if (mentionOptions.isNotEmpty)
-          Container(
-            constraints: const BoxConstraints(maxHeight: 180),
-            decoration: BoxDecoration(
-              color: theme.colorScheme.surface,
-              border: Border(top: BorderSide(color: theme.dividerColor)),
-            ),
-            child: ListView.builder(
-              shrinkWrap: true,
-              itemCount: mentionOptions.length.clamp(0, 8),
-              itemBuilder: (context, index) {
-                final opt = mentionOptions[index];
-                return ListTile(
-                  dense: true,
-                  leading: Icon(
-                    opt.mention.isUser
-                        ? Icons.person_outline
-                        : Icons.alternate_email,
-                    size: 20,
-                  ),
-                  title: Text('@${opt.label}'),
-                  subtitle: Text(opt.subtitle),
-                  onTap: () => _insertMention(opt),
-                );
-              },
-            ),
-          ),
-        if (fileTagOptions.isNotEmpty)
-          Container(
-            constraints: const BoxConstraints(maxHeight: 200),
-            decoration: BoxDecoration(
-              color: theme.colorScheme.surface,
-              border: Border(top: BorderSide(color: theme.dividerColor)),
-            ),
-            child: ListView.builder(
-              shrinkWrap: true,
-              itemCount: fileTagOptions.length.clamp(0, 8),
-              itemBuilder: (context, index) {
-                final item = fileTagOptions[index];
-                return ListTile(
-                  dense: true,
-                  leading: Icon(_fileTagIcon(item), size: 20),
-                  title: Text('#${item.name}'),
-                  subtitle: Text(_fileTagSubtitle(item)),
-                  onTap: () => _insertFileTag(item),
-                );
-              },
-            ),
-          ),
         Container(
           decoration: BoxDecoration(
             color: theme.colorScheme.surface,
@@ -319,6 +358,7 @@ class _TeamChatScreenState extends ConsumerState<TeamChatScreen> {
                 Expanded(
                   child: TextField(
                     controller: _textController,
+                    focusNode: _textFocus,
                     decoration: InputDecoration(
                       hintText: 'Mesaj yazın… @üye #dosya',
                       border: OutlineInputBorder(

@@ -145,10 +145,12 @@ class FolderStorageService {
     String? parentId,
     required File pdfFile,
     int pageIndex = 0,
+    int? pageCount,
   }) async {
     final render = await PdfPageRenderer.renderPage(
       pdfFile: pdfFile,
       pageIndex: pageIndex,
+      knownPageCount: pageCount,
     );
     final items = await loadAll();
     final projectId = _uuid.v4();

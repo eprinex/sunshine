@@ -411,6 +411,7 @@ class TeamFolderScreen extends ConsumerWidget {
       final render = await PdfPageRenderer.renderPage(
         pdfFile: pdfFile,
         pageIndex: pageIndex,
+        knownPageCount: pageCount,
       );
       final storage = TeamStorageService();
       final imageUrl = await storage.uploadImage(teamId, File(render.imagePath));

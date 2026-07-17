@@ -359,6 +359,18 @@ export default function UserDetailPage() {
               <div>Oluşturma: {data.auth?.creationTime || "—"}</div>
               <div>Son giriş: {data.auth?.lastSignInTime || "—"}</div>
               <div>Yedek tarihi: {backupTs}</div>
+              <div>
+                FCM token:{" "}
+                <span
+                  className={
+                    data.fcmToken?.token ? "text-teal-300" : "text-amber-300"
+                  }
+                >
+                  {data.fcmToken?.token
+                    ? `var (${data.fcmToken.platform || "?"})`
+                    : "yok"}
+                </span>
+              </div>
             </dl>
             <div className="mt-4 flex flex-wrap gap-2">
               <PrimaryButton onClick={syncFromAuth}>
@@ -408,6 +420,26 @@ export default function UserDetailPage() {
 
       {tab === "notifications" && (
         <div className="space-y-4">
+          <Card>
+            <h2 className="mb-2 font-medium">FCM token</h2>
+            {data?.fcmToken?.token ? (
+              <dl className="space-y-2 text-sm text-slate-300">
+                <div>
+                  Durum:{" "}
+                  <span className="text-teal-300">Kayıtlı</span>
+                </div>
+                <div>Platform: {data.fcmToken.platform || "—"}</div>
+                <div className="break-all font-mono text-xs text-slate-400">
+                  {data.fcmToken.token}
+                </div>
+              </dl>
+            ) : (
+              <p className="text-sm text-amber-300">
+                Token yok. Kullanıcı uygulamayı açıp giriş yaptıktan sonra
+                bildirim izni verilmiş olmalı; yoksa push gidemez.
+              </p>
+            )}
+          </Card>
           <Card>
             <h2 className="mb-2 font-medium">Özet</h2>
             <dl className="grid gap-2 text-sm text-slate-300 sm:grid-cols-3">

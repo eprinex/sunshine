@@ -28,6 +28,7 @@ class TeamDmChatScreen extends ConsumerStatefulWidget {
 
 class _TeamDmChatScreenState extends ConsumerState<TeamDmChatScreen> {
   final _textController = TextEditingController();
+  final _textFocus = FocusNode();
   final List<ChatFileTag> _pendingFileTags = [];
   String? _fileTagQuery;
   int? _fileTagStart;
@@ -57,7 +58,17 @@ class _TeamDmChatScreenState extends ConsumerState<TeamDmChatScreen> {
     ChatNotificationListener.instance.setActiveChat();
     _textController.removeListener(_onTextChanged);
     _textController.dispose();
+    _textFocus.dispose();
     super.dispose();
+  }
+
+  void _keepKeyboard() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (!_textFocus.hasFocus) {
+        _textFocus.requestFocus();
+      }
+    });
   }
 
   void _onTextChanged() {
@@ -74,6 +85,7 @@ class _TeamDmChatScreenState extends ConsumerState<TeamDmChatScreen> {
         _fileTagStart = fileMatch.start + fileMatch.group(1)!.length;
         _fileTagQuery = fileMatch.group(2) ?? '';
       });
+      _keepKeyboard();
     } else if (_fileTagQuery != null) {
       setState(() {
         _fileTagQuery = null;
@@ -120,6 +132,35 @@ class _TeamDmChatScreenState extends ConsumerState<TeamDmChatScreen> {
       _fileTagQuery = null;
       _fileTagStart = null;
     });
+    _keepKeyboard();
+  }
+
+  Widget _buildFileTagPanel(ThemeData theme, List<TeamFolderItem> options) {
+    return Material(
+      elevation: 6,
+      color: theme.colorScheme.surface,
+      child: ExcludeFocus(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 200),
+          child: ListView.builder(
+            shrinkWrap: true,
+            padding: EdgeInsets.zero,
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.manual,
+            itemCount: options.length.clamp(0, 8),
+            itemBuilder: (context, index) {
+              final item = options[index];
+              return ListTile(
+                dense: true,
+                leading: Icon(_fileTagIcon(item), size: 20),
+                title: Text('#${item.name}'),
+                subtitle: Text(_fileTagSubtitle(item)),
+                onTap: () => _insertFileTag(item),
+              );
+            },
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -166,46 +207,37 @@ class _TeamDmChatScreenState extends ConsumerState<TeamDmChatScreen> {
       body: Column(
         children: [
           Expanded(
-            child: state.isLoading
-                ? const Center(child: CircularProgressIndicator())
-                : state.messages.isEmpty
-                    ? const Center(child: Text('Henüz mesaj yok'))
-                    : ListView.builder(
-                        reverse: true,
-                        padding: const EdgeInsets.all(16),
-                        itemCount: state.messages.length,
-                        itemBuilder: (context, index) {
-                          final msg = state.messages[index];
-                          return ChatMessageBubble(
-                            message: msg,
-                            isMe: msg.senderId == currentUid,
-                            onTapFileTag: _openFileTag,
-                          );
-                        },
-                      ),
-          ),
-          if (fileTagOptions.isNotEmpty)
-            Container(
-              constraints: const BoxConstraints(maxHeight: 200),
-              decoration: BoxDecoration(
-                color: theme.colorScheme.surface,
-                border: Border(top: BorderSide(color: theme.dividerColor)),
-              ),
-              child: ListView.builder(
-                shrinkWrap: true,
-                itemCount: fileTagOptions.length.clamp(0, 8),
-                itemBuilder: (context, index) {
-                  final item = fileTagOptions[index];
-                  return ListTile(
-                    dense: true,
-                    leading: Icon(_fileTagIcon(item), size: 20),
-                    title: Text('#${item.name}'),
-                    subtitle: Text(_fileTagSubtitle(item)),
-                    onTap: () => _insertFileTag(item),
-                  );
-                },
-              ),
+            child: Stack(
+              children: [
+                state.isLoading
+                    ? const Center(child: CircularProgressIndicator())
+                    : state.messages.isEmpty
+                        ? const Center(child: Text('Henüz mesaj yok'))
+                        : ListView.builder(
+                            reverse: true,
+                            keyboardDismissBehavior:
+                                ScrollViewKeyboardDismissBehavior.manual,
+                            padding: const EdgeInsets.all(16),
+                            itemCount: state.messages.length,
+                            itemBuilder: (context, index) {
+                              final msg = state.messages[index];
+                              return ChatMessageBubble(
+                                message: msg,
+                                isMe: msg.senderId == currentUid,
+                                onTapFileTag: _openFileTag,
+                              );
+                            },
+                          ),
+                if (fileTagOptions.isNotEmpty)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    child: _buildFileTagPanel(theme, fileTagOptions),
+                  ),
+              ],
             ),
+          ),
           Padding(
             padding: const EdgeInsets.all(8),
             child: SafeArea(
@@ -214,6 +246,7 @@ class _TeamDmChatScreenState extends ConsumerState<TeamDmChatScreen> {
                   Expanded(
                     child: TextField(
                       controller: _textController,
+                      focusNode: _textFocus,
                       decoration: InputDecoration(
                         hintText: 'Mesaj yazın... #dosya',
                         border: OutlineInputBorder(

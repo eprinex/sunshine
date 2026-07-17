@@ -119,6 +119,11 @@ class PushNotificationService {
     unawaited(NotificationTrackingService.instance.rememberUid(uid));
     FirebaseAuth.instance.authStateChanges().listen((user) {
       unawaited(NotificationTrackingService.instance.rememberUid(user?.uid));
+      // Kurulumda izin token'dan ÖNCE alınır; login henüz yoksa _saveToken
+      // sessizce atlanır. Giriş olunca token'ı mutlaka tekrar yaz.
+      if (user != null) {
+        unawaited(_syncToken());
+      }
     });
 
     _initialized = true;
