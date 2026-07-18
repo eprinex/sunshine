@@ -190,7 +190,9 @@ class _WorkScreenState extends ConsumerState<WorkScreen>
             );
           }
         },
-        icon: Icon(isNotesTab ? Icons.sticky_note_2_rounded : Icons.add_task_rounded),
+        icon: Icon(
+          isNotesTab ? Icons.sticky_note_2_rounded : Icons.add_task_rounded,
+        ),
         label: Text(isNotesTab ? 'Not Ekle' : 'Görev Ekle'),
       ),
     );
@@ -263,7 +265,9 @@ class _TaskList extends ConsumerWidget {
             title: Text(
               task.title,
               style: TextStyle(
-                decoration: task.isCompleted ? TextDecoration.lineThrough : null,
+                decoration: task.isCompleted
+                    ? TextDecoration.lineThrough
+                    : null,
                 fontSize: task.fontSize,
                 fontWeight: task.fontWeight,
                 color: task.isCompleted ? Colors.grey : null,
@@ -283,7 +287,8 @@ class _TaskList extends ConsumerWidget {
                       if (v == 'edit') {
                         await showDialog(
                           context: context,
-                          builder: (_) => TaskDialog(task: task, type: TaskType.todo),
+                          builder: (_) =>
+                              TaskDialog(task: task, type: TaskType.todo),
                         );
                       } else if (v == 'delete') {
                         await controller.deleteTask(task.id);
@@ -293,13 +298,21 @@ class _TaskList extends ConsumerWidget {
                       const PopupMenuItem(
                         value: 'edit',
                         child: Row(
-                          children: [Icon(Icons.edit), SizedBox(width: 8), Text('Düzenle')],
+                          children: [
+                            Icon(Icons.edit),
+                            SizedBox(width: 8),
+                            Text('Düzenle'),
+                          ],
                         ),
                       ),
                       const PopupMenuItem(
                         value: 'delete',
                         child: Row(
-                          children: [Icon(Icons.delete), SizedBox(width: 8), Text('Sil')],
+                          children: [
+                            Icon(Icons.delete),
+                            SizedBox(width: 8),
+                            Text('Sil'),
+                          ],
                         ),
                       ),
                     ],
@@ -334,7 +347,9 @@ class _NoteGrid extends ConsumerWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(
-              inFolder ? Icons.folder_open_rounded : Icons.sticky_note_2_rounded,
+              inFolder
+                  ? Icons.folder_open_rounded
+                  : Icons.sticky_note_2_rounded,
               size: 64,
               color: Colors.grey[300],
             ),
@@ -433,7 +448,11 @@ class _NoteGrid extends ConsumerWidget {
                         ),
                       ),
                       child: isSelected
-                          ? const Icon(Icons.check, size: 14, color: Colors.white)
+                          ? const Icon(
+                              Icons.check,
+                              size: 14,
+                              color: Colors.white,
+                            )
                           : null,
                     ),
                   ),
@@ -455,7 +474,8 @@ class _NoteGrid extends ConsumerWidget {
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                       ),
-                      if (note.description != null && note.description!.isNotEmpty) ...[
+                      if (note.description != null &&
+                          note.description!.isNotEmpty) ...[
                         const SizedBox(height: 6),
                         Expanded(
                           child: Text(
@@ -470,6 +490,29 @@ class _NoteGrid extends ConsumerWidget {
                         ),
                       ] else
                         const Spacer(),
+
+                      if (note.attachments.isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.attach_file,
+                              size: 14,
+                              color: isDark ? Colors.white70 : Colors.grey[700],
+                            ),
+                            const SizedBox(width: 2),
+                            Text(
+                              '${note.attachments.length} dosya',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: isDark
+                                    ? Colors.white70
+                                    : Colors.grey[700],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
 
                       // Tarih
                       Text(
@@ -508,13 +551,21 @@ class _NoteGrid extends ConsumerWidget {
                         const PopupMenuItem(
                           value: 'edit',
                           child: Row(
-                            children: [Icon(Icons.edit, size: 18), SizedBox(width: 8), Text('Düzenle')],
+                            children: [
+                              Icon(Icons.edit, size: 18),
+                              SizedBox(width: 8),
+                              Text('Düzenle'),
+                            ],
                           ),
                         ),
                         const PopupMenuItem(
                           value: 'delete',
                           child: Row(
-                            children: [Icon(Icons.delete, size: 18), SizedBox(width: 8), Text('Sil')],
+                            children: [
+                              Icon(Icons.delete, size: 18),
+                              SizedBox(width: 8),
+                              Text('Sil'),
+                            ],
                           ),
                         ),
                       ],

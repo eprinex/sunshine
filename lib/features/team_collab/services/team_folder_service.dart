@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:sunshine_life_hub/features/team_collab/models/team_folder_item.dart';
+import 'package:sunshine_life_hub/features/team_collab/models/team_model.dart';
 
 class TeamFolderService {
   final _firestore = FirebaseFirestore.instance;
@@ -14,9 +15,35 @@ class TeamFolderService {
   CollectionReference _projectsRef(String teamId) =>
       _firestore.collection('teams/$teamId/projects');
 
+  /// UI visibility is not an authorization boundary. Validate the member's role
+  /// and the selected folder again immediately before writing.
+  Future<void> _ensureCanCreateInFolder(String teamId, String? parentId) async {
+    final uid = _currentUid;
+    if (uid == null) throw Exception('Giriş yapılmamış');
+    final teamDoc = await _firestore.collection('teams').doc(teamId).get();
+    if (!teamDoc.exists) throw Exception('Takım bulunamadı');
+    final team = Team.fromFirestore(teamDoc);
+    final member = team.getMember(uid);
+    if (member == null || !member.canEdit) {
+      throw Exception('Bu takıma dosya ekleme yetkiniz yok');
+    }
+    if (parentId == null) return;
+    final parentDoc = await _foldersRef(teamId).doc(parentId).get();
+    if (!parentDoc.exists) throw Exception('Hedef klasör bulunamadı');
+    final parent = TeamFolderItem.fromFirestore(parentDoc, teamId);
+    if (!parent.isFolder ||
+        parent.isTrashed ||
+        !parent.canEditFolder(uid, isCaptain: member.isCaptain)) {
+      throw Exception('Bu klasöre dosya ekleme yetkiniz yok');
+    }
+  }
+
   Stream<List<TeamFolderItem>> watchFolders(String teamId) {
-    return _foldersRef(teamId).snapshots().map((snap) =>
-        snap.docs.map((d) => TeamFolderItem.fromFirestore(d, teamId)).toList());
+    return _foldersRef(teamId).snapshots().map(
+      (snap) => snap.docs
+          .map((d) => TeamFolderItem.fromFirestore(d, teamId))
+          .toList(),
+    );
   }
 
   Future<TeamFolderItem> createFolder({
@@ -31,6 +58,7 @@ class TeamFolderService {
   }) async {
     final uid = _currentUid;
     if (uid == null) throw Exception('Giriş yapılmamış');
+    await _ensureCanCreateInFolder(teamId, parentId);
 
     final doc = _foldersRef(teamId).doc();
     final item = TeamFolderItem(
@@ -67,6 +95,7 @@ class TeamFolderService {
   }) async {
     final uid = _currentUid;
     if (uid == null) throw Exception('Giriş yapılmamış');
+    await _ensureCanCreateInFolder(teamId, parentId);
 
     final projectDoc = _projectsRef(teamId).doc();
     await projectDoc.set({
@@ -117,6 +146,7 @@ class TeamFolderService {
   }) async {
     final uid = _currentUid;
     if (uid == null) throw Exception('Giriş yapılmamış');
+    await _ensureCanCreateInFolder(teamId, parentId);
 
     final projectDoc = _projectsRef(teamId).doc();
     await projectDoc.set({
@@ -290,9 +320,9 @@ class TeamFolderService {
     final item = TeamFolderItem.fromFirestore(doc, teamId);
     if (!item.isTrashed) return;
 
-    await _foldersRef(teamId).doc(itemId).update({
-      'deletedAt': FieldValue.delete(),
-    });
+    await _foldersRef(
+      teamId,
+    ).doc(itemId).update({'deletedAt': FieldValue.delete()});
 
     if (item.parentId != null) {
       final parentDoc = await _foldersRef(teamId).doc(item.parentId!).get();
@@ -320,9 +350,9 @@ class TeamFolderService {
       if (!doc.exists) continue;
       final child = TeamFolderItem.fromFirestore(doc, teamId);
       if (child.isTrashed) {
-        await _foldersRef(teamId).doc(childId).update({
-          'deletedAt': FieldValue.delete(),
-        });
+        await _foldersRef(
+          teamId,
+        ).doc(childId).update({'deletedAt': FieldValue.delete()});
       }
       if (child.isFolder) {
         await _clearDescendantsDeleted(teamId, child.childIds);
@@ -426,14 +456,23 @@ class TeamFolderService {
     });
   }
 
+  Future<Map<String, dynamic>?> getProject(
+    String teamId,
+    String projectId,
+  ) async {
+    final doc = await _projectsRef(teamId).doc(projectId).get();
+    if (!doc.exists) return null;
+    return doc.data() as Map<String, dynamic>;
+  }
+
   Future<void> saveProjectAnnotations(
     String teamId,
     String projectId,
     List<Map<String, dynamic>> annotations,
   ) async {
-    await _projectsRef(teamId).doc(projectId).update({
-      'annotations': annotations,
-    });
+    await _projectsRef(
+      teamId,
+    ).doc(projectId).update({'annotations': annotations});
   }
 
   Future<List<Map<String, dynamic>>> loadProjectAnnotations(

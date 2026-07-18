@@ -3,6 +3,8 @@ import 'package:go_router/go_router.dart';
 import 'package:sunshine_life_hub/core/router/auth_route_guard.dart';
 import 'package:sunshine_life_hub/features/annotate/folder_detail_screen.dart';
 import 'package:sunshine_life_hub/features/annotate/screens/incoming_shares_screen.dart';
+import 'package:sunshine_life_hub/features/documents/screens/external_file_import_screen.dart';
+import 'package:sunshine_life_hub/features/documents/services/external_file_import_service.dart';
 import 'package:sunshine_life_hub/features/navigation_hub/navigation_hub_screen.dart';
 import 'package:sunshine_life_hub/features/settings/settings_screen.dart';
 import 'package:sunshine_life_hub/features/settings/error_report_screen.dart';
@@ -60,6 +62,16 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const FolderDetailScreen(),
       ),
       GoRoute(
+        path: '/external-import',
+        builder: (context, state) {
+          final files = state.extra;
+          if (files is! List<ExternalImportFile> || files.isEmpty) {
+            return const FolderDetailScreen();
+          }
+          return ExternalFileImportScreen(files: files);
+        },
+      ),
+      GoRoute(
         path: '/team-collaboration',
         builder: (context, state) => TeamCollaborationEntry(
           teamId: state.uri.queryParameters['teamId'],
@@ -96,21 +108,18 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/games/draw-guess/room/:roomId',
-        builder: (context, state) => DrawGuessLobbyScreen(
-          roomId: state.pathParameters['roomId']!,
-        ),
+        builder: (context, state) =>
+            DrawGuessLobbyScreen(roomId: state.pathParameters['roomId']!),
       ),
       GoRoute(
         path: '/games/draw-guess/room/:roomId/play',
-        builder: (context, state) => DrawGuessPlayScreen(
-          roomId: state.pathParameters['roomId']!,
-        ),
+        builder: (context, state) =>
+            DrawGuessPlayScreen(roomId: state.pathParameters['roomId']!),
       ),
       GoRoute(
         path: '/games/draw-guess/room/:roomId/score',
-        builder: (context, state) => DrawGuessScoreScreen(
-          roomId: state.pathParameters['roomId']!,
-        ),
+        builder: (context, state) =>
+            DrawGuessScoreScreen(roomId: state.pathParameters['roomId']!),
       ),
       GoRoute(
         path: '/settings',

@@ -10,6 +10,7 @@ import 'package:sunshine_life_hub/features/annotate/annotate_screen.dart';
 import 'package:sunshine_life_hub/features/annotate/screens/share_project_screen.dart';
 import 'package:sunshine_life_hub/features/annotate/services/project_share_service.dart';
 import 'package:sunshine_life_hub/features/annotate/services/pdf_page_renderer.dart';
+import 'package:sunshine_life_hub/features/documents/services/document_share_service.dart';
 import 'package:sunshine_life_hub/core/theme/accent_controller.dart';
 
 class FolderDetailScreen extends ConsumerStatefulWidget {
@@ -191,9 +192,7 @@ class _FolderDetailScreenState extends ConsumerState<FolderDetailScreen> {
                       style: TextStyle(
                         fontSize: 18,
                         fontWeight: FontWeight.bold,
-                        color: Theme.of(
-                          context,
-                        ).textTheme.bodyLarge?.color,
+                        color: Theme.of(context).textTheme.bodyLarge?.color,
                       ),
                     ),
                   ),
@@ -427,7 +426,9 @@ class _FolderDetailScreenState extends ConsumerState<FolderDetailScreen> {
                 content: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text('Bu PDF $pageCount sayfa. Ölçüm tek sayfa üzerinde yapılır.'),
+                    Text(
+                      'Bu PDF $pageCount sayfa. Ölçüm tek sayfa üzerinde yapılır.',
+                    ),
                     const SizedBox(height: 12),
                     DropdownButton<int>(
                       value: current,
@@ -463,13 +464,19 @@ class _FolderDetailScreenState extends ConsumerState<FolderDetailScreen> {
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('PDF okunamadı: $e'), backgroundColor: Colors.red),
+        SnackBar(
+          content: Text('PDF okunamadı: $e'),
+          backgroundColor: Colors.red,
+        ),
       );
       return;
     }
 
     final controller = TextEditingController(
-      text: picked.files.single.name.replaceAll(RegExp(r'\.pdf$', caseSensitive: false), ''),
+      text: picked.files.single.name.replaceAll(
+        RegExp(r'\.pdf$', caseSensitive: false),
+        '',
+      ),
     );
     if (!mounted) return;
     final name = await showDialog<String>(
@@ -516,7 +523,10 @@ class _FolderDetailScreenState extends ConsumerState<FolderDetailScreen> {
       if (mounted) {
         Navigator.pop(context);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('PDF eklenemedi: $e'), backgroundColor: Colors.red),
+          SnackBar(
+            content: Text('PDF eklenemedi: $e'),
+            backgroundColor: Colors.red,
+          ),
         );
       }
     }
@@ -837,6 +847,16 @@ class _ProjectCardState extends ConsumerState<_ProjectCard> {
                   _shareProject(context);
                 },
               ),
+            if (!isFolder)
+              ListTile(
+                leading: const Icon(Icons.ios_share_outlined),
+                title: const Text('Dışarı aktar'),
+                subtitle: const Text('Telefonunuzdaki uygulamalarla paylaşın'),
+                onTap: () {
+                  Navigator.pop(context);
+                  _shareExternally(context);
+                },
+              ),
             // Klasör paylaşımı
             if (isFolder)
               ListTile(
@@ -983,14 +1003,17 @@ class _ProjectCardState extends ConsumerState<_ProjectCard> {
     final projectId = item.projectId ?? item.id;
     final storage = AnnotationStorageService();
     final data = await storage.loadProject(projectId);
-    final projectItem = data?.project ??
+    final projectItem =
+        data?.project ??
         ProjectItem(
           id: projectId,
           name: item.name,
-          type: item.type == FolderItemType.image || item.type == FolderItemType.pdf
+          type:
+              item.type == FolderItemType.image ||
+                  item.type == FolderItemType.pdf
               ? (item.type == FolderItemType.pdf
-                  ? ProjectType.pdf
-                  : ProjectType.image)
+                    ? ProjectType.pdf
+                    : ProjectType.image)
               : ProjectType.canvas,
           imagePath: item.imagePath,
           createdAt: item.createdAt,
@@ -1005,6 +1028,31 @@ class _ProjectCardState extends ConsumerState<_ProjectCard> {
             project: projectItem,
             annotations: annotations,
           ),
+        ),
+      );
+    }
+  }
+
+  Future<void> _shareExternally(BuildContext context) async {
+    final projectId = widget.item.projectId;
+    if (projectId == null) return;
+    try {
+      final loaded = await AnnotationStorageService().loadProject(projectId);
+      final project = loaded?.project;
+      final path = widget.item.type == FolderItemType.pdf
+          ? project?.pdfPath
+          : project?.imagePath ?? widget.item.imagePath;
+      if (path == null) throw StateError('Dosya bu cihazda bulunamadı.');
+      await DocumentShareService.shareLocalFile(
+        File(path),
+        subject: widget.item.name,
+      );
+    } catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Dosya paylaşılamadı: $error'),
+          backgroundColor: Colors.red,
         ),
       );
     }

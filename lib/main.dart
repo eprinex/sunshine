@@ -22,70 +22,74 @@ import 'package:sunshine_life_hub/services/notifications/push_notification_servi
 import 'package:sunshine_life_hub/services/notifications/chat_notification_listener.dart';
 import 'package:sunshine_life_hub/services/notifications/notification_inbox.dart';
 import 'package:sunshine_life_hub/services/updates/app_update_service.dart';
+import 'package:sunshine_life_hub/features/documents/services/external_file_import_service.dart';
 
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/services.dart';
 import 'package:sunshine_life_hub/firebase_options.dart';
 
 void main() {
-  runZonedGuarded(() async {
-    WidgetsFlutterBinding.ensureInitialized();
-    AppErrorReporter.installGlobalHandlers();
+  runZonedGuarded(
+    () async {
+      WidgetsFlutterBinding.ensureInitialized();
+      AppErrorReporter.installGlobalHandlers();
 
-    if (!kIsWeb && (Platform.isWindows || Platform.isLinux)) {
-      if (GoogleConfig.isDesktopOAuthConfigured) {
-        await GoogleSignInDart.register(
-          clientId: GoogleConfig.desktopClientId,
-          port: GoogleConfig.desktopOAuthPort,
+      if (!kIsWeb && (Platform.isWindows || Platform.isLinux)) {
+        if (GoogleConfig.isDesktopOAuthConfigured) {
+          await GoogleSignInDart.register(
+            clientId: GoogleConfig.desktopClientId,
+            port: GoogleConfig.desktopOAuthPort,
+          );
+        } else {
+          AppBootstrap.desktopOAuthMisconfigured = true;
+          debugPrint(
+            'Windows Google OAuth: desktopClientId ayarlanmamış. '
+            '${GoogleConfig.desktopOAuthSetupHint}',
+          );
+        }
+      }
+
+      // Firebase initialization
+      try {
+        await Firebase.initializeApp(
+          options: DefaultFirebaseOptions.currentPlatform,
         );
-      } else {
-        AppBootstrap.desktopOAuthMisconfigured = true;
-        debugPrint(
-          'Windows Google OAuth: desktopClientId ayarlanmamış. '
-          '${GoogleConfig.desktopOAuthSetupHint}',
+        AppBootstrap.firebaseReady = true;
+        await BackupBootstrap.initialize();
+        await PushNotificationService.initialize();
+        ChatNotificationListener.instance.attach();
+        await NotificationInbox.ensureLoaded();
+        await AppUpdateService.instance.initialize();
+        // Fresh install tespiti — yeniden yüklemede local veriyi temizle
+        await PostLoginBackupGate.clearLocalDataOnFreshInstall();
+        // Kullanıcı zaten giriş yapmışsa Firestore'a kaydet (paylaşım için)
+        ProjectShareService.registerCurrentUser().catchError((_) => null);
+      } catch (e) {
+        debugPrint('Firebase initialization error: $e');
+        AppBootstrap.firebaseReady = false;
+        AppBootstrap.firebaseInitError = e.toString();
+        AppErrorReporter.record(
+          source: 'firebase_init',
+          message: 'Firebase initialization failed',
+          error: e,
+          fatal: true,
         );
       }
-    }
 
-    // Firebase initialization
-    try {
-      await Firebase.initializeApp(
-        options: DefaultFirebaseOptions.currentPlatform,
+      // System UI Overlay Style - Status bar color
+      SystemChrome.setSystemUIOverlayStyle(
+        const SystemUiOverlayStyle(
+          statusBarColor: Colors.transparent,
+          statusBarIconBrightness: Brightness.dark,
+        ),
       );
-      AppBootstrap.firebaseReady = true;
-      await BackupBootstrap.initialize();
-      await PushNotificationService.initialize();
-      ChatNotificationListener.instance.attach();
-      await NotificationInbox.ensureLoaded();
-      await AppUpdateService.instance.initialize();
-      // Fresh install tespiti — yeniden yüklemede local veriyi temizle
-      await PostLoginBackupGate.clearLocalDataOnFreshInstall();
-      // Kullanıcı zaten giriş yapmışsa Firestore'a kaydet (paylaşım için)
-      ProjectShareService.registerCurrentUser().catchError((_) => null);
-    } catch (e) {
-      debugPrint('Firebase initialization error: $e');
-      AppBootstrap.firebaseReady = false;
-      AppBootstrap.firebaseInitError = e.toString();
-      AppErrorReporter.record(
-        source: 'firebase_init',
-        message: 'Firebase initialization failed',
-        error: e,
-        fatal: true,
-      );
-    }
 
-    // System UI Overlay Style - Status bar color
-    SystemChrome.setSystemUIOverlayStyle(
-      const SystemUiOverlayStyle(
-        statusBarColor: Colors.transparent,
-        statusBarIconBrightness: Brightness.dark,
-      ),
-    );
-
-    runApp(const ProviderScope(child: AppRoot()));
-  }, (error, stackTrace) {
-    AppErrorReporter.captureZoneError(error, stackTrace);
-  });
+      runApp(const ProviderScope(child: AppRoot()));
+    },
+    (error, stackTrace) {
+      AppErrorReporter.captureZoneError(error, stackTrace);
+    },
+  );
 }
 
 class AppRoot extends ConsumerStatefulWidget {
@@ -96,14 +100,32 @@ class AppRoot extends ConsumerStatefulWidget {
 }
 
 class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
+  StreamSubscription<List<ExternalImportFile>>? _externalImportSubscription;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _listenForExternalFiles();
+  }
+
+  Future<void> _listenForExternalFiles() async {
+    _externalImportSubscription = ExternalFileImportService.instance.files
+        .listen(
+          (files) {
+            if (!mounted || files.isEmpty) return;
+            ref.read(routerProvider).go('/external-import', extra: files);
+          },
+          onError: (Object error, StackTrace stackTrace) {
+            debugPrint('External import listener error: $error');
+          },
+        );
+    await ExternalFileImportService.instance.start();
   }
 
   @override
   void dispose() {
+    _externalImportSubscription?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }

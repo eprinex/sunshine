@@ -54,7 +54,9 @@ class TaskState {
       filteredTasks.where((t) => t.type == TaskType.note).toList();
 }
 
-final taskControllerProvider = NotifierProvider<TaskController, TaskState>(TaskController.new);
+final taskControllerProvider = NotifierProvider<TaskController, TaskState>(
+  TaskController.new,
+);
 
 class TaskController extends Notifier<TaskState> {
   static const _kTasksKeyPrefix = 'tasks_storage_';
@@ -175,7 +177,10 @@ class TaskController extends Notifier<TaskState> {
     final sp = await SharedPreferences.getInstance();
     final tasksKey = '$_kTasksKeyPrefix$uid';
     final foldersKey = '$_kFoldersKeyPrefix$uid';
-    await sp.setString(tasksKey, jsonEncode(state.tasks.map((e) => e.toJson()).toList()));
+    await sp.setString(
+      tasksKey,
+      jsonEncode(state.tasks.map((e) => e.toJson()).toList()),
+    );
     await sp.setString(foldersKey, jsonEncode(state.folders));
 
     try {
@@ -189,17 +194,19 @@ class TaskController extends Notifier<TaskState> {
 
     _scheduleBackup();
   }
-  
+
   void _scheduleBackup() {
     // Schedule backup asynchronously without blocking the save operation
-    BackupService.getInstance().then((backupService) {
-      backupService.scheduleBackup(type: BackupType.delta);
-    }).catchError((error) {
-      // Silently fail - backup is not critical for task operations
-      if (error is! UnimplementedError) {
-        // Log error in production
-      }
-    });
+    BackupService.getInstance()
+        .then((backupService) {
+          backupService.scheduleBackup(type: BackupType.delta);
+        })
+        .catchError((error) {
+          // Silently fail - backup is not critical for task operations
+          if (error is! UnimplementedError) {
+            // Log error in production
+          }
+        });
   }
 
   Future<void> addTask(TaskItem task) async {
@@ -217,6 +224,7 @@ class TaskController extends Notifier<TaskState> {
       createdAt: DateTime.now(),
       dueDate: task.dueDate,
       tags: task.tags,
+      attachments: task.attachments,
     );
     state = state.copyWith(tasks: [...state.tasks, newTask]);
     await _save();
@@ -240,13 +248,17 @@ class TaskController extends Notifier<TaskState> {
   }
 
   Future<void> deleteTask(String id) async {
-    state = state.copyWith(tasks: state.tasks.where((t) => t.id != id).toList());
+    state = state.copyWith(
+      tasks: state.tasks.where((t) => t.id != id).toList(),
+    );
     await _save();
   }
 
   Future<void> deleteSelected() async {
     state = state.copyWith(
-      tasks: state.tasks.where((t) => !state.selectedIds.contains(t.id)).toList(),
+      tasks: state.tasks
+          .where((t) => !state.selectedIds.contains(t.id))
+          .toList(),
       selectedIds: {},
     );
     await _save();

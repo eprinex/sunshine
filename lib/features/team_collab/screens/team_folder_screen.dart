@@ -12,6 +12,11 @@ import 'package:sunshine_life_hub/features/team_collab/services/team_storage_ser
 import 'package:sunshine_life_hub/features/team_collab/screens/team_draw_screen.dart';
 import 'package:sunshine_life_hub/features/team_collab/screens/team_folder_trash_screen.dart';
 import 'package:sunshine_life_hub/features/annotate/services/pdf_page_renderer.dart';
+import 'package:sunshine_life_hub/features/annotate/folder_storage_service.dart';
+import 'package:sunshine_life_hub/features/documents/services/document_share_service.dart';
+import 'package:sunshine_life_hub/features/team_collab/services/team_folder_service.dart';
+import 'package:sunshine_life_hub/features/work/controllers/task_controller.dart';
+import 'package:sunshine_life_hub/features/work/models/task_item.dart';
 
 import 'package:sunshine_life_hub/features/team_collab/widgets/team_folder_dialogs.dart';
 
@@ -56,10 +61,9 @@ class TeamFolderScreen extends ConsumerWidget {
                                   .navigateToRoot(),
                               child: const Icon(Icons.home, size: 20),
                             ),
-                            ...folderState.breadcrumb
-                                .asMap()
-                                .entries
-                                .map((entry) {
+                            ...folderState.breadcrumb.asMap().entries.map((
+                              entry,
+                            ) {
                               final index = entry.key;
                               final folderId = entry.value;
                               final folder = folderState.allItems
@@ -75,11 +79,11 @@ class TeamFolderScreen extends ConsumerWidget {
                                     onTap: isLast
                                         ? null
                                         : () => ref
-                                            .read(
-                                              teamFolderControllerProvider
-                                                  .notifier,
-                                            )
-                                            .navigateToBreadcrumbIndex(index),
+                                              .read(
+                                                teamFolderControllerProvider
+                                                    .notifier,
+                                              )
+                                              .navigateToBreadcrumbIndex(index),
                                     child: Text(
                                       folder?.name ?? '...',
                                       style: TextStyle(
@@ -195,7 +199,10 @@ class TeamFolderScreen extends ConsumerWidget {
     );
   }
 
-  Future<void> _showCreateFolderDialog(BuildContext context, WidgetRef ref) async {
+  Future<void> _showCreateFolderDialog(
+    BuildContext context,
+    WidgetRef ref,
+  ) async {
     final team = ref.read(teamControllerProvider).activeTeam;
     final uid = FirebaseAuth.instance.currentUser?.uid ?? '';
     final members = team?.members.values.toList() ?? [];
@@ -207,7 +214,9 @@ class TeamFolderScreen extends ConsumerWidget {
       isCaptain: isCaptain,
     );
     if (input == null) return;
-    await ref.read(teamFolderControllerProvider.notifier).createFolder(
+    await ref
+        .read(teamFolderControllerProvider.notifier)
+        .createFolder(
           teamId,
           name: input.name,
           note: input.note,
@@ -219,13 +228,18 @@ class TeamFolderScreen extends ConsumerWidget {
   }
 
   // ignore: unused_element
-  Future<void> _createCanvas3dProject(BuildContext context, WidgetRef ref) async {
+  Future<void> _createCanvas3dProject(
+    BuildContext context,
+    WidgetRef ref,
+  ) async {
     final input = await showCreateTeamProjectDialog(
       context,
       title: 'Yeni 3D Çizim Kanvası',
     );
     if (input == null) return;
-    await ref.read(teamFolderControllerProvider.notifier).createCanvas3dProject(
+    await ref
+        .read(teamFolderControllerProvider.notifier)
+        .createCanvas3dProject(
           teamId,
           input.name,
           projectDate: input.date,
@@ -239,7 +253,9 @@ class TeamFolderScreen extends ConsumerWidget {
       title: 'Yeni Kanvas',
     );
     if (input == null) return;
-    await ref.read(teamFolderControllerProvider.notifier).createCanvasProject(
+    await ref
+        .read(teamFolderControllerProvider.notifier)
+        .createCanvasProject(
           teamId,
           input.name,
           projectDate: input.date,
@@ -286,7 +302,9 @@ class TeamFolderScreen extends ConsumerWidget {
       final storage = TeamStorageService();
       final url = await storage.uploadImage(teamId, File(xFile.path));
 
-      await ref.read(teamFolderControllerProvider.notifier).createImageProject(
+      await ref
+          .read(teamFolderControllerProvider.notifier)
+          .createImageProject(
             teamId,
             input.name,
             url,
@@ -344,7 +362,9 @@ class TeamFolderScreen extends ConsumerWidget {
                 content: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text('Bu PDF $pageCount sayfa. Ölçüm tek sayfa üzerinde yapılır.'),
+                    Text(
+                      'Bu PDF $pageCount sayfa. Ölçüm tek sayfa üzerinde yapılır.',
+                    ),
                     const SizedBox(height: 12),
                     DropdownButton<int>(
                       value: current,
@@ -380,7 +400,10 @@ class TeamFolderScreen extends ConsumerWidget {
     } catch (e) {
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('PDF okunamadı: $e'), backgroundColor: Colors.red),
+        SnackBar(
+          content: Text('PDF okunamadı: $e'),
+          backgroundColor: Colors.red,
+        ),
       );
       return;
     }
@@ -414,10 +437,15 @@ class TeamFolderScreen extends ConsumerWidget {
         knownPageCount: pageCount,
       );
       final storage = TeamStorageService();
-      final imageUrl = await storage.uploadImage(teamId, File(render.imagePath));
+      final imageUrl = await storage.uploadImage(
+        teamId,
+        File(render.imagePath),
+      );
       final pdfUrl = await storage.uploadPdf(teamId, File(render.pdfPath));
 
-      await ref.read(teamFolderControllerProvider.notifier).createPdfProject(
+      await ref
+          .read(teamFolderControllerProvider.notifier)
+          .createPdfProject(
             teamId,
             input.name,
             imageUrl,
@@ -450,7 +478,6 @@ class TeamFolderScreen extends ConsumerWidget {
       }
     }
   }
-
 }
 
 class _FolderItemCard extends ConsumerWidget {
@@ -473,17 +500,17 @@ class _FolderItemCard extends ConsumerWidget {
     final icon = item.isFolder
         ? Icons.folder_rounded
         : item.isCanvas
-            ? Icons.draw_rounded
-            : item.isPdf
-                ? Icons.picture_as_pdf_rounded
-                : Icons.image_rounded;
+        ? Icons.draw_rounded
+        : item.isPdf
+        ? Icons.picture_as_pdf_rounded
+        : Icons.image_rounded;
     final iconColor = item.isFolder && item.colorValue != null
         ? Color(item.colorValue!)
         : item.isCanvas
-            ? const Color(0xFF6366F1)
-            : item.isPdf
-                ? const Color(0xFFEF4444)
-                : const Color(0xFF10B981);
+        ? const Color(0xFF6366F1)
+        : item.isPdf
+        ? const Color(0xFFEF4444)
+        : const Color(0xFF10B981);
 
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
@@ -502,7 +529,7 @@ class _FolderItemCard extends ConsumerWidget {
           _subtitle(item),
           style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
         ),
-        trailing: (canEdit || (isCaptain && item.isFolder))
+        trailing: (canEdit || (isCaptain && item.isFolder) || item.isProject)
             ? PopupMenuButton<String>(
                 onSelected: (value) {
                   if (value == 'trash') {
@@ -511,13 +538,47 @@ class _FolderItemCard extends ConsumerWidget {
                     _showRenameDialog(context, ref);
                   } else if (value == 'access') {
                     _showAccessDialog(context, ref);
+                  } else if (value == 'export') {
+                    _shareExternally(context);
+                  } else if (value == 'note') {
+                    _saveToNotes(context, ref);
+                  } else if (value == 'measurements') {
+                    _saveToPersonalMeasurements(context);
+                  } else if (value == 'copy-team') {
+                    _copyToAnotherTeam(context, ref);
                   }
                 },
                 itemBuilder: (_) => [
-                  const PopupMenuItem(value: 'rename', child: Text('Yeniden Adlandır')),
-                  if (isCaptain && item.isFolder)
-                    const PopupMenuItem(value: 'access', child: Text('Erişim Ayarları')),
-                  if (canEdit)
+                  if (item.isProject)
+                    const PopupMenuItem(
+                      value: 'export',
+                      child: Text('Dışarı aktar'),
+                    ),
+                  if (item.isProject)
+                    const PopupMenuItem(
+                      value: 'note',
+                      child: Text('Notlarıma ekle'),
+                    ),
+                  if (item.isProject)
+                    const PopupMenuItem(
+                      value: 'measurements',
+                      child: Text('Ölçüm alanıma kaydet'),
+                    ),
+                  if (item.isProject)
+                    const PopupMenuItem(
+                      value: 'copy-team',
+                      child: Text('Başka takıma kopyala'),
+                    ),
+                  if (canEdit) ...[
+                    const PopupMenuItem(
+                      value: 'rename',
+                      child: Text('Yeniden Adlandır'),
+                    ),
+                    if (isCaptain && item.isFolder)
+                      const PopupMenuItem(
+                        value: 'access',
+                        child: Text('Erişim Ayarları'),
+                      ),
                     const PopupMenuItem(
                       value: 'trash',
                       child: Text(
@@ -525,6 +586,7 @@ class _FolderItemCard extends ConsumerWidget {
                         style: TextStyle(color: Colors.orange),
                       ),
                     ),
+                  ],
                 ],
               )
             : null,
@@ -586,6 +648,184 @@ class _FolderItemCard extends ConsumerWidget {
       parts.add(item.projectNote!);
     }
     return parts.join(' • ');
+  }
+
+  Future<({String url, bool isPdf})> _sourceFile() async {
+    if (item.projectId == null) throw StateError('Proje bilgisi bulunamadı.');
+    final project = await TeamFolderService().getProject(
+      teamId,
+      item.projectId!,
+    );
+    final isPdf = item.isPdf;
+    final url = isPdf ? (project?['pdfPath'] as String?) : item.imagePath;
+    if (url == null || url.isEmpty) {
+      throw StateError('Paylaşılacak kaynak dosya bulunamadı.');
+    }
+    return (url: url, isPdf: isPdf);
+  }
+
+  Future<void> _shareExternally(BuildContext context) async {
+    try {
+      final source = await _sourceFile();
+      final extension = source.isPdf ? 'pdf' : 'jpg';
+      await DocumentShareService.shareRemoteFile(
+        source.url,
+        fileName: '${item.name}.$extension',
+        subject: item.name,
+      );
+    } catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Dosya paylaşılamadı: $error'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    }
+  }
+
+  Future<void> _saveToNotes(BuildContext context, WidgetRef ref) async {
+    if (item.projectId == null) return;
+    await ref
+        .read(taskControllerProvider.notifier)
+        .addTask(
+          TaskItem(
+            id: '',
+            title: item.name,
+            description: 'Takım çalışma alanından eklenen dosya',
+            type: TaskType.note,
+            createdAt: DateTime.now(),
+            attachments: [
+              DocumentAttachment(
+                name: item.name,
+                mimeType: item.isPdf ? 'application/pdf' : 'image/*',
+                sourceTeamId: teamId,
+                sourceProjectId: item.projectId!,
+                previewUrl: item.imagePath,
+              ),
+            ],
+          ),
+        );
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Dosya referansı Notlarım alanına eklendi.'),
+      ),
+    );
+  }
+
+  Future<void> _saveToPersonalMeasurements(BuildContext context) async {
+    try {
+      final source = await _sourceFile();
+      final extension = source.isPdf ? 'pdf' : 'jpg';
+      final file = await DocumentShareService.downloadToTemporaryFile(
+        source.url,
+        fileName: '${item.name}.$extension',
+      );
+      final folders = FolderStorageService();
+      if (source.isPdf) {
+        await folders.createPdfProject(name: item.name, pdfFile: file);
+      } else {
+        await folders.createImageProject(name: item.name, image: file);
+      }
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Dosya kişisel ölçüm alanına kaydedildi.'),
+        ),
+      );
+    } catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Dosya kaydedilemedi: $error'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    }
+  }
+
+  Future<void> _copyToAnotherTeam(BuildContext context, WidgetRef ref) async {
+    final uid = FirebaseAuth.instance.currentUser?.uid ?? '';
+    final targets = ref
+        .read(teamControllerProvider)
+        .teams
+        .where(
+          (team) =>
+              team.id != teamId && (team.getMember(uid)?.canEdit ?? false),
+        )
+        .toList();
+    if (targets.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Dosya ekleyebileceğiniz başka takım yok.'),
+        ),
+      );
+      return;
+    }
+    final target = await showDialog<Team>(
+      context: context,
+      builder: (dialogContext) => SimpleDialog(
+        title: const Text('Hedef takımı seçin'),
+        children: targets
+            .map(
+              (team) => SimpleDialogOption(
+                onPressed: () => Navigator.pop(dialogContext, team),
+                child: Text(team.name),
+              ),
+            )
+            .toList(),
+      ),
+    );
+    if (target == null) return;
+
+    try {
+      final source = await _sourceFile();
+      final extension = source.isPdf ? 'pdf' : 'jpg';
+      final file = await DocumentShareService.downloadToTemporaryFile(
+        source.url,
+        fileName: '${item.name}.$extension',
+      );
+      final storage = TeamStorageService();
+      final folderService = TeamFolderService();
+      if (source.isPdf) {
+        final render = await PdfPageRenderer.renderPage(pdfFile: file);
+        final imageUrl = await storage.uploadImage(
+          target.id,
+          File(render.imagePath),
+        );
+        final pdfUrl = await storage.uploadPdf(target.id, File(render.pdfPath));
+        await folderService.createPdfProject(
+          teamId: target.id,
+          name: item.name,
+          imageUrl: imageUrl,
+          pdfUrl: pdfUrl,
+          pageIndex: render.pageIndex,
+          pageCount: render.pageCount,
+        );
+      } else {
+        final imageUrl = await storage.uploadImage(target.id, file);
+        await folderService.createImageProject(
+          teamId: target.id,
+          name: item.name,
+          imageUrl: imageUrl,
+        );
+      }
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('"${item.name}" ${target.name} takımına kopyalandı.'),
+        ),
+      );
+    } catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Takıma kopyalanamadı: $error'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    }
   }
 
   Future<void> _moveToTrash(BuildContext context, WidgetRef ref) async {
@@ -660,8 +900,13 @@ class _FolderItemCard extends ConsumerWidget {
                   onChanged: (v) => setState(() => accessAll = v),
                 ),
                 if (!accessAll) ...[
-                  const Text('Görüntüleyebilir', style: TextStyle(fontWeight: FontWeight.w600)),
-                  ...members.where((m) => m.uid != uid).map(
+                  const Text(
+                    'Görüntüleyebilir',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  ...members
+                      .where((m) => m.uid != uid)
+                      .map(
                         (m) => CheckboxListTile(
                           contentPadding: EdgeInsets.zero,
                           title: Text(m.displayName),
@@ -675,8 +920,13 @@ class _FolderItemCard extends ConsumerWidget {
                           }),
                         ),
                       ),
-                  const Text('Düzenleyebilir', style: TextStyle(fontWeight: FontWeight.w600)),
-                  ...members.where((m) => m.uid != uid).map(
+                  const Text(
+                    'Düzenleyebilir',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  ...members
+                      .where((m) => m.uid != uid)
+                      .map(
                         (m) => CheckboxListTile(
                           contentPadding: EdgeInsets.zero,
                           title: Text(m.displayName),
@@ -695,10 +945,15 @@ class _FolderItemCard extends ConsumerWidget {
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('İptal')),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('İptal'),
+            ),
             FilledButton(
               onPressed: () async {
-                await ref.read(teamFolderControllerProvider.notifier).updateFolderAccess(
+                await ref
+                    .read(teamFolderControllerProvider.notifier)
+                    .updateFolderAccess(
                       teamId,
                       item.id,
                       accessAll: accessAll,

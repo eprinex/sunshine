@@ -182,6 +182,20 @@ service cloud.firestore {
         teamMembers(teamId)[request.auth.uid].role == 'captain';
     }
 
+    function isTeamEditor(teamId) {
+      return isTeamMember(teamId) &&
+        teamMembers(teamId)[request.auth.uid].role in ['captain', 'senior'];
+    }
+
+    function canEditTeamFolder(teamId, folderId) {
+      let folder = get(
+        /databases/$(database)/documents/teams/$(teamId)/folders/$(folderId)
+      ).data;
+      return isTeamCaptain(teamId)
+        || folder.createdBy == request.auth.uid
+        || request.auth.uid in folder.editorIds;
+    }
+
     // ─── TEAM COLLABORATION ──────────────────────────────────────────────────
     match /user_claims/{userId} {
       allow read: if isOwner(userId);
@@ -198,10 +212,19 @@ service cloud.firestore {
     }
 
     match /teams/{teamId}/folders/{itemId} {
-      allow read, write: if isTeamMember(teamId);
+      allow read: if isTeamMember(teamId);
+      allow create: if isTeamEditor(teamId)
+        && (
+          !('parentId' in request.resource.data)
+          || request.resource.data.parentId == null
+          || canEditTeamFolder(teamId, request.resource.data.parentId)
+        );
+      allow update, delete: if isTeamEditor(teamId)
+        && canEditTeamFolder(teamId, itemId);
     }
     match /teams/{teamId}/projects/{projectId} {
-      allow read, write: if isTeamMember(teamId);
+      allow read: if isTeamMember(teamId);
+      allow create, update, delete: if isTeamEditor(teamId);
     }
     match /teams/{teamId}/chat/{messageId} {
       allow read, write: if isTeamMember(teamId);

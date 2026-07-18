@@ -1,7 +1,47 @@
 import 'package:flutter/material.dart';
 
 enum TaskType { todo, note }
+
 enum TaskPriority { low, medium, high }
+
+/// A durable reference to a document stored in a team workspace.
+///
+/// The reference deliberately includes the team/project IDs so the app can
+/// enforce current membership when it later resolves the file. A URL is only a
+/// convenience for a currently authorized download, not the source of truth.
+class DocumentAttachment {
+  final String name;
+  final String mimeType;
+  final String sourceTeamId;
+  final String sourceProjectId;
+  final String? previewUrl;
+
+  const DocumentAttachment({
+    required this.name,
+    required this.mimeType,
+    required this.sourceTeamId,
+    required this.sourceProjectId,
+    this.previewUrl,
+  });
+
+  Map<String, dynamic> toJson() => {
+    'name': name,
+    'mimeType': mimeType,
+    'sourceTeamId': sourceTeamId,
+    'sourceProjectId': sourceProjectId,
+    if (previewUrl != null) 'previewUrl': previewUrl,
+  };
+
+  factory DocumentAttachment.fromJson(Map<String, dynamic> json) {
+    return DocumentAttachment(
+      name: json['name'] as String? ?? 'Dosya',
+      mimeType: json['mimeType'] as String? ?? 'application/octet-stream',
+      sourceTeamId: json['sourceTeamId'] as String? ?? '',
+      sourceProjectId: json['sourceProjectId'] as String? ?? '',
+      previewUrl: json['previewUrl'] as String?,
+    );
+  }
+}
 
 class TaskItem {
   final String id;
@@ -17,6 +57,7 @@ class TaskItem {
   final DateTime createdAt;
   final DateTime? dueDate;
   final List<String> tags;
+  final List<DocumentAttachment> attachments;
 
   static const Object _unset = Object();
 
@@ -34,6 +75,7 @@ class TaskItem {
     required this.createdAt,
     this.dueDate,
     this.tags = const [],
+    this.attachments = const [],
   });
 
   TaskItem copyWith({
@@ -48,6 +90,7 @@ class TaskItem {
     FontWeight? fontWeight,
     Object? dueDate = _unset,
     List<String>? tags,
+    List<DocumentAttachment>? attachments,
   }) {
     return TaskItem(
       id: id,
@@ -65,24 +108,29 @@ class TaskItem {
       createdAt: createdAt,
       dueDate: identical(dueDate, _unset) ? this.dueDate : dueDate as DateTime?,
       tags: tags ?? this.tags,
+      attachments: attachments ?? this.attachments,
     );
   }
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'title': title,
-        if (description != null) 'description': description,
-        'type': type.name,
-        'isCompleted': isCompleted,
-        'priority': priority.name,
-        'color': color.toARGB32(),
-        if (folder != null) 'folder': folder,
-        'fontSize': fontSize,
-        'fontWeight': fontWeight.index,
-        'createdAt': createdAt.toIso8601String(),
-        if (dueDate != null) 'dueDate': dueDate!.toIso8601String(),
-        'tags': tags,
-      };
+    'id': id,
+    'title': title,
+    if (description != null) 'description': description,
+    'type': type.name,
+    'isCompleted': isCompleted,
+    'priority': priority.name,
+    'color': color.toARGB32(),
+    if (folder != null) 'folder': folder,
+    'fontSize': fontSize,
+    'fontWeight': fontWeight.index,
+    'createdAt': createdAt.toIso8601String(),
+    if (dueDate != null) 'dueDate': dueDate!.toIso8601String(),
+    'tags': tags,
+    if (attachments.isNotEmpty)
+      'attachments': attachments
+          .map((attachment) => attachment.toJson())
+          .toList(),
+  };
 
   factory TaskItem.fromJson(Map<String, dynamic> json) {
     final typeName = (json['type'] as String?)?.toLowerCase();
@@ -110,12 +158,24 @@ class TaskItem {
       folder: json['folder'] as String?,
       fontSize: (json['fontSize'] as num?)?.toDouble() ?? 16.0,
       fontWeight: FontWeight.values[fwIndex],
-      createdAt: DateTime.tryParse(json['createdAt'] as String? ?? '') ??
+      createdAt:
+          DateTime.tryParse(json['createdAt'] as String? ?? '') ??
           DateTime.now(),
       dueDate: json['dueDate'] != null
           ? DateTime.tryParse(json['dueDate'] as String)
           : null,
-      tags: (json['tags'] as List<dynamic>?)?.map((e) => e.toString()).toList() ??
+      tags:
+          (json['tags'] as List<dynamic>?)?.map((e) => e.toString()).toList() ??
+          const [],
+      attachments:
+          (json['attachments'] as List<dynamic>?)
+              ?.whereType<Map>()
+              .map(
+                (item) => DocumentAttachment.fromJson(
+                  Map<String, dynamic>.from(item),
+                ),
+              )
+              .toList() ??
           const [],
     );
   }

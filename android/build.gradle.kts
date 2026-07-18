@@ -1,3 +1,5 @@
+import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
+
 buildscript {
     repositories {
         google()
@@ -20,6 +22,15 @@ subprojects {
 }
 subprojects {
     project.evaluationDependsOn(":app")
+}
+// receive_sharing_intent 1.8.0 compiles its Java sources for JVM 1.8.
+// Keep its Kotlin compilation on the same target when Gradle runs on JDK 21.
+subprojects {
+    if (name == "receive_sharing_intent") {
+        tasks.withType<KotlinCompile>().configureEach {
+            kotlinOptions.jvmTarget = "1.8"
+        }
+    }
 }
 
 tasks.register<Delete>("clean") {
