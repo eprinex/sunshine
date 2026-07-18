@@ -54,8 +54,20 @@ class TeamStorageService {
     }
   }
 
-  Future<String> uploadImage(String teamId, File file) async {
-    final data = await _prepareImageBytes(file);
+  /// Uploads an image to team storage. For measurement backgrounds (PDF page
+  /// renders) pass a higher [maxDimension]/[quality] so zooming stays sharp;
+  /// gallery photos keep the smaller default for faster uploads.
+  Future<String> uploadImage(
+    String teamId,
+    File file, {
+    int maxDimension = 2000,
+    int quality = 80,
+  }) async {
+    final data = await _prepareImageBytes(
+      file,
+      maxDimension: maxDimension,
+      quality: quality,
+    );
     final fileName = '${_uuid.v4()}.jpg';
     final ref = _storage.ref('teams/$teamId/images/$fileName');
     await ref.putData(

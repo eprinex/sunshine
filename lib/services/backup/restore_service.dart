@@ -195,7 +195,13 @@ class RestoreService {
       final photoTasks = <PhotoDownloadTask>[];
       for (final project in cloudData.projects) {
         if (project.folderItemType == FolderItemType.folder) continue;
-        if (project.type != ProjectType.image) continue;
+        // Image and PDF projects both restore a rendered page image. Older PDF
+        // backups saved type=canvas, so also honour folderItemType == pdf.
+        final isVisual = project.type == ProjectType.image ||
+            project.type == ProjectType.pdf ||
+            project.folderItemType == FolderItemType.pdf ||
+            project.folderItemType == FolderItemType.image;
+        if (!isVisual) continue;
 
         String? storageUrl = project.photoStorageUrl;
         String? storagePath;
@@ -329,12 +335,51 @@ class RestoreService {
             .where((a) => a.projectId == projectMeta.id)
             .toList();
 
+        // Correct the project type from folderItemType when available so PDF
+        // pages (and images) render after restore, including older backups that
+        // stored PDFs as canvas.
+        final restoredType = switch (projectMeta.folderItemType) {
+          FolderItemType.pdf => ProjectType.pdf,
+          FolderItemType.image => ProjectType.image,
+          _ => projectMeta.type,
+        };
+
+        // Restore the raw (uncompressed) source PDF when available.
+        String? restoredPdfPath;
+        if (restoredType == ProjectType.pdf) {
+          final pdfDir = Directory(
+            '${appDir.path}/sunshine_annotations/pdf_sources',
+          );
+          if (!await pdfDir.exists()) {
+            await pdfDir.create(recursive: true);
+          }
+          try {
+            final pdfFile = await _storageService.downloadPdfResilient(
+              projectId: projectMeta.id,
+              localPath: '${pdfDir.path}/${projectMeta.id}.pdf',
+              storageUrl: projectMeta.pdfStorageUrl,
+            );
+            restoredPdfPath = pdfFile?.path;
+          } catch (e) {
+            if (!isBenignStorageError(e)) {
+              BackupLogger.warning(
+                'PDF download failed for ${projectMeta.id}: $e',
+                report: false,
+              );
+            }
+          }
+        }
+
         final project = ProjectItem(
           id: projectMeta.id,
           name: sanitizeDisplayText(projectMeta.name),
-          type: projectMeta.type,
+          type: restoredType,
           imagePath: photoPathMap[projectMeta.id],
           createdAt: projectMeta.createdAt,
+          pdfPath: restoredPdfPath,
+          pdfPageIndex: projectMeta.pdfPageIndex,
+          pdfPageCount: projectMeta.pdfPageCount,
+          pdfPages: projectMeta.pdfPages,
         );
 
         final annotations = projectAnnotations

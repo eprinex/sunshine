@@ -1,13 +1,38 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
 import 'package:sunshine_life_hub/features/team_collab/models/team_folder_item.dart';
 import 'package:sunshine_life_hub/features/team_collab/models/team_model.dart';
+import 'package:sunshine_life_hub/features/team_collab/services/team_storage_service.dart';
 
 class TeamFolderService {
   final _firestore = FirebaseFirestore.instance;
   final _auth = FirebaseAuth.instance;
 
   String? get _currentUid => _auth.currentUser?.uid;
+
+  /// Uploads the raw (full-size) PDF in the background and attaches it to the
+  /// project once done. This lets the UI open the project immediately using the
+  /// already-uploaded page render, while the original PDF finishes uploading.
+  void attachRawPdfInBackground({
+    required String teamId,
+    required String projectId,
+    required File pdfFile,
+  }) {
+    unawaited(() async {
+      try {
+        final url = await TeamStorageService().uploadPdf(teamId, pdfFile);
+        await _projectsRef(teamId).doc(projectId).update({'pdfPath': url});
+      } catch (e) {
+        // Non-fatal: the page render is already usable; the raw PDF simply
+        // won't be attached this time.
+        debugPrint('Background raw PDF upload failed ($projectId): $e');
+      }
+    }());
+  }
 
   CollectionReference _foldersRef(String teamId) =>
       _firestore.collection('teams/$teamId/folders');

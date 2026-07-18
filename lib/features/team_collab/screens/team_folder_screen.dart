@@ -435,26 +435,36 @@ class TeamFolderScreen extends ConsumerWidget {
         pdfFile: pdfFile,
         pageIndex: pageIndex,
         knownPageCount: pageCount,
+        copySource: false,
       );
       final storage = TeamStorageService();
+      // Only wait for the sharp page render upload; the full-size raw PDF is
+      // uploaded in the background and attached to the project when ready.
       final imageUrl = await storage.uploadImage(
         teamId,
         File(render.imagePath),
+        maxDimension: 3500,
+        quality: 88,
       );
-      final pdfUrl = await storage.uploadPdf(teamId, File(render.pdfPath));
 
-      await ref
+      final created = await ref
           .read(teamFolderControllerProvider.notifier)
           .createPdfProject(
             teamId,
             input.name,
             imageUrl,
-            pdfUrl: pdfUrl,
             pageIndex: render.pageIndex,
             pageCount: render.pageCount,
             projectDate: input.date,
             projectNote: input.note,
           );
+      if (created.projectId != null) {
+        TeamFolderService().attachRawPdfInBackground(
+          teamId: teamId,
+          projectId: created.projectId!,
+          pdfFile: pdfFile,
+        );
+      }
 
       if (context.mounted) {
         Navigator.pop(context);
@@ -789,20 +799,30 @@ class _FolderItemCard extends ConsumerWidget {
       final storage = TeamStorageService();
       final folderService = TeamFolderService();
       if (source.isPdf) {
-        final render = await PdfPageRenderer.renderPage(pdfFile: file);
+        final render = await PdfPageRenderer.renderPage(
+          pdfFile: file,
+          copySource: false,
+        );
         final imageUrl = await storage.uploadImage(
           target.id,
           File(render.imagePath),
+          maxDimension: 3500,
+          quality: 88,
         );
-        final pdfUrl = await storage.uploadPdf(target.id, File(render.pdfPath));
-        await folderService.createPdfProject(
+        final created = await folderService.createPdfProject(
           teamId: target.id,
           name: item.name,
           imageUrl: imageUrl,
-          pdfUrl: pdfUrl,
           pageIndex: render.pageIndex,
           pageCount: render.pageCount,
         );
+        if (created.projectId != null) {
+          folderService.attachRawPdfInBackground(
+            teamId: target.id,
+            projectId: created.projectId!,
+            pdfFile: file,
+          );
+        }
       } else {
         final imageUrl = await storage.uploadImage(target.id, file);
         await folderService.createImageProject(

@@ -16,12 +16,14 @@ class TeamHomeScreen extends ConsumerStatefulWidget {
   final String teamId;
   final int initialTabIndex;
   final bool showBackToTeamList;
+  final String? initialFolderId;
 
   const TeamHomeScreen({
     super.key,
     required this.teamId,
     this.initialTabIndex = 0,
     this.showBackToTeamList = false,
+    this.initialFolderId,
   });
 
   @override
@@ -55,7 +57,26 @@ class _TeamHomeScreenState extends ConsumerState<TeamHomeScreen>
       }
       ref.read(teamFolderControllerProvider.notifier).watchTeamFolders(widget.teamId);
       ref.read(teamChatControllerProvider.notifier).watchMessages(widget.teamId);
+      _revealInitialFolderIfNeeded();
     });
+  }
+
+  Future<void> _revealInitialFolderIfNeeded() async {
+    final folderId = widget.initialFolderId;
+    if (folderId == null || folderId.isEmpty) return;
+    final folderCtrl = ref.read(teamFolderControllerProvider.notifier);
+    for (var i = 0; i < 20; i++) {
+      final items = ref.read(teamFolderControllerProvider).allItems;
+      if (items.any((item) => item.id == folderId)) {
+        folderCtrl.revealFolder(folderId);
+        if (_tabController.index != 0) {
+          _tabController.animateTo(0);
+        }
+        return;
+      }
+      await Future.delayed(const Duration(milliseconds: 150));
+      if (!mounted) return;
+    }
   }
 
   void _onTabChanged() {

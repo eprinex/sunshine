@@ -59,7 +59,12 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/annotate',
-        builder: (context, state) => const FolderDetailScreen(),
+        builder: (context, state) {
+          final folderId = state.uri.queryParameters['folderId'];
+          return FolderDetailScreen(
+            folderId: (folderId != null && folderId.isNotEmpty) ? folderId : null,
+          );
+        },
       ),
       GoRoute(
         path: '/external-import',
@@ -77,6 +82,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           teamId: state.uri.queryParameters['teamId'],
           tab: state.uri.queryParameters['tab'],
           conversationId: state.uri.queryParameters['conversationId'],
+          folderId: state.uri.queryParameters['folderId'],
         ),
       ),
       GoRoute(path: '/auth', builder: (context, state) => const AuthScreen()),

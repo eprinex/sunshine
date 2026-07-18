@@ -15,12 +15,14 @@ class TeamCollaborationEntry extends ConsumerStatefulWidget {
   final String? teamId;
   final String? tab;
   final String? conversationId;
+  final String? folderId;
 
   const TeamCollaborationEntry({
     super.key,
     this.teamId,
     this.tab,
     this.conversationId,
+    this.folderId,
   });
 
   @override
@@ -104,6 +106,7 @@ class _TeamCollaborationEntryState extends ConsumerState<TeamCollaborationEntry>
       teamId: teamId,
       initialTabIndex: NotificationRouter.tabIndexFromName(widget.tab),
       showBackToTeamList: true,
+      initialFolderId: widget.folderId,
     );
   }
 }

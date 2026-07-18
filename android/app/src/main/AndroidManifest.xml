@@ -35,7 +35,8 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
-            <!-- Receive files from Android's share sheet, including WhatsApp. -->
+            <!-- Share sheet only (WhatsApp Paylaş → SunDraw). Not registered as a
+                 default PDF/image viewer; users pick SunDraw explicitly when sharing. -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <action android:name="android.intent.action.SEND_MULTIPLE" />
@@ -43,12 +44,11 @@
                 <data android:mimeType="application/pdf" />
                 <data android:mimeType="image/*" />
             </intent-filter>
-            <!-- Offer SunDraw from the system "Open with" picker. The user may
-                 choose it as the default handler from that system picker. -->
+            <!-- "Birlikte aç" / Open with — appears only when the user chooses an
+                 app; no BROWSABLE so we are not a link/PDF browser default. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="content" android:mimeType="application/pdf" />
                 <data android:scheme="content" android:mimeType="image/*" />
                 <data android:scheme="file" android:mimeType="application/pdf" />

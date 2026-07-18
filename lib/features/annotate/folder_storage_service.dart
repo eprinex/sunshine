@@ -146,10 +146,15 @@ class FolderStorageService {
     required File pdfFile,
     int pageIndex = 0,
     int? pageCount,
+    List<int>? pages,
   }) async {
+    // When multiple pages are imported, render the first included page for the
+    // thumbnail; remaining pages are rendered lazily in the editor.
+    final firstPage =
+        (pages != null && pages.isNotEmpty) ? pages.first : pageIndex;
     final render = await PdfPageRenderer.renderPage(
       pdfFile: pdfFile,
-      pageIndex: pageIndex,
+      pageIndex: firstPage,
       knownPageCount: pageCount,
     );
     final items = await loadAll();
@@ -164,6 +169,7 @@ class FolderStorageService {
       pdfPath: render.pdfPath,
       pdfPageIndex: render.pageIndex,
       pdfPageCount: render.pageCount,
+      pdfPages: (pages != null && pages.length > 1) ? pages : null,
     );
     await _storage.saveProject(project, const []);
 
@@ -378,12 +384,19 @@ class FolderStorageService {
         }
       }
 
-      // 4. Delete photo from Firebase Storage
+      // 4. Delete photo + raw PDF from Firebase Storage
       if (userId != null && it.projectId != null) {
         try {
           await storageService.deletePhotoByPath(userId, it.projectId!);
         } catch (e) {
           BackupLogger.error('Error deleting photo from Storage: ${it.projectId}', e);
+        }
+        if (it.type == FolderItemType.pdf) {
+          try {
+            await storageService.deletePdfByPath(userId, it.projectId!);
+          } catch (e) {
+            BackupLogger.error('Error deleting PDF from Storage: ${it.projectId}', e);
+          }
         }
       }
 

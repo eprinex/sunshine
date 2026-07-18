@@ -200,7 +200,7 @@ class TeamFolderController extends Notifier<TeamFolderState> {
     );
   }
 
-  Future<void> createPdfProject(
+  Future<TeamFolderItem> createPdfProject(
     String teamId,
     String name,
     String imageUrl, {
@@ -210,7 +210,7 @@ class TeamFolderController extends Notifier<TeamFolderState> {
     DateTime? projectDate,
     String? projectNote,
   }) async {
-    await _service.createPdfProject(
+    return _service.createPdfProject(
       teamId: teamId,
       name: name,
       imageUrl: imageUrl,

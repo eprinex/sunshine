@@ -19,6 +19,7 @@ class PdfPageRenderer {
     required File pdfFile,
     int pageIndex = 0,
     int? knownPageCount,
+    bool copySource = true,
   }) async {
     final bytes = await pdfFile.readAsBytes();
     final pageCount = knownPageCount ?? await countPagesFromBytes(bytes);
@@ -56,16 +57,22 @@ class PdfPageRenderer {
     final out = File('${outDir.path}/${const Uuid().v4()}.png');
     await out.writeAsBytes(pngBytes, flush: true);
 
-    final pdfDir = Directory('${dir.path}/sunshine_annotations/pdf_sources');
-    if (!await pdfDir.exists()) {
-      await pdfDir.create(recursive: true);
+    // For page navigation we render only; the raw PDF is already stored, so
+    // avoid duplicating it. When importing (copySource=true) keep a private copy.
+    String pdfPath = pdfFile.path;
+    if (copySource) {
+      final pdfDir = Directory('${dir.path}/sunshine_annotations/pdf_sources');
+      if (!await pdfDir.exists()) {
+        await pdfDir.create(recursive: true);
+      }
+      final savedPdf = File('${pdfDir.path}/${const Uuid().v4()}.pdf');
+      await pdfFile.copy(savedPdf.path);
+      pdfPath = savedPdf.path;
     }
-    final savedPdf = File('${pdfDir.path}/${const Uuid().v4()}.pdf');
-    await pdfFile.copy(savedPdf.path);
 
     return PdfRenderResult(
       imagePath: out.path,
-      pdfPath: savedPdf.path,
+      pdfPath: pdfPath,
       pageIndex: pageIndex,
       pageCount: pageCount,
     );

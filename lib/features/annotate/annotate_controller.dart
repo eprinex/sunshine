@@ -50,6 +50,7 @@ class AnnotateState {
   final UnitType unit;
   final Offset pan;
   final double zoom;
+  final int currentPageIndex; // Active PDF page (0 for single-page/image projects)
   final bool toolbarExpanded;
   final DrawTool? lastSelectedTool;
   final List<Offset>? calibPoints;
@@ -80,6 +81,7 @@ class AnnotateState {
     this.unit = UnitType.cm,
     this.pan = Offset.zero,
     this.zoom = 1.0,
+    this.currentPageIndex = 0,
     this.toolbarExpanded = true,
     this.lastSelectedTool,
     this.calibPoints,
@@ -106,6 +108,7 @@ class AnnotateState {
     UnitType? unit,
     Offset? pan,
     double? zoom,
+    int? currentPageIndex,
     List<List<Annotation>>? undoStack,
     List<List<Annotation>>? redoStack,
     bool? toolbarExpanded,
@@ -121,6 +124,7 @@ class AnnotateState {
     bool clearSelection = false,
     bool clearInProgress = false,
     bool clearClipboard = false,
+    bool clearUnitsPerPixel = false,
   }) {
     return AnnotateState(
       annotations: annotations ?? this.annotations,
@@ -133,10 +137,11 @@ class AnnotateState {
       calibrating: calibrating ?? this.calibrating,
       showGrid: showGrid ?? this.showGrid,
       snapToGrid: snapToGrid ?? this.snapToGrid,
-      unitsPerPixel: unitsPerPixel ?? this.unitsPerPixel,
+      unitsPerPixel: clearUnitsPerPixel ? null : (unitsPerPixel ?? this.unitsPerPixel),
       unit: unit ?? this.unit,
       pan: pan ?? this.pan,
       zoom: zoom ?? this.zoom,
+      currentPageIndex: currentPageIndex ?? this.currentPageIndex,
       toolbarExpanded: toolbarExpanded ?? this.toolbarExpanded,
       lastSelectedTool: lastSelectedTool ?? this.lastSelectedTool,
       calibPoints: calibPoints ?? this.calibPoints,
@@ -164,6 +169,8 @@ class AnnotateController extends Notifier<AnnotateState> {
   ProjectItem? _currentProject;
   bool _localPersistenceEnabled = true;
   bool _editLocked = false;
+  // Per-page calibration (units-per-pixel) so scale does not leak across pages.
+  final Map<int, double?> _unitsPerPixelByPage = {};
   Timer? _autoSaveDebounce;
   bool _isSaving = false;
   bool _saveQueued = false;
@@ -285,9 +292,15 @@ class AnnotateController extends Notifier<AnnotateState> {
       {bool loadLocal = true, bool teamSharedCanvas = false}) {
     _currentProject = project;
     _localPersistenceEnabled = loadLocal;
+    _unitsPerPixelByPage.clear();
     final initialZoom = teamSharedCanvas && project.type == ProjectType.canvas
         ? 1.0
         : (project.type == ProjectType.canvas ? 3.0 : 1.0);
+    final firstPage = project.type == ProjectType.pdf
+        ? (project.effectivePdfPages.isNotEmpty
+            ? project.effectivePdfPages.first
+            : 0)
+        : 0;
     // Reset pan and zoom when switching projects so the canvas/image is always visible
     state = state.copyWith(
       annotations: const [],
@@ -296,6 +309,8 @@ class AnnotateController extends Notifier<AnnotateState> {
       redoStack: const [],
       pan: Offset.zero,
       zoom: initialZoom,
+      currentPageIndex: firstPage,
+      clearUnitsPerPixel: true,
       selectedAnnotationIds: const {},
       clearSelection: true,
       clearInProgress: true,
@@ -512,6 +527,26 @@ class AnnotateController extends Notifier<AnnotateState> {
     state = state.copyWith(calibrating: false, unitsPerPixel: null, calibPoints: null);
   }
 
+  /// Switch to another PDF page. Annotations stay in one list and are filtered
+  /// by [AnnotateState.currentPageIndex]; calibration is kept per page.
+  void setCurrentPage(int pageIndex) {
+    if (pageIndex == state.currentPageIndex) return;
+    // Persist the calibration of the page we are leaving.
+    _unitsPerPixelByPage[state.currentPageIndex] = state.unitsPerPixel;
+    final next = _unitsPerPixelByPage[pageIndex];
+    state = state.copyWith(
+      currentPageIndex: pageIndex,
+      unitsPerPixel: next,
+      clearUnitsPerPixel: next == null,
+      pan: Offset.zero,
+      zoom: 1.0,
+      calibrating: false,
+      calibPoints: null,
+      clearInProgress: true,
+      clearSelection: true,
+    );
+  }
+
   void finalizeCalibration({required double lengthInUnits, required UnitType unit}) {
     final pts = state.calibPoints;
     if (pts == null || pts.length < 2) return;
@@ -621,6 +656,7 @@ class AnnotateController extends Notifier<AnnotateState> {
               points: [pos],
               colorValue: state.colorValue,
               strokeWidth: state.strokeWidth * 2,
+              pageIndex: state.currentPageIndex,
             ),
           ],
         );
@@ -639,6 +675,7 @@ class AnnotateController extends Notifier<AnnotateState> {
               strokeWidth: state.strokeWidth, // used as font size factor
               name: 'Metin',
               showHandles: false,
+              pageIndex: state.currentPageIndex,
             ),
           ],
           clearInProgress: true,
@@ -662,6 +699,7 @@ class AnnotateController extends Notifier<AnnotateState> {
                 counterSymbol: state.activeCounterSymbol,
                 counterNumber: counterNum,
                 showHandles: false,
+                pageIndex: state.currentPageIndex,
               ),
             ],
           );
@@ -817,14 +855,15 @@ class AnnotateController extends Notifier<AnnotateState> {
       return;
     }
     _pushUndoSnapshot();
+    final committed = ip.copyWith(pageIndex: state.currentPageIndex);
     state = state.copyWith(
-      annotations: [...state.annotations, ip],
+      annotations: [...state.annotations, committed],
       clearInProgress: true,
       tool: DrawTool.none,
       toolbarExpanded: false,
     );
     _autoSave();
-    _broadcastChange(ChangeType.add, ip.toJson());
+    _broadcastChange(ChangeType.add, committed.toJson());
   }
 
   void cancelStroke() {
@@ -1075,7 +1114,11 @@ class AnnotateController extends Notifier<AnnotateState> {
   }
   
   void selectAll() {
-    final allIds = state.annotations.where((a) => a.deletedAt == null).map((a) => a.id).toSet();
+    final allIds = state.annotations
+        .where((a) =>
+            a.deletedAt == null && a.pageIndex == state.currentPageIndex)
+        .map((a) => a.id)
+        .toSet();
     state = state.copyWith(selectedAnnotationIds: allIds);
   }
   
@@ -1182,6 +1225,7 @@ class AnnotateController extends Notifier<AnnotateState> {
       return a.copyWith(
         id: const Uuid().v4(),
         points: offsetPoints,
+        pageIndex: state.currentPageIndex,
       );
     }).toList();
     

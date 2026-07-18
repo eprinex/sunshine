@@ -141,6 +141,7 @@ class Annotation {
   final bool locked;                // Locked (cannot be edited)
   final DateTime? deletedAt;        // For trash functionality
   final String? parentId;           // Parent node ID for mind-map branching
+  final int pageIndex;              // PDF page this annotation belongs to (0 = first/only page)
 
   const Annotation({
     required this.id,
@@ -189,6 +190,7 @@ class Annotation {
     this.locked = false,
     this.deletedAt,
     this.parentId,
+    this.pageIndex = 0,
   });
 
   Annotation copyWith({
@@ -238,6 +240,7 @@ class Annotation {
     bool? locked,
     Object? deletedAt = _undefined,
     Object? parentId = _undefined,
+    int? pageIndex,
   }) => Annotation(
         id: id ?? this.id,
         type: type ?? this.type,
@@ -285,6 +288,7 @@ class Annotation {
         locked: locked ?? this.locked,
         deletedAt: deletedAt == _undefined ? this.deletedAt : deletedAt as DateTime?,
         parentId: parentId == _undefined ? this.parentId : parentId as String?,
+        pageIndex: pageIndex ?? this.pageIndex,
       );
 
   Offset get center {
@@ -343,6 +347,7 @@ class Annotation {
         'locked': locked,
         if (deletedAt != null) 'deletedAt': deletedAt!.toIso8601String(),
         if (parentId != null) 'parentId': parentId,
+        'pageIndex': pageIndex,
       };
 
   static Annotation fromJson(Map<String, dynamic> m) => Annotation(
@@ -409,5 +414,6 @@ class Annotation {
         locked: m['locked'] as bool? ?? false,
         deletedAt: m['deletedAt'] != null ? DateTime.parse(m['deletedAt'] as String) : null,
         parentId: m['parentId'] as String?,
+        pageIndex: (m['pageIndex'] as num?)?.toInt() ?? 0,
       );
 }

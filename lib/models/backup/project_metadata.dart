@@ -11,6 +11,12 @@ class ProjectMetadata {
   final int annotationCount;
   final bool editLocked;
 
+  // PDF projects: raw (uncompressed) source PDF + page info
+  final String? pdfStorageUrl;
+  final int? pdfPageIndex;
+  final int? pdfPageCount;
+  final List<int>? pdfPages; // Included pages for multi-page PDF projects
+
   // Folder hierarchy fields
   final String? folderItemId;   // FolderItem.id (may differ from projectId)
   final String? parentId;       // Parent folder's folderItemId
@@ -27,12 +33,43 @@ class ProjectMetadata {
     this.lastModified,
     required this.annotationCount,
     this.editLocked = false,
+    this.pdfStorageUrl,
+    this.pdfPageIndex,
+    this.pdfPageCount,
+    this.pdfPages,
     this.folderItemId,
     this.parentId,
     this.childIds = const [],
     this.colorValue,
     this.folderItemType,
   });
+
+  ProjectMetadata copyWith({
+    String? photoStorageUrl,
+    DateTime? lastModified,
+    String? pdfStorageUrl,
+    int? pdfPageIndex,
+    int? pdfPageCount,
+    List<int>? pdfPages,
+  }) => ProjectMetadata(
+        id: id,
+        name: name,
+        type: type,
+        photoStorageUrl: photoStorageUrl ?? this.photoStorageUrl,
+        createdAt: createdAt,
+        lastModified: lastModified ?? this.lastModified,
+        annotationCount: annotationCount,
+        editLocked: editLocked,
+        pdfStorageUrl: pdfStorageUrl ?? this.pdfStorageUrl,
+        pdfPageIndex: pdfPageIndex ?? this.pdfPageIndex,
+        pdfPageCount: pdfPageCount ?? this.pdfPageCount,
+        pdfPages: pdfPages ?? this.pdfPages,
+        folderItemId: folderItemId,
+        parentId: parentId,
+        childIds: childIds,
+        colorValue: colorValue,
+        folderItemType: folderItemType,
+      );
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -43,6 +80,10 @@ class ProjectMetadata {
         if (lastModified != null) 'lastModified': lastModified!.toIso8601String(),
         'annotationCount': annotationCount,
         'editLocked': editLocked,
+        if (pdfStorageUrl != null) 'pdfStorageUrl': pdfStorageUrl,
+        if (pdfPageIndex != null) 'pdfPageIndex': pdfPageIndex,
+        if (pdfPageCount != null) 'pdfPageCount': pdfPageCount,
+        if (pdfPages != null) 'pdfPages': pdfPages,
         if (folderItemId != null) 'folderItemId': folderItemId,
         if (parentId != null) 'parentId': parentId,
         'childIds': childIds,
@@ -59,6 +100,12 @@ class ProjectMetadata {
         lastModified: json['lastModified'] != null ? DateTime.parse(json['lastModified'] as String) : null,
         annotationCount: json['annotationCount'] as int,
         editLocked: json['editLocked'] as bool? ?? false,
+        pdfStorageUrl: json['pdfStorageUrl'] as String?,
+        pdfPageIndex: (json['pdfPageIndex'] as num?)?.toInt(),
+        pdfPageCount: (json['pdfPageCount'] as num?)?.toInt(),
+        pdfPages: (json['pdfPages'] as List?)
+            ?.map((e) => (e as num).toInt())
+            .toList(),
         folderItemId: json['folderItemId'] as String?,
         parentId: json['parentId'] as String?,
         childIds: (json['childIds'] as List?)?.cast<String>() ?? [],

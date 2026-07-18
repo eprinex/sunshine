@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:sunshine_life_hub/features/annotate/folder_model.dart';
 import 'package:sunshine_life_hub/features/annotate/folder_storage_service.dart';
 import 'package:sunshine_life_hub/features/annotate/services/pdf_page_renderer.dart';
@@ -14,6 +15,8 @@ import 'package:sunshine_life_hub/features/team_collab/services/team_folder_serv
 import 'package:sunshine_life_hub/features/team_collab/services/team_storage_service.dart';
 
 enum _ImportDestination { personal, team }
+
+enum _PdfPageMode { first, specific, all }
 
 class ExternalFileImportScreen extends ConsumerStatefulWidget {
   final List<ExternalImportFile> files;
@@ -36,15 +39,54 @@ class _ExternalFileImportScreenState
   String? _teamParentId;
   bool _isSaving = false;
 
+  // Per-PDF page selection (keyed by file path).
+  final Map<String, int> _pdfPageCounts = {};
+  final Map<String, _PdfPageMode> _pdfModes = {};
+  final Map<String, int> _pdfSpecificPage = {}; // 1-based
+
   @override
   void initState() {
     super.initState();
     _loadPersonalFolders();
+    _loadPdfPageCounts();
   }
 
   Future<void> _loadPersonalFolders() async {
     final folders = await _folderStorage.loadAll();
     if (mounted) setState(() => _personalFolders = folders);
+  }
+
+  Future<void> _loadPdfPageCounts() async {
+    for (final file in widget.files
+        .where((f) => f.kind == ExternalFileKind.pdf)) {
+      try {
+        final count = await PdfPageRenderer.countPages(file.file);
+        if (!mounted) return;
+        setState(() {
+          _pdfPageCounts[file.file.path] = count;
+          _pdfModes[file.file.path] =
+              count > 1 ? _PdfPageMode.all : _PdfPageMode.first;
+          _pdfSpecificPage[file.file.path] = 1;
+        });
+      } catch (_) {
+        // Page count is best-effort; default to single page.
+      }
+    }
+  }
+
+  /// Resolves the included PDF page indices (0-based) for a file.
+  List<int> _pagesFor(ExternalImportFile file) {
+    final count = _pdfPageCounts[file.file.path] ?? 1;
+    final mode = _pdfModes[file.file.path] ?? _PdfPageMode.first;
+    switch (mode) {
+      case _PdfPageMode.first:
+        return const [0];
+      case _PdfPageMode.specific:
+        final page = (_pdfSpecificPage[file.file.path] ?? 1).clamp(1, count);
+        return [page - 1];
+      case _PdfPageMode.all:
+        return List<int>.generate(count, (i) => i);
+    }
   }
 
   String _displayName(ExternalImportFile file) {
@@ -62,10 +104,14 @@ class _ExternalFileImportScreenState
       if (_destination == _ImportDestination.personal) {
         for (final file in widget.files) {
           if (file.kind == ExternalFileKind.pdf) {
+            final pages = _pagesFor(file);
             await _folderStorage.createPdfProject(
               name: _displayName(file),
               parentId: _personalParentId,
               pdfFile: file.file,
+              pageIndex: pages.first,
+              pageCount: _pdfPageCounts[file.file.path],
+              pages: pages,
             );
           } else {
             await _folderStorage.createImageProject(
@@ -82,12 +128,41 @@ class _ExternalFileImportScreenState
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('${widget.files.length} dosya eklendi.')),
       );
-      Navigator.of(context).pop();
+      _goToImportDestination();
     } catch (error) {
       _showError('Dosyalar aktarılamadı: $error');
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
+  }
+
+  void _goToImportDestination() {
+    if (_destination == _ImportDestination.personal) {
+      final folderId = _personalParentId;
+      if (folderId != null && folderId.isNotEmpty) {
+        context.go('/annotate?folderId=$folderId');
+      } else {
+        context.go('/annotate');
+      }
+      return;
+    }
+
+    final teamId = _teamId;
+    if (teamId == null) {
+      context.go('/');
+      return;
+    }
+    final params = <String, String>{
+      'teamId': teamId,
+      'tab': 'files',
+    };
+    final folderId = _teamParentId;
+    if (folderId != null && folderId.isNotEmpty) {
+      params['folderId'] = folderId;
+    }
+    context.go(
+      Uri(path: '/team-collaboration', queryParameters: params).toString(),
+    );
   }
 
   Future<void> _importIntoTeam(String teamId) async {
@@ -102,23 +177,112 @@ class _ExternalFileImportScreenState
           parentId: _teamParentId,
         );
       } else {
-        final render = await PdfPageRenderer.renderPage(pdfFile: file.file);
+        // Team destination stays single-page; honour the chosen page.
+        final pages = _pagesFor(file);
+        final render = await PdfPageRenderer.renderPage(
+          pdfFile: file.file,
+          pageIndex: pages.first,
+          knownPageCount: _pdfPageCounts[file.file.path],
+          copySource: false,
+        );
         final imageUrl = await storage.uploadImage(
           teamId,
           File(render.imagePath),
+          maxDimension: 3500,
+          quality: 88,
         );
-        final pdfUrl = await storage.uploadPdf(teamId, File(render.pdfPath));
-        await _teamFolderService.createPdfProject(
+        final created = await _teamFolderService.createPdfProject(
           teamId: teamId,
           name: _displayName(file),
           imageUrl: imageUrl,
-          pdfUrl: pdfUrl,
           pageIndex: render.pageIndex,
           pageCount: render.pageCount,
           parentId: _teamParentId,
         );
+        if (created.projectId != null) {
+          _teamFolderService.attachRawPdfInBackground(
+            teamId: teamId,
+            projectId: created.projectId!,
+            pdfFile: file.file,
+          );
+        }
       }
     }
+  }
+
+  Widget _buildFileTile(ExternalImportFile file) {
+    final isPdf = file.kind == ExternalFileKind.pdf;
+    final count = _pdfPageCounts[file.file.path];
+    final multiPage = isPdf && count != null && count > 1;
+    final mode = _pdfModes[file.file.path] ?? _PdfPageMode.first;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: Icon(
+            isPdf ? Icons.picture_as_pdf_outlined : Icons.image_outlined,
+          ),
+          title: Text(
+            file.name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          subtitle: Text(
+            multiPage ? '$count sayfa' : file.mimeType,
+          ),
+        ),
+        if (multiPage) ...[
+          Padding(
+            padding: const EdgeInsets.only(left: 8, bottom: 8),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                ChoiceChip(
+                  label: const Text('Tüm sayfalar'),
+                  selected: mode == _PdfPageMode.all,
+                  onSelected: _isSaving
+                      ? null
+                      : (_) => setState(() =>
+                          _pdfModes[file.file.path] = _PdfPageMode.all),
+                ),
+                ChoiceChip(
+                  label: const Text('Sadece 1. sayfa'),
+                  selected: mode == _PdfPageMode.first,
+                  onSelected: _isSaving
+                      ? null
+                      : (_) => setState(() =>
+                          _pdfModes[file.file.path] = _PdfPageMode.first),
+                ),
+                ChoiceChip(
+                  label: const Text('Belirli sayfa'),
+                  selected: mode == _PdfPageMode.specific,
+                  onSelected: _isSaving
+                      ? null
+                      : (_) => setState(() =>
+                          _pdfModes[file.file.path] = _PdfPageMode.specific),
+                ),
+                if (mode == _PdfPageMode.specific)
+                  DropdownButton<int>(
+                    value: (_pdfSpecificPage[file.file.path] ?? 1).clamp(1, count),
+                    items: [
+                      for (var i = 1; i <= count; i++)
+                        DropdownMenuItem(value: i, child: Text('Sayfa $i')),
+                    ],
+                    onChanged: _isSaving
+                        ? null
+                        : (value) => setState(() =>
+                            _pdfSpecificPage[file.file.path] = value ?? 1),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
   }
 
   void _showError(String message) {
@@ -147,22 +311,7 @@ class _ExternalFileImportScreenState
               style: Theme.of(context).textTheme.titleMedium,
             ),
             const SizedBox(height: 8),
-            ...widget.files.map(
-              (file) => ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: Icon(
-                  file.kind == ExternalFileKind.pdf
-                      ? Icons.picture_as_pdf_outlined
-                      : Icons.image_outlined,
-                ),
-                title: Text(
-                  file.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                subtitle: Text(file.mimeType),
-              ),
-            ),
+            ...widget.files.map(_buildFileTile),
             const Divider(height: 32),
             SegmentedButton<_ImportDestination>(
               segments: const [

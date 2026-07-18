@@ -16,6 +16,8 @@ class InteractivePainter extends CustomPainter {
   final String? rotatingAnnotationId;
   /// Gear spin tick – increment to animate gears. Pass a Listenable for repaint.
   final double gearAngle;
+  /// Only annotations on this PDF page are drawn (0 for single-page/image).
+  final int currentPageIndex;
 
   InteractivePainter({
     required this.annotations,
@@ -29,6 +31,7 @@ class InteractivePainter extends CustomPainter {
     this.liveRotationAngle,
     this.rotatingAnnotationId,
     this.gearAngle = 0.0,
+    this.currentPageIndex = 0,
   });
 
   @override
@@ -36,7 +39,9 @@ class InteractivePainter extends CustomPainter {
     canvas.save();
     canvas.translate(pan.dx, pan.dy);
     canvas.scale(zoom);
-    final active = annotations.where((a) => a.deletedAt == null).toList();
+    final active = annotations
+        .where((a) => a.deletedAt == null && a.pageIndex == currentPageIndex)
+        .toList();
     final all = [...active, if (inProgress != null) inProgress!];
     for (final ann in all) {
       final t = _transform(ann);
@@ -748,7 +753,8 @@ class InteractivePainter extends CustomPainter {
     old.pan != pan || old.zoom != zoom || old.imageBounds != imageBounds ||
     old.liveRotationAngle != liveRotationAngle ||
     old.rotatingAnnotationId != rotatingAnnotationId ||
-    old.gearAngle != gearAngle;
+    old.gearAngle != gearAngle ||
+    old.currentPageIndex != currentPageIndex;
 
   // ─── HIT TESTING ──────────────────────────────────────────────────────────
 

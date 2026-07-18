@@ -87,6 +87,77 @@ class BackupService {
 
   String? get _userId => _auth.currentUser?.uid;
 
+  /// Maps a folder item type to the project type persisted in the backup.
+  /// PDF projects were previously stored as [ProjectType.canvas], which caused
+  /// their rendered page to be skipped on restore (only the name survived).
+  static ProjectType _projectTypeFor(FolderItemType type) {
+    switch (type) {
+      case FolderItemType.image:
+        return ProjectType.image;
+      case FolderItemType.pdf:
+        return ProjectType.pdf;
+      case FolderItemType.canvas:
+      case FolderItemType.folder:
+        return ProjectType.canvas;
+    }
+  }
+
+  /// Immediately runs a delta backup if there are pending local changes.
+  ///
+  /// Used when the app goes to the background/exits so a change made in the last
+  /// debounce window is not lost. Bypasses the debounce timer but still honours
+  /// auth, connectivity and the "already running" guard.
+  Future<void> flushPendingBackup() async {
+    if (_userId == null) return;
+    if (_isBackupRunning) {
+      BackupLogger.info('Flush skipped: a backup is already running');
+      return;
+    }
+
+    try {
+      final autoEnabled = await BackupPreferences.isAutoBackupEnabled();
+      if (!autoEnabled) return;
+
+      final changedItems = await _deltaSyncManager.getChangedItems();
+      if (changedItems.isEmpty) {
+        BackupLogger.info('Flush skipped: no pending changes');
+        return;
+      }
+
+      final connectivityResult = await _connectivity.checkConnectivity();
+      final isOnline = connectivityResult.any((result) =>
+          result == ConnectivityResult.mobile ||
+          result == ConnectivityResult.wifi ||
+          result == ConnectivityResult.ethernet);
+      if (!isOnline) {
+        BackupLogger.warning('Flush deferred: device offline, queueing backup');
+        await _addToOfflineQueue(BackupType.delta);
+        return;
+      }
+
+      final wifiOnly = await BackupPreferences.getWifiOnly();
+      if (wifiOnly) {
+        final onWifi = connectivityResult.any((result) =>
+            result == ConnectivityResult.wifi ||
+            result == ConnectivityResult.ethernet);
+        if (!onWifi) {
+          BackupLogger.warning('Flush deferred: WiFi-only mode, queueing backup');
+          await _addToOfflineQueue(BackupType.delta);
+          return;
+        }
+      }
+
+      _isBackupRunning = true;
+      _debounceTimer.cancel();
+      BackupLogger.info('Flushing pending delta backup (app leaving foreground)');
+      await backupDelta(onProgress: (_) {});
+    } catch (e, stackTrace) {
+      BackupLogger.error('Flush backup failed', e, stackTrace);
+    } finally {
+      _isBackupRunning = false;
+    }
+  }
+
   /// Schedule automatic backup with debounce (sıklık ayarlarından okunur).
   Future<void> scheduleBackup({
     required BackupType type,
@@ -238,11 +309,11 @@ class BackupService {
             folderItemType: FolderItemType.folder,
           ));
         } else if (item.projectId != null) {
-          // Image or canvas project
+          // Image, PDF or canvas project
           projects.add(ProjectMetadata(
             id: item.projectId!,
             name: item.name,
-            type: item.type == FolderItemType.image ? ProjectType.image : ProjectType.canvas,
+            type: _projectTypeFor(item.type),
             createdAt: item.createdAt,
             annotationCount: 0, // filled below
             folderItemId: item.id,
@@ -315,8 +386,11 @@ class BackupService {
       onProgress(ProgressInfo(operation: 'backup', current: 5, total: 12, currentItem: 'Uploading photos'));
       final photoTasks = <PhotoUploadTask>[];
       for (final project in projectMetadata) {
-        // Only image projects have photos; folders and canvas projects don't
-        if (project.folderItemType != FolderItemType.image) continue;
+        // Image and PDF projects carry a rendered image; folders/canvas don't.
+        if (project.folderItemType != FolderItemType.image &&
+            project.folderItemType != FolderItemType.pdf) {
+          continue;
+        }
         // Get imagePath from the original folderItem
         final folderItem = folderItems.values.firstWhere(
           (item) => item.projectId == project.id,
@@ -377,6 +451,39 @@ class BackupService {
         } else {
           BackupLogger.warning('Could not find project $projectId in metadata list');
         }
+      }
+
+      // 3b. Upload raw (uncompressed) source PDFs for PDF projects
+      BackupLogger.info('Uploading raw PDF sources');
+      for (var i = 0; i < projectMetadata.length; i++) {
+        final p = projectMetadata[i];
+        if (p.folderItemType != FolderItemType.pdf) continue;
+        final data = await _localStorage.loadProject(p.id);
+        final pdfPath = data?.project.pdfPath;
+        final pageIndex = data?.project.pdfPageIndex;
+        final pageCount = data?.project.pdfPageCount;
+        final pdfPages = data?.project.pdfPages;
+        String? pdfUrl;
+        if (pdfPath != null) {
+          final pdfFile = File(pdfPath);
+          if (await pdfFile.exists()) {
+            try {
+              pdfUrl = await _storageService.uploadPdf(
+                file: pdfFile,
+                projectId: p.id,
+                onProgress: (_) {},
+              );
+            } catch (e) {
+              BackupLogger.warning('Raw PDF upload failed for ${p.id}: $e');
+            }
+          }
+        }
+        projectMetadata[i] = p.copyWith(
+          pdfStorageUrl: pdfUrl,
+          pdfPageIndex: pageIndex,
+          pdfPageCount: pageCount,
+          pdfPages: pdfPages,
+        );
       }
 
       // 4. Save to Firestore
@@ -529,7 +636,7 @@ class BackupService {
           projects.add(ProjectMetadata(
             id: item.projectId!,
             name: item.name,
-            type: item.type == FolderItemType.image ? ProjectType.image : ProjectType.canvas,
+            type: _projectTypeFor(item.type),
             createdAt: item.createdAt,
             annotationCount: 0,
             folderItemId: item.id,
@@ -561,29 +668,50 @@ class BackupService {
       // 4. Fetch existing cloud URLs so unchanged projects keep their photos
       onProgress(ProgressInfo(operation: 'delta', current: 3, total: 6, currentItem: 'Fetching cloud metadata'));
       final existingPhotoUrls = <String, String?>{};
+      final existingPdfUrls = <String, String?>{};
+      final existingPdfPageIndex = <String, int?>{};
+      final existingPdfPageCount = <String, int?>{};
+      final existingPdfPages = <String, List<int>?>{};
       try {
         final cloudData = await _firestoreService.fetchAllMetadata();
         for (final p in cloudData.projects) {
           existingPhotoUrls[p.id] = p.photoStorageUrl;
+          existingPdfUrls[p.id] = p.pdfStorageUrl;
+          existingPdfPageIndex[p.id] = p.pdfPageIndex;
+          existingPdfPageCount[p.id] = p.pdfPageCount;
+          existingPdfPages[p.id] = p.pdfPages;
         }
         BackupLogger.info('Fetched ${existingPhotoUrls.length} existing photo URLs from cloud');
       } catch (e) {
         BackupLogger.warning('Could not fetch existing cloud metadata: $e');
       }
 
-      // 5. Build metadata — upload ONLY changed image projects
+      // 5. Build metadata — upload ONLY changed image/PDF projects
       onProgress(ProgressInfo(operation: 'delta', current: 4, total: 6, currentItem: 'Uploading changed photos'));
       final projectMetadata = <ProjectMetadata>[];
+      // Changed image/PDF projects whose photo could not be uploaded this run.
+      // Their change marker must survive clearChanges() so the next backup retries.
+      final unresolvedProjectIds = <String>{};
 
       for (final project in projects) {
         final isChanged = changedProjectIds.contains(project.id);
         String? photoUrl = existingPhotoUrls[project.id];
+        // Preserve the raw PDF already in the cloud for unchanged projects.
+        String? pdfUrl = existingPdfUrls[project.id];
+        int? pdfPageIndex = existingPdfPageIndex[project.id];
+        int? pdfPageCount = existingPdfPageCount[project.id];
+        List<int>? pdfPages = existingPdfPages[project.id];
 
-        if (isChanged && project.folderItemType == FolderItemType.image) {
+        final isPdf = project.folderItemType == FolderItemType.pdf;
+        final carriesPhoto =
+            project.folderItemType == FolderItemType.image || isPdf;
+
+        if (isChanged && carriesPhoto) {
           final folderItem = folderItems.values.firstWhere(
             (item) => item.projectId == project.id,
             orElse: () => FolderItem(id: '', name: '', type: FolderItemType.image, createdAt: DateTime.now()),
           );
+          var uploaded = false;
           if (folderItem.imagePath != null) {
             final file = File(folderItem.imagePath!);
             if (await file.exists()) {
@@ -594,10 +722,46 @@ class BackupService {
                   projectId: project.id,
                   onProgress: (_) {},
                 );
+                uploaded = photoUrl.isNotEmpty;
               } catch (e) {
                 BackupLogger.warning('Delta: photo upload failed for ${project.id}: $e');
               }
             }
+          }
+
+          // For changed PDF projects also upload the raw (uncompressed) source.
+          if (isPdf) {
+            final data = await _localStorage.loadProject(project.id);
+            pdfPageIndex = data?.project.pdfPageIndex;
+            pdfPageCount = data?.project.pdfPageCount;
+            pdfPages = data?.project.pdfPages;
+            final pdfPath = data?.project.pdfPath;
+            var pdfUploaded = false;
+            if (pdfPath != null) {
+              final pdfFile = File(pdfPath);
+              if (await pdfFile.exists()) {
+                try {
+                  BackupLogger.info('Delta: uploading raw PDF for changed project ${project.id}');
+                  pdfUrl = await _storageService.uploadPdf(
+                    file: pdfFile,
+                    projectId: project.id,
+                    onProgress: (_) {},
+                  );
+                  pdfUploaded = pdfUrl.isNotEmpty;
+                } catch (e) {
+                  BackupLogger.warning('Delta: raw PDF upload failed for ${project.id}: $e');
+                }
+              }
+            }
+            if (!pdfUploaded && (pdfUrl == null || pdfUrl.isEmpty)) {
+              unresolvedProjectIds.add(project.id);
+            }
+          }
+
+          // If we still have no usable photo URL for a visual project, keep it
+          // marked as changed so the content is retried instead of lost.
+          if (!uploaded && (photoUrl == null || photoUrl.isEmpty)) {
+            unresolvedProjectIds.add(project.id);
           }
         }
 
@@ -609,6 +773,10 @@ class BackupService {
           createdAt: project.createdAt,
           lastModified: isChanged ? DateTime.now() : null,
           annotationCount: allAnnotations.where((a) => annotationProjectMap[a.id] == project.id).length,
+          pdfStorageUrl: pdfUrl,
+          pdfPageIndex: pdfPageIndex,
+          pdfPageCount: pdfPageCount,
+          pdfPages: pdfPages,
           folderItemId: project.folderItemId,
           parentId: project.parentId,
           childIds: project.childIds,
@@ -671,6 +839,21 @@ class BackupService {
 
       await _deltaSyncManager.updateLastSyncTime(DateTime.now());
       await _deltaSyncManager.clearChanges();
+
+      // Re-queue visual projects whose photo could not be uploaded so their
+      // content is retried on the next scheduled/exit backup (not just the name).
+      if (unresolvedProjectIds.isNotEmpty) {
+        BackupLogger.warning(
+          'Delta: ${unresolvedProjectIds.length} project(s) had no uploaded photo; re-marking for retry',
+          report: false,
+        );
+        for (final id in unresolvedProjectIds) {
+          await _deltaSyncManager.markChanged(
+            dataType: DataType.project,
+            itemId: id,
+          );
+        }
+      }
 
       onProgress(ProgressInfo(operation: 'delta', current: 6, total: 6, currentItem: 'Complete'));
 

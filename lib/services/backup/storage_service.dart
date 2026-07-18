@@ -121,6 +121,85 @@ class StorageService {
     );
   }
 
+  /// Upload the raw (uncompressed) source PDF for a project.
+  ///
+  /// Unlike [uploadPhoto], the file is uploaded byte-for-byte (no JPEG
+  /// re-encoding) so the user's original PDF is preserved in the cloud.
+  Future<String> uploadPdf({
+    required File file,
+    required String projectId,
+    required ProgressCallback onProgress,
+  }) async {
+    if (_userId == null) {
+      throw Exception('User not authenticated');
+    }
+
+    BackupLogger.info('Uploading raw PDF for project: $projectId');
+    return await _retryHandler.execute(
+      operation: () async {
+        // Stored under the already-permitted photos path (different extension)
+        // so no extra Storage security rule is required.
+        final storagePath = 'users/$_userId/photos/$projectId.pdf';
+        final downloadUrl = await _chunkUploader.uploadInChunks(
+          file: file,
+          storagePath: storagePath,
+          onProgress: onProgress,
+        );
+        BackupLogger.info('Raw PDF uploaded successfully: $downloadUrl');
+        return downloadUrl;
+      },
+      operationName: 'uploadPdf',
+    );
+  }
+
+  /// Download the raw source PDF — tries the deterministic path first, then the
+  /// stored download URL. Returns null when no PDF is available.
+  Future<File?> downloadPdfResilient({
+    required String projectId,
+    required String localPath,
+    String? storageUrl,
+  }) async {
+    final userId = _userId;
+    if (userId != null) {
+      final file = await _tryDownloadFromRef(
+        _storage.ref('users/$userId/photos/$projectId.pdf'),
+        localPath,
+      );
+      if (file != null) {
+        BackupLogger.info('Downloaded PDF via path for $projectId');
+        return file;
+      }
+    }
+
+    if (storageUrl != null && storageUrl.isNotEmpty) {
+      try {
+        final ref = _storage.refFromURL(storageUrl);
+        final file = await _tryDownloadFromRef(ref, localPath);
+        if (file != null) {
+          BackupLogger.info('Downloaded PDF via URL for $projectId');
+          return file;
+        }
+      } catch (e) {
+        if (!isBenignStorageError(e)) {
+          BackupLogger.warning('PDF URL download failed ($projectId): $e',
+              report: false);
+        }
+      }
+    }
+
+    return null;
+  }
+
+  /// Delete the raw PDF for a project (best effort).
+  Future<void> deletePdfByPath(String userId, String projectId) async {
+    try {
+      await _storage.ref('users/$userId/photos/$projectId.pdf').delete();
+      BackupLogger.info('Deleted PDF from Storage: $projectId.pdf');
+    } catch (_) {
+      // Missing PDF is not an error.
+    }
+  }
+
   /// Upload multiple photos — individual failures do not abort the batch.
   Future<Map<String, String>> uploadPhotos({
     required List<PhotoUploadTask> tasks,

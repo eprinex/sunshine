@@ -21,6 +21,9 @@ class ProjectItem {
   final String? pdfPath;
   final int? pdfPageIndex;
   final int? pdfPageCount;
+  // PDF page indices included in this project. Empty/null = single page
+  // ([pdfPageIndex]). Used for multi-page PDF projects (page navigation).
+  final List<int>? pdfPages;
 
   const ProjectItem({
     required this.id,
@@ -32,7 +35,14 @@ class ProjectItem {
     this.pdfPath,
     this.pdfPageIndex,
     this.pdfPageCount,
+    this.pdfPages,
   });
+
+  /// Effective ordered list of PDF page indices for this project.
+  List<int> get effectivePdfPages {
+    if (pdfPages != null && pdfPages!.isNotEmpty) return pdfPages!;
+    return [pdfPageIndex ?? 0];
+  }
 }
 
 enum ProjectType { image, canvas, pdf }
@@ -78,6 +88,7 @@ class AnnotationStorageService {
         if (project.pdfPath != null) 'pdfPath': project.pdfPath,
         if (project.pdfPageIndex != null) 'pdfPageIndex': project.pdfPageIndex,
         if (project.pdfPageCount != null) 'pdfPageCount': project.pdfPageCount,
+        if (project.pdfPages != null) 'pdfPages': project.pdfPages,
       },
       'annotations': annotations.map((a) => a.toJson()).toList(),
       'editLocked': locked,
@@ -187,6 +198,9 @@ class AnnotationStorageService {
         pdfPath: projectData['pdfPath'] as String?,
         pdfPageIndex: projectData['pdfPageIndex'] as int?,
         pdfPageCount: projectData['pdfPageCount'] as int?,
+        pdfPages: (projectData['pdfPages'] as List?)
+            ?.map((e) => (e as num).toInt())
+            .toList(),
       );
       
       final annotationsData = data['annotations'] as List;
@@ -267,6 +281,9 @@ class AnnotationStorageService {
             pdfPath: projectData['pdfPath'] as String?,
             pdfPageIndex: projectData['pdfPageIndex'] as int?,
             pdfPageCount: projectData['pdfPageCount'] as int?,
+            pdfPages: (projectData['pdfPages'] as List?)
+                ?.map((e) => (e as num).toInt())
+                .toList(),
           ));
         } catch (e) {
           BackupLogger.error('Error reading project file ${file.path}', e);

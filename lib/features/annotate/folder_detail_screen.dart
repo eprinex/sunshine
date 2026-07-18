@@ -412,36 +412,46 @@ class _FolderDetailScreenState extends ConsumerState<FolderDetailScreen> {
 
     var pageIndex = 0;
     var pageCount = 1;
+    List<int>? pages; // null/single = one page; multiple = all pages
     try {
       pageCount = await PdfPageRenderer.countPages(pdfFile);
       if (!mounted) return;
       if (pageCount > 1) {
+        // Returns page index (0-based) for single page, or -1 for "all pages".
         final selected = await showDialog<int>(
           context: context,
           builder: (ctx) {
             var current = 0;
+            var allPages = true;
             return StatefulBuilder(
               builder: (ctx, setLocal) => AlertDialog(
                 title: const Text('Sayfa seç'),
                 content: Column(
                   mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      'Bu PDF $pageCount sayfa. Ölçüm tek sayfa üzerinde yapılır.',
+                    Text('Bu PDF $pageCount sayfa.'),
+                    const SizedBox(height: 8),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      value: allPages,
+                      onChanged: (v) => setLocal(() => allPages = v),
+                      title: const Text('Tüm sayfaları ekle (tek PDF)'),
+                      subtitle: const Text('Kapalıysa tek sayfa seçilir'),
                     ),
-                    const SizedBox(height: 12),
-                    DropdownButton<int>(
-                      value: current,
-                      isExpanded: true,
-                      items: [
-                        for (var i = 0; i < pageCount; i++)
-                          DropdownMenuItem(
-                            value: i,
-                            child: Text('Sayfa ${i + 1}'),
-                          ),
-                      ],
-                      onChanged: (v) => setLocal(() => current = v ?? 0),
-                    ),
+                    if (!allPages)
+                      DropdownButton<int>(
+                        value: current,
+                        isExpanded: true,
+                        items: [
+                          for (var i = 0; i < pageCount; i++)
+                            DropdownMenuItem(
+                              value: i,
+                              child: Text('Sayfa ${i + 1}'),
+                            ),
+                        ],
+                        onChanged: (v) => setLocal(() => current = v ?? 0),
+                      ),
                   ],
                 ),
                 actions: [
@@ -450,7 +460,8 @@ class _FolderDetailScreenState extends ConsumerState<FolderDetailScreen> {
                     child: const Text('İptal'),
                   ),
                   FilledButton(
-                    onPressed: () => Navigator.pop(ctx, current),
+                    onPressed: () =>
+                        Navigator.pop(ctx, allPages ? -1 : current),
                     child: const Text('Devam'),
                   ),
                 ],
@@ -459,7 +470,12 @@ class _FolderDetailScreenState extends ConsumerState<FolderDetailScreen> {
           },
         );
         if (selected == null) return;
-        pageIndex = selected;
+        if (selected == -1) {
+          pages = List<int>.generate(pageCount, (i) => i);
+          pageIndex = 0;
+        } else {
+          pageIndex = selected;
+        }
       }
     } catch (e) {
       if (!mounted) return;
@@ -515,6 +531,7 @@ class _FolderDetailScreenState extends ConsumerState<FolderDetailScreen> {
         pdfFile: pdfFile,
         pageIndex: pageIndex,
         pageCount: pageCount,
+        pages: pages,
       );
       if (mounted) Navigator.pop(context); // loading
       await _refresh();

@@ -9,6 +9,7 @@ import 'package:sunshine_life_hub/features/annotate/annotate_controller.dart';
 import 'package:sunshine_life_hub/features/annotate/annotation_model.dart';
 import 'package:sunshine_life_hub/features/annotate/annotation_storage_service.dart';
 import 'package:sunshine_life_hub/features/annotate/interactive_painter.dart';
+import 'package:sunshine_life_hub/features/annotate/services/pdf_page_renderer.dart';
 import 'package:sunshine_life_hub/core/units/units.dart';
 import 'package:sunshine_life_hub/features/annotate/grid_painter.dart';
 import 'package:sunshine_life_hub/features/annotate/annotation_settings_dialog.dart';
@@ -72,6 +73,14 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
   ui.Image? _uiImage;
   Offset? _currentTouchPosition;
   String? _fittedTeamCanvasProjectId;
+  // Rendered page images for multi-page PDF projects: pdfPageIndex -> local path.
+  final Map<int, String> _pageImageCache = {};
+  bool _renderingPage = false;
+
+  /// Ordered PDF page indices for this project (single entry for non-multi-page).
+  List<int> get _pdfPages => widget.projectItem.type == ProjectType.pdf
+      ? widget.projectItem.effectivePdfPages
+      : const [0];
 
   bool get _useTeamSharedSheet =>
       widget.projectItem.type == ProjectType.canvas;
@@ -140,12 +149,127 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
       } else {
         _image = File(path);
         _imageUrl = null;
+        // Seed the page cache with the pre-rendered first page so navigating
+        // back to it does not require re-rendering from the PDF.
+        if (widget.projectItem.type == ProjectType.pdf) {
+          _pageImageCache[widget.projectItem.pdfPageIndex ??
+              (_pdfPages.isNotEmpty ? _pdfPages.first : 0)] = path;
+        }
       }
       _loadImageSize();
     } else {
       _image = null;
       _imageUrl = null;
     }
+  }
+
+  /// Loads/renders the background image for [pageIndex] of a PDF project and
+  /// swaps it in. Pages are rendered lazily from the raw PDF and cached.
+  Future<void> _loadPageImage(int pageIndex) async {
+    final item = widget.projectItem;
+    if (item.type != ProjectType.pdf) return;
+
+    String? path = _pageImageCache[pageIndex];
+    if (path == null) {
+      final pdfPath = item.pdfPath;
+      if (pdfPath == null) return;
+      final pdfFile = File(pdfPath);
+      if (!await pdfFile.exists()) return;
+      if (_renderingPage) return;
+      if (mounted) setState(() => _renderingPage = true);
+      try {
+        final render = await PdfPageRenderer.renderPage(
+          pdfFile: pdfFile,
+          pageIndex: pageIndex,
+          knownPageCount: item.pdfPageCount,
+          copySource: false,
+        );
+        path = render.imagePath;
+        _pageImageCache[pageIndex] = path;
+      } catch (e) {
+        debugPrint('PDF page render failed (page $pageIndex): $e');
+      } finally {
+        if (mounted) setState(() => _renderingPage = false);
+      }
+    }
+    if (path == null || !mounted) return;
+    final previous = _uiImage;
+    setState(() {
+      _image = File(path!);
+      _imageUrl = null;
+      _imageSize = null;
+      _uiImage = null;
+    });
+    previous?.dispose();
+    await _loadImageSize();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _updateImageBounds());
+  }
+
+  Widget _buildPdfPageBar(AnnotateState state) {
+    final pages = _pdfPages;
+    if (widget.projectItem.type != ProjectType.pdf || pages.length <= 1) {
+      return const SizedBox.shrink();
+    }
+    var pos = pages.indexOf(state.currentPageIndex);
+    if (pos < 0) pos = 0;
+    final canPrev = pos > 0 && !_renderingPage;
+    final canNext = pos < pages.length - 1 && !_renderingPage;
+    final ctrl = ref.read(annotateControllerProvider.notifier);
+
+    return Positioned(
+      top: 12,
+      left: 0,
+      right: 0,
+      child: Center(
+        child: Material(
+          color: Colors.black.withValues(alpha: 0.6),
+          borderRadius: BorderRadius.circular(24),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  tooltip: 'Önceki sayfa',
+                  color: Colors.white,
+                  disabledColor: Colors.white24,
+                  icon: const Icon(Icons.chevron_left),
+                  onPressed:
+                      canPrev ? () => ctrl.setCurrentPage(pages[pos - 1]) : null,
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: _renderingPage
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : Text(
+                          'Sayfa ${pos + 1} / ${pages.length}',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                ),
+                IconButton(
+                  tooltip: 'Sonraki sayfa',
+                  color: Colors.white,
+                  disabledColor: Colors.white24,
+                  icon: const Icon(Icons.chevron_right),
+                  onPressed:
+                      canNext ? () => ctrl.setCurrentPage(pages[pos + 1]) : null,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _loadImageSize() async {
@@ -262,7 +386,8 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
     // Check for handle interaction — only in selection/pan mode (DrawTool.none) and if not locked
     if (state.tool == DrawTool.none && !_interactionLocked) {
       final activeAnnotations = state.annotations
-          .where((a) => a.deletedAt == null)
+          .where((a) =>
+              a.deletedAt == null && a.pageIndex == state.currentPageIndex)
           .toList();
       for (final a in activeAnnotations.reversed) {
         // Only allow handle interaction on already-selected annotation, and not if it's locked
@@ -588,7 +713,8 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
     final annotationPos = _screenToAnnotation(details.localPosition, state);
 
     final activeAnnotations = state.annotations
-        .where((a) => a.deletedAt == null)
+        .where((a) =>
+            a.deletedAt == null && a.pageIndex == state.currentPageIndex)
         .toList();
 
     // Check if tapping a handle on any annotation
@@ -644,9 +770,10 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
       }
     }
 
-    // Check if tapping any annotation to select it
+    // Check if tapping any annotation to select it (current page only)
     Annotation? tapped;
     for (final a in state.annotations.reversed) {
+      if (a.pageIndex != state.currentPageIndex) continue;
       if (_isTapOnAnnotation(details.localPosition, a, state.zoom)) {
         tapped = a;
         break;
@@ -1190,6 +1317,15 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
         _promptCalibration(next);
       }
     });
+    // React to PDF page switches by swapping the background image.
+    ref.listen<int>(
+      annotateControllerProvider.select((s) => s.currentPageIndex),
+      (prev, next) {
+        if (prev != null && prev != next) {
+          _loadPageImage(next);
+        }
+      },
+    );
     final isConnected = ref.watch(connectionStatusProvider);
 
     return Scaffold(
@@ -1442,6 +1578,7 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
                     zoom: state.zoom,
                     imageBounds: _coordImageBounds,
                     imageSize: _coordImageSize,
+                    currentPageIndex: state.currentPageIndex,
                   ),
                 ),
               ),
@@ -1460,10 +1597,14 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
             zoom: state.zoom,
             imageBounds: _coordImageBounds,
             imageSize: _coordImageSize,
-            annotations: state.annotations,
+            annotations: state.annotations
+                .where((a) => a.pageIndex == state.currentPageIndex)
+                .toList(),
             showGrid: state.showGrid || widget.projectItem.type == ProjectType.canvas,
             gridStep: 32,
           ),
+        // PDF page navigation bar (multi-page projects only)
+        _buildPdfPageBar(state),
         // Mini Toolbar - collapsed state with sun + last tool
         if (!state.toolbarExpanded && state.inProgress == null)
           Positioned(
