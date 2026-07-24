@@ -24,6 +24,8 @@ import 'package:sunshine_life_hub/services/notifications/chat_notification_liste
 import 'package:sunshine_life_hub/services/notifications/notification_inbox.dart';
 import 'package:sunshine_life_hub/services/updates/app_update_service.dart';
 import 'package:sunshine_life_hub/features/documents/services/external_file_import_service.dart';
+import 'package:sunshine_life_hub/services/home_widget/app_home_widget_service.dart';
+import 'package:home_widget/home_widget.dart';
 
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/services.dart';
@@ -102,12 +104,45 @@ class AppRoot extends ConsumerStatefulWidget {
 
 class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
   StreamSubscription<List<ExternalImportFile>>? _externalImportSubscription;
+  StreamSubscription? _homeWidgetSubscription;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _listenForExternalFiles();
+    unawaited(_initHomeWidget());
+  }
+
+  Future<void> _initHomeWidget() async {
+    await AppHomeWidgetService.init();
+    if (!mounted) return;
+    try {
+      final initial = await HomeWidget.initiallyLaunchedFromHomeWidget();
+      _handleHomeWidgetUri(initial);
+      _homeWidgetSubscription = HomeWidget.widgetClicked.listen(_handleHomeWidgetUri);
+    } catch (e) {
+      debugPrint('Home widget listener failed: $e');
+    }
+  }
+
+  void _handleHomeWidgetUri(Uri? uri) {
+    final route = AppHomeWidgetService.routeFromUri(uri);
+    if (route == null || !mounted) return;
+    // Persist so splash/auth can re-apply after they navigate to `/`.
+    AppHomeWidgetService.rememberRoute(route);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final location = ref.read(routerProvider).routerDelegate.currentConfiguration.uri.path;
+      // Splash / auth still own navigation; apply later via consumePendingRoute.
+      if (location == '/splash' ||
+          location == '/cloud-auth' ||
+          location == '/onboarding') {
+        return;
+      }
+      AppHomeWidgetService.consumePendingRoute();
+      ref.read(routerProvider).go(route);
+    });
   }
 
   Future<void> _listenForExternalFiles() async {
@@ -127,6 +162,7 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
   @override
   void dispose() {
     _externalImportSubscription?.cancel();
+    _homeWidgetSubscription?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }

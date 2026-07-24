@@ -3,6 +3,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <!-- For Android 13+ media access (image picker) -->
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <!-- For older Android versions -->
@@ -54,7 +56,25 @@
                 <data android:scheme="file" android:mimeType="application/pdf" />
                 <data android:scheme="file" android:mimeType="image/*" />
             </intent-filter>
+            <!-- Ana ekran widget derin bağlantıları -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="sunshine" />
+            </intent-filter>
         </activity>
+        <receiver
+            android:name=".SunshineQuickActionsWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/sunshine_widget_info" />
+        </receiver>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

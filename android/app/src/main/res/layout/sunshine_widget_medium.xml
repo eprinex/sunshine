@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/sunshine_widget_bg"
+    android:orientation="vertical"
+    android:padding="10dp">
+
+    <TextView
+        android:id="@+id/widget_title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Sunshine"
+        android:textColor="#F59E0B"
+        android:textSize="14sp"
+        android:textStyle="bold" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="8dp"
+        android:layout_weight="1"
+        android:orientation="horizontal">
+
+        <LinearLayout
+            android:id="@+id/btn_team"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginEnd="4dp"
+            android:layout_weight="1"
+            android:background="@drawable/sunshine_widget_btn"
+            android:gravity="center"
+            android:orientation="vertical">
+
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="👥" android:textSize="18sp" />
+            <TextView android:id="@+id/btn_team_label" android:layout_width="wrap_content" android:layout_height="wrap_content" android:gravity="center" android:text="Takıma gir" android:textColor="#FFFFFF" android:textSize="11sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/btn_measure"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginHorizontal="2dp"
+            android:layout_weight="1"
+            android:background="@drawable/sunshine_widget_btn"
+            android:gravity="center"
+            android:orientation="vertical">
+
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="📐" android:textSize="18sp" />
+            <TextView android:id="@+id/btn_measure_label" android:layout_width="wrap_content" android:layout_height="wrap_content" android:gravity="center" android:text="Ölçüm" android:textColor="#FFFFFF" android:textSize="11sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/btn_notes"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginHorizontal="2dp"
+            android:layout_weight="1"
+            android:background="@drawable/sunshine_widget_btn"
+            android:gravity="center"
+            android:orientation="vertical">
+
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="📝" android:textSize="18sp" />
+            <TextView android:id="@+id/btn_notes_label" android:layout_width="wrap_content" android:layout_height="wrap_content" android:gravity="center" android:text="Notlar" android:textColor="#FFFFFF" android:textSize="11sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/btn_friends"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginHorizontal="2dp"
+            android:layout_weight="1"
+            android:background="@drawable/sunshine_widget_btn"
+            android:gravity="center"
+            android:orientation="vertical">
+
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="🤝" android:textSize="18sp" />
+            <TextView android:id="@+id/btn_friends_label" android:layout_width="wrap_content" android:layout_height="wrap_content" android:gravity="center" android:text="Arkadaşlar" android:textColor="#FFFFFF" android:textSize="11sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/btn_games"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginStart="4dp"
+            android:layout_weight="1"
+            android:background="@drawable/sunshine_widget_btn"
+            android:gravity="center"
+            android:orientation="vertical">
+
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="🎮" android:textSize="18sp" />
+            <TextView android:id="@+id/btn_games_label" android:layout_width="wrap_content" android:layout_height="wrap_content" android:gravity="center" android:text="Oyunlar" android:textColor="#FFFFFF" android:textSize="11sp" />
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>

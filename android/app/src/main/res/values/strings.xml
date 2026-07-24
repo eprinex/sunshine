@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">SunDraw</string>
+    <string name="widget_description">Hızlı işlemler: takım, ölçüm ve notlar</string>
+    <string name="widget_name">Sunshine Hızlı İşlemler</string>
+</resources>

@@ -3,6 +3,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:sunshine_life_hub/features/annotate/annotation_model.dart';
 import 'package:sunshine_life_hub/features/annotate/folder_model.dart';
 import 'package:sunshine_life_hub/features/annotate/folder_storage_service.dart';
 import 'package:sunshine_life_hub/features/annotate/annotation_storage_service.dart';
@@ -12,6 +13,7 @@ import 'package:sunshine_life_hub/features/annotate/services/project_share_servi
 import 'package:sunshine_life_hub/features/annotate/services/pdf_page_renderer.dart';
 import 'package:sunshine_life_hub/features/documents/services/document_share_service.dart';
 import 'package:sunshine_life_hub/core/theme/accent_controller.dart';
+import 'package:sunshine_life_hub/widgets/project_thumbnail.dart';
 
 class FolderDetailScreen extends ConsumerStatefulWidget {
   final String? folderId; // null = root
@@ -27,6 +29,7 @@ class _FolderDetailScreenState extends ConsumerState<FolderDetailScreen> {
   final AnnotationStorageService _storage = AnnotationStorageService();
   Map<String, FolderItem> _items = {};
   Map<String, int> _measurementCache = {};
+  Map<String, List<Annotation>> _annotationCache = {};
   bool _loading = false;
 
   @override
@@ -49,6 +52,7 @@ class _FolderDetailScreenState extends ConsumerState<FolderDetailScreen> {
 
       // Load measurement counts in background with error handling
       final measurementCache = <String, int>{};
+      final annotationCache = <String, List<Annotation>>{};
       final futures = <Future<void>>[];
 
       for (final item in items.values) {
@@ -58,8 +62,11 @@ class _FolderDetailScreenState extends ConsumerState<FolderDetailScreen> {
                 .loadProject(item.projectId!)
                 .then((loaded) {
                   if (loaded != null) {
-                    measurementCache[item.projectId!] =
-                        loaded.annotations.length;
+                    final anns = loaded.annotations
+                        .where((a) => a.deletedAt == null)
+                        .toList();
+                    measurementCache[item.projectId!] = anns.length;
+                    annotationCache[item.projectId!] = anns;
                   }
                 })
                 .catchError((e) {
@@ -77,6 +84,7 @@ class _FolderDetailScreenState extends ConsumerState<FolderDetailScreen> {
         setState(() {
           _items = items;
           _measurementCache = measurementCache;
+          _annotationCache = annotationCache;
           _loading = false;
         });
       }
@@ -272,6 +280,7 @@ class _FolderDetailScreenState extends ConsumerState<FolderDetailScreen> {
                           item: item,
                           allItems: _items,
                           measurementCache: _measurementCache,
+                          annotationCache: _annotationCache,
                           onTap: () => _openItem(item),
                           onRefresh: _refresh,
                         );
@@ -751,6 +760,7 @@ class _ProjectCard extends ConsumerStatefulWidget {
   final VoidCallback onTap;
   final Map<String, FolderItem> allItems;
   final Map<String, int> measurementCache;
+  final Map<String, List<Annotation>> annotationCache;
   final VoidCallback onRefresh;
 
   const _ProjectCard({
@@ -758,6 +768,7 @@ class _ProjectCard extends ConsumerStatefulWidget {
     required this.onTap,
     required this.allItems,
     required this.measurementCache,
+    required this.annotationCache,
     required this.onRefresh,
   });
 
@@ -1266,7 +1277,6 @@ class _ProjectCardState extends ConsumerState<_ProjectCard> {
       measurementCache: widget.measurementCache,
     );
     final measurementCount = stats['measurements'] ?? 0;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final accent = ref.watch(accentControllerProvider);
     final folderColor = widget.item.colorValue != null
         ? Color(widget.item.colorValue!)
@@ -1282,25 +1292,17 @@ class _ProjectCardState extends ConsumerState<_ProjectCard> {
         borderRadius: BorderRadius.circular(12),
         child: Stack(
           children: [
-            // --- Image / PDF thumbnail ---
-            if ((widget.item.type == FolderItemType.image ||
-                    widget.item.type == FolderItemType.pdf) &&
-                widget.item.thumbnailPath != null)
+            // --- Image / PDF / canvas thumbnail with measurement overlay ---
+            if (widget.item.type != FolderItemType.folder)
               Positioned.fill(
-                child: Image.file(
-                  File(widget.item.thumbnailPath!),
-                  fit: BoxFit.cover,
-                  errorBuilder: (_, __, ___) => const SizedBox(),
-                ),
-              ),
-            // --- Canvas grid preview ---
-            if (widget.item.type == FolderItemType.canvas)
-              Positioned.fill(
-                child: CustomPaint(
-                  painter: _GridPreviewPainter(
-                    isDark: isDark,
-                    accent: folderColor,
-                  ),
+                child: ProjectThumbnail.personal(
+                  type: widget.item.type,
+                  imagePath: widget.item.thumbnailPath ?? widget.item.imagePath,
+                  annotations: widget.item.projectId != null
+                      ? widget.annotationCache[widget.item.projectId!]
+                      : null,
+                  accent: folderColor,
+                  borderRadius: BorderRadius.zero,
                 ),
               ),
             // --- Folder gradient background ---
@@ -1319,10 +1321,8 @@ class _ProjectCardState extends ConsumerState<_ProjectCard> {
                   ),
                 ),
               ),
-            // Gradient overlay for image/PDF text visibility
-            if ((widget.item.type == FolderItemType.image ||
-                    widget.item.type == FolderItemType.pdf) &&
-                widget.item.thumbnailPath != null)
+            // Gradient overlay for text visibility
+            if (widget.item.type != FolderItemType.folder)
               Positioned.fill(
                 child: Container(
                   decoration: BoxDecoration(
@@ -1456,46 +1456,6 @@ class _ProjectCardState extends ConsumerState<_ProjectCard> {
       ),
     );
   }
-}
-
-/// Mini grid painter for canvas preview in cards
-class _GridPreviewPainter extends CustomPainter {
-  final bool isDark;
-  final Color accent;
-  const _GridPreviewPainter({required this.isDark, required this.accent});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final bg = isDark ? const Color(0xFF1A1A2E) : const Color(0xFFF0F4FF);
-    canvas.drawRect(
-      Rect.fromLTWH(0, 0, size.width, size.height),
-      Paint()..color = bg,
-    );
-
-    final Color line = isDark
-        ? const Color(0xFF2D2D4A)
-        : const Color(0xFFCDD5F0);
-    final paint = Paint()
-      ..color = line
-      ..strokeWidth = 0.7;
-    const step = 14.0;
-    for (double x = 0; x < size.width; x += step) {
-      canvas.drawLine(Offset(x, 0), Offset(x, size.height), paint);
-    }
-    for (double y = 0; y < size.height; y += step) {
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), paint);
-    }
-    // Accent corner decoration
-    final accentPaint = Paint()
-      ..color = accent.withValues(alpha: 0.3)
-      ..strokeWidth = 2;
-    canvas.drawLine(const Offset(0, 0), const Offset(30, 0), accentPaint);
-    canvas.drawLine(const Offset(0, 0), const Offset(0, 30), accentPaint);
-  }
-
-  @override
-  bool shouldRepaint(covariant _GridPreviewPainter old) =>
-      old.isDark != isDark || old.accent != accent;
 }
 
 class _AddCard extends StatelessWidget {

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:sunshine_life_hub/features/team_collab/models/team_model.dart';
+import 'package:sunshine_life_hub/features/team_collab/models/team_folder_item.dart';
 
 class TeamFolderCreateInput {
   final String name;
@@ -242,6 +243,130 @@ Future<TeamProjectCreateInput?> showCreateTeamProjectDialog(
           ),
         ],
       ),
+    ),
+  );
+}
+
+/// Result of [showTeamFolderDestinationDialog].
+/// Dialog cancel returns `null`; selecting root returns a result with
+/// `folderId == null`.
+class TeamFolderDestination {
+  final String? folderId;
+  const TeamFolderDestination(this.folderId);
+}
+
+/// Picks a destination folder within the same team (null folderId = team root).
+/// [excludeFolderIds] prevents choosing the item itself or its descendants
+/// when moving/copying a folder.
+Future<TeamFolderDestination?> showTeamFolderDestinationDialog(
+  BuildContext context, {
+  required List<TeamFolderItem> allItems,
+  required String title,
+  String? currentParentId,
+  Set<String> excludeFolderIds = const {},
+}) {
+  final folders = allItems
+      .where(
+        (i) =>
+            i.isFolder &&
+            !i.isTrashed &&
+            !excludeFolderIds.contains(i.id),
+      )
+      .toList()
+    ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+
+  String pathLabel(TeamFolderItem folder) {
+    final parts = <String>[folder.name];
+    var parent = folder.parentId;
+    var guard = 0;
+    final byId = {for (final i in allItems) i.id: i};
+    while (parent != null && guard++ < 32) {
+      final p = byId[parent];
+      if (p == null) break;
+      parts.insert(0, p.name);
+      parent = p.parentId;
+    }
+    return parts.join(' / ');
+  }
+
+  return showDialog<TeamFolderDestination>(
+    context: context,
+    builder: (ctx) => SimpleDialog(
+      title: Text(title),
+      children: [
+        SimpleDialogOption(
+          onPressed: () =>
+              Navigator.pop(ctx, const TeamFolderDestination(null)),
+          child: Row(
+            children: [
+              Icon(
+                Icons.home_outlined,
+                color: currentParentId == null
+                    ? Theme.of(ctx).colorScheme.primary
+                    : null,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  'Takım kökü',
+                  style: TextStyle(
+                    fontWeight: currentParentId == null
+                        ? FontWeight.w700
+                        : FontWeight.w400,
+                  ),
+                ),
+              ),
+              if (currentParentId == null)
+                Icon(Icons.check, color: Theme.of(ctx).colorScheme.primary),
+            ],
+          ),
+        ),
+        const Divider(height: 1),
+        if (folders.isEmpty)
+          const Padding(
+            padding: EdgeInsets.all(16),
+            child: Text('Başka klasör yok.'),
+          )
+        else
+          ...folders.map((folder) {
+            final selected = folder.id == currentParentId;
+            return SimpleDialogOption(
+              onPressed: () =>
+                  Navigator.pop(ctx, TeamFolderDestination(folder.id)),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.folder_outlined,
+                    color: selected
+                        ? Theme.of(ctx).colorScheme.primary
+                        : (folder.colorValue != null
+                            ? Color(folder.colorValue!)
+                            : null),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      pathLabel(folder),
+                      style: TextStyle(
+                        fontWeight:
+                            selected ? FontWeight.w700 : FontWeight.w400,
+                      ),
+                    ),
+                  ),
+                  if (selected)
+                    Icon(Icons.check, color: Theme.of(ctx).colorScheme.primary),
+                ],
+              ),
+            );
+          }),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+          child: TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('İptal'),
+          ),
+        ),
+      ],
     ),
   );
 }

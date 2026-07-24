@@ -460,6 +460,202 @@ class TeamFolderService {
     await _foldersRef(teamId).doc(itemId).update({'name': name});
   }
 
+  /// Moves [itemId] into [newParentId] (null = team root) within the same team.
+  Future<void> moveItem(
+    String teamId,
+    String itemId, {
+    String? newParentId,
+  }) async {
+    final uid = _currentUid;
+    if (uid == null) throw Exception('Giriş yapılmamış');
+
+    final doc = await _foldersRef(teamId).doc(itemId).get();
+    if (!doc.exists) throw Exception('Öğe bulunamadı');
+    final item = TeamFolderItem.fromFirestore(doc, teamId);
+    if (item.isTrashed) throw Exception('Çöpteki öğe taşınamaz');
+
+    // Same parent — nothing to do.
+    if (item.parentId == newParentId) return;
+
+    // Cannot move a folder into itself or a descendant.
+    if (item.isFolder && newParentId != null) {
+      if (newParentId == itemId) {
+        throw Exception('Klasör kendi içine taşınamaz');
+      }
+      if (await _isDescendant(teamId, ancestorId: itemId, nodeId: newParentId)) {
+        throw Exception('Klasör kendi alt klasörüne taşınamaz');
+      }
+    }
+
+    await _ensureCanCreateInFolder(teamId, newParentId);
+
+    final batch = _firestore.batch();
+    if (item.parentId != null) {
+      batch.update(_foldersRef(teamId).doc(item.parentId!), {
+        'childIds': FieldValue.arrayRemove([itemId]),
+      });
+    }
+    if (newParentId != null) {
+      batch.update(_foldersRef(teamId).doc(newParentId), {
+        'childIds': FieldValue.arrayUnion([itemId]),
+      });
+    }
+    batch.update(_foldersRef(teamId).doc(itemId), {
+      'parentId': newParentId,
+    });
+    await batch.commit();
+  }
+
+  /// Copies [itemId] into [newParentId] (null = team root) within the same team.
+  /// Folders are copied recursively; projects share the same underlying
+  /// Storage files (new Firestore project docs pointing at the same URLs).
+  Future<TeamFolderItem> copyItem(
+    String teamId,
+    String itemId, {
+    String? newParentId,
+  }) async {
+    final uid = _currentUid;
+    if (uid == null) throw Exception('Giriş yapılmamış');
+
+    final doc = await _foldersRef(teamId).doc(itemId).get();
+    if (!doc.exists) throw Exception('Öğe bulunamadı');
+    final item = TeamFolderItem.fromFirestore(doc, teamId);
+    if (item.isTrashed) throw Exception('Çöpteki öğe kopyalanamaz');
+
+    if (item.isFolder && newParentId != null) {
+      if (newParentId == itemId ||
+          await _isDescendant(teamId, ancestorId: itemId, nodeId: newParentId)) {
+        throw Exception('Klasör kendi altına kopyalanamaz');
+      }
+    }
+
+    await _ensureCanCreateInFolder(teamId, newParentId);
+    return _copyItemRecursive(teamId, item, newParentId: newParentId, uid: uid);
+  }
+
+  Future<TeamFolderItem> _copyItemRecursive(
+    String teamId,
+    TeamFolderItem source, {
+    required String? newParentId,
+    required String uid,
+  }) async {
+    if (source.isFolder) {
+      final folderDoc = _foldersRef(teamId).doc();
+      final copy = TeamFolderItem(
+        id: folderDoc.id,
+        teamId: teamId,
+        name: source.name,
+        type: TeamFolderItemType.folder,
+        parentId: newParentId,
+        createdAt: DateTime.now(),
+        createdBy: uid,
+        note: source.note,
+        colorValue: source.colorValue,
+        accessAll: source.accessAll,
+        viewerIds: source.viewerIds,
+        editorIds: source.editorIds,
+        childIds: const [],
+      );
+      await folderDoc.set(copy.toFirestore());
+      if (newParentId != null) {
+        await _foldersRef(teamId).doc(newParentId).update({
+          'childIds': FieldValue.arrayUnion([folderDoc.id]),
+        });
+      }
+
+      // Copy children into the new folder.
+      for (final childId in source.childIds) {
+        final childDoc = await _foldersRef(teamId).doc(childId).get();
+        if (!childDoc.exists) continue;
+        final child = TeamFolderItem.fromFirestore(childDoc, teamId);
+        if (child.isTrashed) continue;
+        await _copyItemRecursive(
+          teamId,
+          child,
+          newParentId: folderDoc.id,
+          uid: uid,
+        );
+      }
+      return copy;
+    }
+
+    // Project: duplicate folder entry + project doc (reuse storage URLs).
+    String? imageUrl = source.imagePath;
+    String? pdfUrl;
+    int? pdfPageIndex;
+    int? pdfPageCount;
+    List<Map<String, dynamic>> annotations = const [];
+    String projectType = source.type.name;
+
+    if (source.projectId != null) {
+      final projectData = await getProject(teamId, source.projectId!);
+      if (projectData != null) {
+        imageUrl = projectData['imagePath'] as String? ?? imageUrl;
+        pdfUrl = projectData['pdfPath'] as String?;
+        pdfPageIndex = (projectData['pdfPageIndex'] as num?)?.toInt();
+        pdfPageCount = (projectData['pdfPageCount'] as num?)?.toInt();
+        final raw = projectData['annotations'] as List<dynamic>? ?? [];
+        annotations = raw.cast<Map<String, dynamic>>();
+        projectType = projectData['type'] as String? ?? projectType;
+      }
+    }
+
+    final projectDoc = _projectsRef(teamId).doc();
+    await projectDoc.set({
+      'name': source.name,
+      'type': projectType,
+      if (imageUrl != null) 'imagePath': imageUrl,
+      if (pdfUrl != null) 'pdfPath': pdfUrl,
+      if (pdfPageIndex != null) 'pdfPageIndex': pdfPageIndex,
+      if (pdfPageCount != null) 'pdfPageCount': pdfPageCount,
+      'createdAt': FieldValue.serverTimestamp(),
+      'createdBy': uid,
+      'annotations': annotations,
+      if (source.projectDate != null)
+        'projectDate': Timestamp.fromDate(source.projectDate!),
+      if (source.projectNote != null) 'projectNote': source.projectNote,
+    });
+
+    final folderDoc = _foldersRef(teamId).doc();
+    final copy = TeamFolderItem(
+      id: folderDoc.id,
+      teamId: teamId,
+      name: source.name,
+      type: source.type,
+      parentId: newParentId,
+      createdAt: DateTime.now(),
+      createdBy: uid,
+      imagePath: imageUrl,
+      projectId: projectDoc.id,
+      projectDate: source.projectDate,
+      projectNote: source.projectNote,
+    );
+    await folderDoc.set(copy.toFirestore());
+    if (newParentId != null) {
+      await _foldersRef(teamId).doc(newParentId).update({
+        'childIds': FieldValue.arrayUnion([folderDoc.id]),
+      });
+    }
+    return copy;
+  }
+
+  Future<bool> _isDescendant(
+    String teamId, {
+    required String ancestorId,
+    required String nodeId,
+  }) async {
+    String? current = nodeId;
+    // Walk parents up to root; if we hit ancestorId, node is under it.
+    for (var i = 0; i < 64 && current != null; i++) {
+      if (current == ancestorId) return true;
+      final doc = await _foldersRef(teamId).doc(current).get();
+      if (!doc.exists) return false;
+      final data = doc.data() as Map<String, dynamic>?;
+      current = data?['parentId'] as String?;
+    }
+    return false;
+  }
+
   Future<void> updateFolderAccess(
     String teamId,
     String itemId, {

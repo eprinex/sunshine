@@ -19,6 +19,7 @@ import 'package:sunshine_life_hub/features/work/controllers/task_controller.dart
 import 'package:sunshine_life_hub/features/work/models/task_item.dart';
 
 import 'package:sunshine_life_hub/features/team_collab/widgets/team_folder_dialogs.dart';
+import 'package:sunshine_life_hub/widgets/project_thumbnail.dart';
 
 class TeamFolderScreen extends ConsumerWidget {
   final String teamId;
@@ -525,14 +526,27 @@ class _FolderItemCard extends ConsumerWidget {
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
       child: ListTile(
-        leading: Container(
-          width: 40,
-          height: 40,
-          decoration: BoxDecoration(
-            color: iconColor.withAlpha(30),
-            borderRadius: BorderRadius.circular(8),
+        leading: ClipRRect(
+          borderRadius: BorderRadius.circular(8),
+          child: SizedBox(
+            width: 40,
+            height: 40,
+            child: item.isProject &&
+                    item.imagePath != null &&
+                    item.imagePath!.isNotEmpty
+                ? ProjectThumbnail(
+                    imagePath: item.imagePath,
+                    isPdf: item.isPdf,
+                    isCanvas: item.isCanvas || item.isCanvas3d,
+                    accent: iconColor,
+                    borderRadius: BorderRadius.circular(8),
+                    fallbackIcon: icon,
+                  )
+                : Container(
+                    color: iconColor.withAlpha(30),
+                    child: Icon(icon, color: iconColor),
+                  ),
           ),
-          child: Icon(icon, color: iconColor),
         ),
         title: Text(item.name),
         subtitle: Text(
@@ -556,6 +570,10 @@ class _FolderItemCard extends ConsumerWidget {
                     _saveToPersonalMeasurements(context);
                   } else if (value == 'copy-team') {
                     _copyToAnotherTeam(context, ref);
+                  } else if (value == 'move') {
+                    _moveOrCopyWithinTeam(context, ref, copy: false);
+                  } else if (value == 'copy') {
+                    _moveOrCopyWithinTeam(context, ref, copy: true);
                   }
                 },
                 itemBuilder: (_) => [
@@ -580,6 +598,14 @@ class _FolderItemCard extends ConsumerWidget {
                       child: Text('Başka takıma kopyala'),
                     ),
                   if (canEdit) ...[
+                    const PopupMenuItem(
+                      value: 'move',
+                      child: Text('Klasöre taşı'),
+                    ),
+                    const PopupMenuItem(
+                      value: 'copy',
+                      child: Text('Klasöre kopyala'),
+                    ),
                     const PopupMenuItem(
                       value: 'rename',
                       child: Text('Yeniden Adlandır'),
@@ -749,6 +775,84 @@ class _FolderItemCard extends ConsumerWidget {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('Dosya kaydedilemedi: $error'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    }
+  }
+
+  Future<void> _moveOrCopyWithinTeam(
+    BuildContext context,
+    WidgetRef ref, {
+    required bool copy,
+  }) async {
+    final allItems = ref.read(teamFolderControllerProvider).allItems;
+    final exclude = <String>{};
+    if (item.isFolder) {
+      exclude.add(item.id);
+      // Exclude descendants so we don't nest a folder under itself.
+      final byId = {for (final i in allItems) i.id: i};
+      void collect(String id) {
+        final node = byId[id];
+        if (node == null) return;
+        for (final childId in node.childIds) {
+          final child = byId[childId];
+          if (child == null || !child.isFolder) continue;
+          if (exclude.add(child.id)) collect(child.id);
+        }
+      }
+
+      collect(item.id);
+    }
+
+    final destination = await showTeamFolderDestinationDialog(
+      context,
+      allItems: allItems,
+      title: copy ? 'Kopyala — hedef klasör' : 'Taşı — hedef klasör',
+      currentParentId: item.parentId,
+      excludeFolderIds: exclude,
+    );
+    if (destination == null) return;
+
+    // Same location — nothing to do for move.
+    if (!copy && destination.folderId == item.parentId) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Öğe zaten bu klasörde.')),
+      );
+      return;
+    }
+
+    try {
+      final notifier = ref.read(teamFolderControllerProvider.notifier);
+      if (copy) {
+        await notifier.copyItem(
+          teamId,
+          item.id,
+          newParentId: destination.folderId,
+        );
+      } else {
+        await notifier.moveItem(
+          teamId,
+          item.id,
+          newParentId: destination.folderId,
+        );
+      }
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            copy
+                ? '"${item.name}" kopyalandı.'
+                : '"${item.name}" taşındı.',
+          ),
+        ),
+      );
+    } catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('${copy ? 'Kopyalanamadı' : 'Taşınamadı'}: $error'),
           backgroundColor: Colors.red,
         ),
       );

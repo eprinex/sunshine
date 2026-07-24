@@ -1,13 +1,15 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:sunshine_life_hub/core/theme/accent_controller.dart';
 import 'package:sunshine_life_hub/core/widgets/app_drawer.dart';
+import 'package:sunshine_life_hub/features/annotate/annotation_model.dart';
 import 'package:sunshine_life_hub/features/annotate/annotate_screen.dart';
 import 'package:sunshine_life_hub/features/annotate/annotation_storage_service.dart';
 import 'package:sunshine_life_hub/features/annotate/folder_detail_screen.dart';
@@ -28,10 +30,13 @@ import 'package:sunshine_life_hub/features/team_collab/models/chat_message.dart'
 import 'package:sunshine_life_hub/features/team_collab/models/team_folder_item.dart';
 import 'package:sunshine_life_hub/features/team_collab/models/team_model.dart';
 import 'package:sunshine_life_hub/features/team_collab/screens/team_dm_chat_screen.dart';
+import 'package:sunshine_life_hub/features/team_collab/screens/team_draw_screen.dart';
 import 'package:sunshine_life_hub/features/team_collab/services/support_ticket_service.dart';
+import 'package:sunshine_life_hub/features/weather/weather_service.dart';
 import 'package:sunshine_life_hub/features/work/controllers/task_controller.dart';
 import 'package:sunshine_life_hub/services/notifications/notification_inbox.dart';
 import 'package:sunshine_life_hub/widgets/app_update_dialog.dart';
+import 'package:sunshine_life_hub/widgets/project_thumbnail.dart';
 
 const _kCardBg = Color(0xFF1E1E1E);
 const _kSearchBg = Color(0xFF2A2A2A);
@@ -52,8 +57,6 @@ Color _tertiaryText(BuildContext context) =>
     _isDark(context) ? Colors.grey[600]! : Colors.grey[500]!;
 Color _outline(BuildContext context) =>
     _isDark(context) ? Colors.white.withValues(alpha: 0.06) : Colors.black.withValues(alpha: 0.06);
-Color _placeholderBackground(BuildContext context) =>
-    _isDark(context) ? const Color(0xFF2A2A2A) : const Color(0xFFE5E7EB);
 
 class NavigationHubScreen extends ConsumerStatefulWidget {
   const NavigationHubScreen({super.key});
@@ -85,6 +88,7 @@ class _NavigationHubScreenState extends ConsumerState<NavigationHubScreen>
   Timer? _searchDebounce;
   List<SupportTicket> _tickets = [];
   StreamSubscription? _ticketsSub;
+  WeatherSnapshot? _weather;
 
   @override
   void initState() {
@@ -92,6 +96,7 @@ class _NavigationHubScreenState extends ConsumerState<NavigationHubScreen>
     WidgetsBinding.instance.addObserver(this);
     _searchController.addListener(_onSearchTextChanged);
     _loadRecent();
+    _loadWeather();
     _ticketsSub = SupportTicketService.instance.watchMyTickets().listen((list) {
       if (mounted) setState(() => _tickets = list);
     });
@@ -266,12 +271,18 @@ class _NavigationHubScreenState extends ConsumerState<NavigationHubScreen>
 
       for (final item in limited) {
         var measurements = 0;
+        var annotations = const <Annotation>[];
         try {
           final loaded = await _annotationStorage.loadProject(item.projectId!);
-          measurements = loaded?.annotations.length ?? 0;
+          annotations = loaded?.annotations ?? const [];
+          measurements = annotations.where((a) => a.deletedAt == null).length;
         } catch (_) {}
         recent.add(
-          _RecentProject(item: item, measurements: measurements),
+          _RecentProject(
+            item: item,
+            measurements: measurements,
+            annotations: annotations,
+          ),
         );
       }
 
@@ -372,6 +383,10 @@ class _NavigationHubScreenState extends ConsumerState<NavigationHubScreen>
                 at: item.createdAt,
                 icon: _folderTypeIcon(item.type),
                 openTab: 'files',
+                folderId: item.isFolder ? item.id : item.parentId,
+                projectId: item.projectId,
+                imagePath: item.imagePath,
+                itemType: item.type,
               ),
             );
           }
@@ -407,9 +422,95 @@ class _NavigationHubScreenState extends ConsumerState<NavigationHubScreen>
 
   String get _greeting {
     final hour = DateTime.now().hour;
-    if (hour < 12) return 'Günaydın 👋';
-    if (hour < 18) return 'İyi günler 👋';
-    return 'İyi akşamlar 👋';
+    if (hour < 12) return 'Günaydın';
+    if (hour < 18) return 'İyi günler';
+    return 'İyi akşamlar';
+  }
+
+  Future<void> _loadWeather() async {
+    final snapshot = await WeatherService.instance.getWeather();
+    if (!mounted) return;
+    setState(() => _weather = snapshot);
+  }
+
+  Future<void> _openTeamProject(_TeamProject project) async {
+    _dismissKeyboard();
+    final item = project.item;
+    final projectId = item.projectId;
+    if (projectId == null) {
+      _go(
+        '/team-collaboration?teamId=${project.teamId}&tab=files'
+        '${item.parentId != null ? '&folderId=${item.parentId}' : ''}',
+      );
+      return;
+    }
+    final teams = ref.read(teamControllerProvider).teams;
+    final team = teams.where((t) => t.id == project.teamId).firstOrNull;
+    if (team != null) {
+      ref.read(teamControllerProvider.notifier).selectTeam(team);
+    }
+    final uid = FirebaseAuth.instance.currentUser?.uid ??
+        ref.read(authProvider).user?.id ??
+        '';
+    final role = team?.getRole(uid) ?? TeamRole.member;
+    if (!mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => TeamDrawScreen(
+          teamId: project.teamId,
+          projectId: projectId,
+          projectName: item.name,
+          imagePath: item.imagePath,
+          role: role,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openTeamActivity(_TeamActivity activity) async {
+    _dismissKeyboard();
+    if (activity.openTab == 'chat') {
+      _go('/team-collaboration?teamId=${activity.teamId}&tab=chat');
+      return;
+    }
+
+    final projectId = activity.projectId;
+    if (projectId != null &&
+        activity.itemType != null &&
+        activity.itemType != TeamFolderItemType.folder) {
+      final teams = ref.read(teamControllerProvider).teams;
+      final team = teams.where((t) => t.id == activity.teamId).firstOrNull;
+      if (team != null) {
+        ref.read(teamControllerProvider.notifier).selectTeam(team);
+      }
+      final uid = FirebaseAuth.instance.currentUser?.uid ??
+          ref.read(authProvider).user?.id ??
+          '';
+      final role = team?.getRole(uid) ?? TeamRole.member;
+      if (!mounted) return;
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => TeamDrawScreen(
+            teamId: activity.teamId,
+            projectId: projectId,
+            projectName: activity.title,
+            imagePath: activity.imagePath,
+            role: role,
+          ),
+        ),
+      );
+      return;
+    }
+
+    final params = <String, String>{
+      'teamId': activity.teamId,
+      'tab': 'files',
+    };
+    final folderId = activity.folderId;
+    if (folderId != null && folderId.isNotEmpty) {
+      params['folderId'] = folderId;
+    }
+    _go(Uri(path: '/team-collaboration', queryParameters: params).toString());
   }
 
   List<Team> _sortedRecentTeams(List<Team> teams) {
@@ -588,7 +689,7 @@ class _NavigationHubScreenState extends ConsumerState<NavigationHubScreen>
           ),
         );
         if (!context.mounted) return;
-        if (ok == true) exit(0);
+        if (ok == true) SystemNavigator.pop();
       },
       child: Scaffold(
         backgroundColor: _hubBackground(context),
@@ -625,11 +726,13 @@ class _NavigationHubScreenState extends ConsumerState<NavigationHubScreen>
                       sliver: SliverToBoxAdapter(
                         child: _HubHeader(
                           greeting: _greeting,
+                          weather: _weather,
                           photoUrl: authState.user?.photoUrl,
                           displayName: authState.user?.displayName,
                           accent: accent,
                           onProfileTap: () => _go('/settings'),
                           onNotificationsTap: () => _go('/notifications'),
+                          onWeatherTap: _loadWeather,
                         ),
                       ),
                     ),
@@ -773,9 +876,8 @@ class _NavigationHubScreenState extends ConsumerState<NavigationHubScreen>
                                         return _TeamProjectChip(
                                           project: project,
                                           accent: accent,
-                                          onTap: () => _go(
-                                            '/team-collaboration?teamId=${project.teamId}&tab=files',
-                                          ),
+                                          onTap: () =>
+                                              _openTeamProject(project),
                                         );
                                       },
                                     ),
@@ -827,12 +929,9 @@ class _NavigationHubScreenState extends ConsumerState<NavigationHubScreen>
                                           _ActivityTile(
                                             activity: _teamActivities[i],
                                             accent: accent,
-                                            onTap: () {
-                                              final a = _teamActivities[i];
-                                              _go(
-                                                '/team-collaboration?teamId=${a.teamId}&tab=${a.openTab}',
-                                              );
-                                            },
+                                            onTap: () => _openTeamActivity(
+                                              _teamActivities[i],
+                                            ),
                                           ),
                                         ],
                                       ],
@@ -908,10 +1007,12 @@ class _NavigationHubScreenState extends ConsumerState<NavigationHubScreen>
 class _RecentProject {
   final FolderItem item;
   final int measurements;
+  final List<Annotation> annotations;
 
   const _RecentProject({
     required this.item,
     required this.measurements,
+    this.annotations = const [],
   });
 }
 
@@ -923,6 +1024,10 @@ class _TeamActivity {
   final DateTime at;
   final IconData icon;
   final String openTab;
+  final String? folderId;
+  final String? projectId;
+  final String? imagePath;
+  final TeamFolderItemType? itemType;
 
   const _TeamActivity({
     required this.teamId,
@@ -932,6 +1037,10 @@ class _TeamActivity {
     required this.at,
     required this.icon,
     required this.openTab,
+    this.folderId,
+    this.projectId,
+    this.imagePath,
+    this.itemType,
   });
 }
 
@@ -949,19 +1058,23 @@ class _TeamProject {
 
 class _HubHeader extends StatelessWidget {
   final String greeting;
+  final WeatherSnapshot? weather;
   final String? photoUrl;
   final String? displayName;
   final Color accent;
   final VoidCallback onProfileTap;
   final VoidCallback onNotificationsTap;
+  final VoidCallback? onWeatherTap;
 
   const _HubHeader({
     required this.greeting,
+    required this.weather,
     required this.photoUrl,
     required this.displayName,
     required this.accent,
     required this.onProfileTap,
     required this.onNotificationsTap,
+    this.onWeatherTap,
   });
 
   @override
@@ -992,14 +1105,27 @@ class _HubHeader extends StatelessWidget {
                     ),
                   ),
                   Expanded(
-                    child: Text(
-                      greeting,
-                      style: TextStyle(
-                        color: _primaryText(context),
-                        fontSize: 26,
-                        fontWeight: FontWeight.w700,
-                        height: 1.2,
-                      ),
+                    child: Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            greeting,
+                            style: TextStyle(
+                              color: _primaryText(context),
+                              fontSize: 26,
+                              fontWeight: FontWeight.w700,
+                              height: 1.2,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        _WeatherBadge(
+                          weather: weather,
+                          accent: accent,
+                          onTap: onWeatherTap,
+                        ),
+                      ],
                     ),
                   ),
                 ],
@@ -1095,6 +1221,63 @@ class _HubHeader extends StatelessWidget {
                 ),
         ),
       ],
+    );
+  }
+}
+
+class _WeatherBadge extends StatelessWidget {
+  final WeatherSnapshot? weather;
+  final Color accent;
+  final VoidCallback? onTap;
+
+  const _WeatherBadge({
+    required this.weather,
+    required this.accent,
+    this.onTap,
+  });
+
+  IconData get _icon {
+    final code = weather?.weatherCode ?? -1;
+    if (code < 0) return Icons.place_outlined;
+    if (code == 0) return Icons.wb_sunny_rounded;
+    if (code <= 3) return Icons.wb_cloudy_rounded;
+    if (code <= 48) return Icons.cloud_rounded;
+    if (code <= 67) return Icons.umbrella_rounded;
+    if (code <= 77) return Icons.ac_unit_rounded;
+    if (code <= 82) return Icons.grain_rounded;
+    return Icons.thunderstorm_rounded;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final label = weather?.temperatureLabel;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(20),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: BoxDecoration(
+          color: accent.withValues(alpha: 0.16),
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(_icon, size: 18, color: accent),
+            if (label != null) ...[
+              const SizedBox(width: 4),
+              Text(
+                label,
+                style: TextStyle(
+                  color: _primaryText(context),
+                  fontWeight: FontWeight.w700,
+                  fontSize: 13,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 }
@@ -1404,9 +1587,6 @@ class _RecentCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final item = project.item;
-    final imagePath = item.imagePath;
-    final hasImage =
-        imagePath != null && imagePath.isNotEmpty && File(imagePath).existsSync();
 
     return GestureDetector(
       onTap: onTap,
@@ -1425,14 +1605,13 @@ class _RecentCard extends StatelessWidget {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  if (hasImage)
-                    Image.file(
-                      File(imagePath),
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => _thumbPlaceholder(context, item),
-                    )
-                  else
-                    _thumbPlaceholder(context, item),
+                  ProjectThumbnail.personal(
+                    type: item.type,
+                    imagePath: item.imagePath,
+                    annotations: project.annotations,
+                    accent: accent,
+                    borderRadius: BorderRadius.zero,
+                  ),
                   Positioned(
                     left: 8,
                     bottom: 8,
@@ -1487,14 +1666,6 @@ class _RecentCard extends StatelessWidget {
     );
   }
 
-  Widget _thumbPlaceholder(BuildContext context, FolderItem item) {
-    return Container(
-      color: _placeholderBackground(context),
-      alignment: Alignment.center,
-      child: Icon(_iconFor(item.type), color: _tertiaryText(context), size: 36),
-    );
-  }
-
   IconData _iconFor(FolderItemType type) {
     switch (type) {
       case FolderItemType.folder:
@@ -1522,6 +1693,7 @@ class _ActivityTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final preview = activity.imagePath;
     return Material(
       color: _cardBackground(context),
       borderRadius: BorderRadius.circular(14),
@@ -1532,14 +1704,30 @@ class _ActivityTile extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
           child: Row(
             children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: accent.withValues(alpha: 0.18),
-                  borderRadius: BorderRadius.circular(11),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(11),
+                child: SizedBox(
+                  width: 40,
+                  height: 40,
+                  child: preview != null && preview.isNotEmpty
+                      ? ProjectThumbnail(
+                          imagePath: preview,
+                          isPdf: activity.itemType == TeamFolderItemType.pdf,
+                          isCanvas:
+                              activity.itemType == TeamFolderItemType.canvas ||
+                                  activity.itemType ==
+                                      TeamFolderItemType.canvas3d,
+                          isFolder:
+                              activity.itemType == TeamFolderItemType.folder,
+                          accent: accent,
+                          borderRadius: BorderRadius.circular(11),
+                          fallbackIcon: activity.icon,
+                        )
+                      : Container(
+                          color: accent.withValues(alpha: 0.18),
+                          child: Icon(activity.icon, color: accent, size: 20),
+                        ),
                 ),
-                child: Icon(activity.icon, color: accent, size: 20),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -1671,14 +1859,17 @@ class _TeamProjectChip extends StatelessWidget {
           ),
           child: Row(
             children: [
-              Container(
+              SizedBox(
                 width: 42,
                 height: 42,
-                decoration: BoxDecoration(
-                  color: accent.withValues(alpha: 0.16),
+                child: ProjectThumbnail(
+                  imagePath: item.imagePath,
+                  isPdf: item.isPdf,
+                  isCanvas: item.isCanvas || item.isCanvas3d,
+                  accent: accent,
                   borderRadius: BorderRadius.circular(12),
+                  fallbackIcon: _folderTypeIcon(item.type),
                 ),
-                child: Icon(_folderTypeIcon(item.type), color: accent, size: 20),
               ),
               const SizedBox(width: 10),
               Expanded(

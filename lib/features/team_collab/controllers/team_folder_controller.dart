@@ -299,6 +299,22 @@ class TeamFolderController extends Notifier<TeamFolderState> {
   Future<void> renameItem(String teamId, String itemId, String name) async {
     await _service.renameItem(teamId, itemId, name);
   }
+
+  Future<void> moveItem(
+    String teamId,
+    String itemId, {
+    String? newParentId,
+  }) async {
+    await _service.moveItem(teamId, itemId, newParentId: newParentId);
+  }
+
+  Future<void> copyItem(
+    String teamId,
+    String itemId, {
+    String? newParentId,
+  }) async {
+    await _service.copyItem(teamId, itemId, newParentId: newParentId);
+  }
 }
 
 final teamFolderControllerProvider =
