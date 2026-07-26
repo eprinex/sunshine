@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sunshine_life_hub/features/annotate/annotation_model.dart';
+import 'package:sunshine_life_hub/features/annotate/annotate_controller.dart';
 import 'package:sunshine_life_hub/core/units/units.dart';
 import 'package:sunshine_life_hub/core/theme/accent_controller.dart';
 import 'package:sunshine_life_hub/core/utils/geometry_calculator.dart';
@@ -9,14 +10,21 @@ import 'package:sunshine_life_hub/core/utils/geometry_calculator.dart';
 /// Hangi slider şu an aktif — diğerleri soluklaşır
 enum _ActiveSlider { none, stroke, fontSize, boxOpacity, strokeOpacity }
 
+/// 0 = çizim görünümü/ayarları, 1 = etiket görünümü/ayarları
+enum _PreviewMode { stroke, label }
+
 class AnnotationSettingsDialog extends ConsumerStatefulWidget {
   final Annotation annotation;
   final bool readOnly;
+
+  /// When true, dialog pushes visual changes to the canvas while editing.
+  final bool livePreview;
 
   const AnnotationSettingsDialog({
     super.key,
     required this.annotation,
     this.readOnly = false,
+    this.livePreview = true,
   });
 
   @override
@@ -66,7 +74,7 @@ class _AnnotationSettingsDialogState
 
   _ActiveSlider _activeSlider = _ActiveSlider.none;
   bool _isDragging = false; // slider sürüklenirken dialog saydam olur
-  int _colorMode = 0; // 0=çizim rengi, 1=etiket rengi
+  _PreviewMode _previewMode = _PreviewMode.stroke;
 
   static const List<Color> _palette = [
     Color(0xFFF59E0B),
@@ -148,6 +156,65 @@ class _AnnotationSettingsDialogState
   bool get _isArrow     => _type == AnnotationType.arrow;
   bool get _isText      => _type == AnnotationType.text;
   bool get _isNote      => _type == AnnotationType.note;
+
+  void _mutate(VoidCallback fn) {
+    setState(fn);
+    _pushLivePreview();
+  }
+
+  void _pushLivePreview() {
+    if (widget.readOnly || !widget.livePreview) return;
+    String? labelText;
+    if (_type == AnnotationType.text) {
+      labelText = null;
+    } else if (_valueCtrl.text.trim().isNotEmpty) {
+      final v = double.tryParse(_valueCtrl.text);
+      if (v != null && v > 0) {
+        labelText =
+            '${v.toStringAsFixed(v < 10 ? 2 : 1)} ${_unit.label}';
+      }
+    }
+    ref.read(annotateControllerProvider.notifier).updateAnnotation(
+          id: widget.annotation.id,
+          name: _nameCtrl.text.trim().isEmpty ? null : _nameCtrl.text.trim(),
+          description:
+              _descCtrl.text.trim().isEmpty ? null : _descCtrl.text.trim(),
+          label: labelText,
+          unit: _unit,
+          colorValue: _color.withValues(alpha: _strokeOpacity).toARGB32(),
+          strokeWidth: _strokeWidth,
+          showHandles: _showHandles,
+          labelPlacement: _placement,
+          rotation: _isText ? _rotation : null,
+          labelColor: _labelColor.toARGB32(),
+          labelFontSize: _labelFontSize,
+          labelBoxOpacity: _labelBoxOpacity,
+          labelBoxColor: _labelBoxColor.toARGB32(),
+          labelBoxPadding: _labelBoxPadding,
+          labelSeparate: _labelSeparate,
+          measurementPlacement: _measurementPlacement,
+          arrowStartStyle: _arrowStartStyle,
+          arrowEndStyle: _arrowEndStyle,
+          triangleSubtype: _triangleSubtype,
+          quadrilateralSubtype: _quadSubtype,
+          polygonSubtype: _polygonSubtype,
+          angle1Measurement: _angle1,
+          angle2Measurement: _angle2,
+          angle3Measurement: _angle3,
+          side1Measurement: _side1,
+          side2Measurement: _side2,
+          side3Measurement: _side3,
+          side4Measurement: 0,
+          radiusMeasurement: _radius,
+          diameterMeasurement: _diameter,
+          showRadius: _showRadius,
+          showCircumference: _showCircumference,
+          showArea: _showArea,
+          recordUndo: false,
+          persist: false,
+          broadcast: false,
+        );
+  }
 
   void _save() {
     Navigator.pop(
@@ -313,10 +380,11 @@ class _AnnotationSettingsDialogState
   }
 
   // ---------------------------------------------------------------------------
-  // HIZLI ÖNİZLEME PANEL — şeffaflık, kalınlık, yazı boyutu + renk önizleme
+  // HIZLI ÖNİZLEME PANEL — Çizim / Etiket moduna göre sol önizleme + sliderlar
   // ---------------------------------------------------------------------------
   Widget _buildQuickPanel(Color accent, bool isDark) {
     final dimmed = _activeSlider != _ActiveSlider.none;
+    final strokeMode = _previewMode == _PreviewMode.stroke;
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -326,134 +394,226 @@ class _AnnotationSettingsDialogState
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Önizleme satırı — şekil + label mini önizlemesi
           Row(
             children: [
-              _buildShapePreview(),
+              _buildModePreview(),
               const SizedBox(width: 12),
-              Expanded(child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    _nameCtrl.text.isEmpty ? 'Etiket yok' : _nameCtrl.text,
-                    style: TextStyle(
-                      color: _labelColor,
-                      fontSize: _labelFontSize.clamp(11, 18),
-                      fontWeight: FontWeight.w600,
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      strokeMode ? 'Çizim önizlemesi' : 'Etiket önizlemesi',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: isDark ? Colors.grey[400] : Colors.grey[600],
+                      ),
                     ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: 6),
-                  // ── Renk modu toggle ──────────────────────────────────
-                  Row(children: [
-                    _colorModeTab('Çizim', _colorMode == 0, accent, () => setState(() => _colorMode = 0)),
-                    const SizedBox(width: 6),
-                    _colorModeTab('Etiket', _colorMode == 1, accent, () => setState(() => _colorMode = 1)),
-                  ]),
-                  const SizedBox(height: 6),
-                  // Renk paleti — seçilen mod için renk güncellenir
-                  Wrap(
-                    spacing: 6, runSpacing: 6,
-                    children: _palette.map((c) {
-                      final sel = _colorMode == 0 ? _color == c : _labelColor == c;
-                      return GestureDetector(
-                        onTap: () => setState(() {
-                          if (_colorMode == 0) { _color = c; } else { _labelColor = c; }
-                        }),
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 150),
-                          width: sel ? 30 : 24,
-                          height: sel ? 30 : 24,
-                          decoration: BoxDecoration(
-                            color: c,
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: sel ? accent : Colors.grey.withValues(alpha: 0.4),
-                              width: sel ? 3 : 1.5,
-                            ),
-                            boxShadow: sel ? [BoxShadow(color: c.withValues(alpha: 0.5), blurRadius: 6)] : null,
-                          ),
-                          child: sel ? Icon(Icons.check, size: 14,
-                            color: c == Colors.white ? Colors.black : Colors.white) : null,
+                    const SizedBox(height: 6),
+                    Row(children: [
+                      _colorModeTab(
+                        'Çizim',
+                        strokeMode,
+                        accent,
+                        () => _mutate(() => _previewMode = _PreviewMode.stroke),
+                      ),
+                      const SizedBox(width: 6),
+                      _colorModeTab(
+                        'Etiket',
+                        !strokeMode,
+                        accent,
+                        () => _mutate(() => _previewMode = _PreviewMode.label),
+                      ),
+                    ]),
+                    const SizedBox(height: 6),
+                    if (strokeMode)
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: _palette.map((c) {
+                          final sel = _color == c;
+                          return _swatch(
+                            c,
+                            selected: sel,
+                            accent: accent,
+                            onTap: () => _mutate(() => _color = c),
+                          );
+                        }).toList(),
+                      )
+                    else ...[
+                      Text(
+                        'Yazı rengi',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: isDark ? Colors.grey[500] : Colors.grey[600],
                         ),
-                      );
-                    }).toList(),
-                  ),
-                ],
-              )),
+                      ),
+                      const SizedBox(height: 4),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: _palette.map((c) {
+                          return _swatch(
+                            c,
+                            selected: _labelColor == c,
+                            accent: accent,
+                            onTap: () => _mutate(() => _labelColor = c),
+                          );
+                        }).toList(),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        'Kutu rengi',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: isDark ? Colors.grey[500] : Colors.grey[600],
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: _palette.map((c) {
+                          return _swatch(
+                            c,
+                            selected: _labelBoxColor == c,
+                            accent: accent,
+                            onTap: () => _mutate(() => _labelBoxColor = c),
+                          );
+                        }).toList(),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
             ],
           ),
           const SizedBox(height: 14),
-          // ── Kalınlık slider ──────────────────────────────────────────────
-          _buildQuickSlider(
-            label: 'Kalınlık',
-            value: _strokeWidth,
-            min: 1, max: 10,
-            active: _activeSlider == _ActiveSlider.stroke,
-            dimmed: dimmed && _activeSlider != _ActiveSlider.stroke,
-            onStart: () => setState(() { _activeSlider = _ActiveSlider.stroke; _isDragging = true; }),
-            onEnd: () => setState(() { _activeSlider = _ActiveSlider.none; _isDragging = false; }),
-            onChanged: (v) => setState(() => _strokeWidth = v),
-            valueLabel: '${_strokeWidth.toStringAsFixed(1)}px',
-            accent: accent,
-          ),
-          // ── Şeffaflık slider (Çizgi/Şekil şeffaflığı) ─────────────────────
-          _buildQuickSlider(
-            label: 'Şeffaflık',
-            value: _strokeOpacity,
-            min: 0.1, max: 1.0,
-            active: _activeSlider == _ActiveSlider.strokeOpacity,
-            dimmed: dimmed && _activeSlider != _ActiveSlider.strokeOpacity,
-            onStart: () => setState(() { _activeSlider = _ActiveSlider.strokeOpacity; _isDragging = true; }),
-            onEnd: () => setState(() { _activeSlider = _ActiveSlider.none; _isDragging = false; }),
-            onChanged: (v) => setState(() => _strokeOpacity = v),
-            valueLabel: '${(_strokeOpacity * 100).toStringAsFixed(0)}%',
-            accent: accent,
-          ),
-          // ── Yazı boyutu slider (Note hariç) ───────────────────────────────
-          if (!_isNote)
+          if (strokeMode) ...[
             _buildQuickSlider(
-              label: 'Yazı',
-              value: _labelFontSize,
-              min: 10, max: 24,
-              active: _activeSlider == _ActiveSlider.fontSize,
-              dimmed: dimmed && _activeSlider != _ActiveSlider.fontSize,
-              onStart: () => setState(() { _activeSlider = _ActiveSlider.fontSize; _isDragging = true; }),
-              onEnd: () => setState(() { _activeSlider = _ActiveSlider.none; _isDragging = false; }),
-              onChanged: (v) => setState(() => _labelFontSize = v),
-              valueLabel: '${_labelFontSize.toStringAsFixed(0)}px',
+              label: 'Kalınlık',
+              value: _strokeWidth,
+              min: 1,
+              max: 10,
+              active: _activeSlider == _ActiveSlider.stroke,
+              dimmed: dimmed && _activeSlider != _ActiveSlider.stroke,
+              onStart: () => setState(() {
+                _activeSlider = _ActiveSlider.stroke;
+                _isDragging = true;
+              }),
+              onEnd: () => setState(() {
+                _activeSlider = _ActiveSlider.none;
+                _isDragging = false;
+              }),
+              onChanged: (v) => _mutate(() => _strokeWidth = v),
+              valueLabel: '${_strokeWidth.toStringAsFixed(1)}px',
               accent: accent,
             ),
-          // ── Kutu Şeffaflığı slider (Note için veya etiket arka planı için) ───────────────────
-          if (_isNote || (!_isText && _nameCtrl.text.isNotEmpty))
             _buildQuickSlider(
-              label: _isNote ? 'Kutu Şeffaflığı' : 'Etiket Arka Plan Şeffaflığı',
+              label: 'Şeffaflık',
+              value: _strokeOpacity,
+              min: 0.1,
+              max: 1.0,
+              active: _activeSlider == _ActiveSlider.strokeOpacity,
+              dimmed: dimmed && _activeSlider != _ActiveSlider.strokeOpacity,
+              onStart: () => setState(() {
+                _activeSlider = _ActiveSlider.strokeOpacity;
+                _isDragging = true;
+              }),
+              onEnd: () => setState(() {
+                _activeSlider = _ActiveSlider.none;
+                _isDragging = false;
+              }),
+              onChanged: (v) => _mutate(() => _strokeOpacity = v),
+              valueLabel: '${(_strokeOpacity * 100).toStringAsFixed(0)}%',
+              accent: accent,
+            ),
+          ] else ...[
+            if (!_isNote)
+              _buildQuickSlider(
+                label: 'Yazı',
+                value: _labelFontSize,
+                min: 10,
+                max: 24,
+                active: _activeSlider == _ActiveSlider.fontSize,
+                dimmed: dimmed && _activeSlider != _ActiveSlider.fontSize,
+                onStart: () => setState(() {
+                  _activeSlider = _ActiveSlider.fontSize;
+                  _isDragging = true;
+                }),
+                onEnd: () => setState(() {
+                  _activeSlider = _ActiveSlider.none;
+                  _isDragging = false;
+                }),
+                onChanged: (v) => _mutate(() => _labelFontSize = v),
+                valueLabel: '${_labelFontSize.toStringAsFixed(0)}px',
+                accent: accent,
+              ),
+            _buildQuickSlider(
+              label: 'Kutu şeffaflığı',
               value: _labelBoxOpacity,
-              min: 0, max: 1,
+              min: 0,
+              max: 1,
               active: _activeSlider == _ActiveSlider.boxOpacity,
               dimmed: dimmed && _activeSlider != _ActiveSlider.boxOpacity,
-              onStart: () => setState(() { _activeSlider = _ActiveSlider.boxOpacity; _isDragging = true; }),
-              onEnd: () => setState(() { _activeSlider = _ActiveSlider.none; _isDragging = false; }),
-              onChanged: (v) => setState(() => _labelBoxOpacity = v),
+              onStart: () => setState(() {
+                _activeSlider = _ActiveSlider.boxOpacity;
+                _isDragging = true;
+              }),
+              onEnd: () => setState(() {
+                _activeSlider = _ActiveSlider.none;
+                _isDragging = false;
+              }),
+              onChanged: (v) => _mutate(() => _labelBoxOpacity = v),
               valueLabel: '${(_labelBoxOpacity * 100).toStringAsFixed(0)}%',
               accent: accent,
             ),
+          ],
         ],
       ),
     );
   }
 
-  // Şeklin mini önizlemesi
-  Widget _buildShapePreview() {
+  /// Sol önizleme: Çizim modunda şekil, Etiket modunda yazı kutusu.
+  Widget _buildModePreview() {
+    if (_previewMode == _PreviewMode.label) {
+      final text = _nameCtrl.text.trim().isEmpty
+          ? (_valueCtrl.text.trim().isEmpty ? 'Etiket' : _valueCtrl.text.trim())
+          : _nameCtrl.text.trim();
+      return Container(
+        width: 72,
+        height: 72,
+        alignment: Alignment.center,
+        padding: EdgeInsets.all(_labelBoxPadding.clamp(2, 10)),
+        decoration: BoxDecoration(
+          color: _labelBoxColor.withValues(alpha: _labelBoxOpacity.clamp(0, 1)),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: _labelColor.withValues(alpha: 0.35)),
+        ),
+        child: Text(
+          text,
+          textAlign: TextAlign.center,
+          maxLines: 3,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: _labelColor,
+            fontSize: _labelFontSize.clamp(10, 18),
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      );
+    }
+
     return SizedBox(
-      width: 64, height: 64,
+      width: 72,
+      height: 72,
       child: CustomPaint(
         painter: _ShapePreviewPainter(
           type: _type,
           color: _color,
           strokeWidth: _strokeWidth,
-          opacity: _labelBoxOpacity,
+          opacity: _strokeOpacity,
         ),
       ),
     );
@@ -531,7 +691,7 @@ class _AnnotationSettingsDialogState
       enabled: !widget.readOnly,
       autofocus: (_isText || isNote) && !widget.readOnly,
       maxLines: isNote ? 4 : 1,
-      onChanged: (_) => setState(() {}),
+      onChanged: (_) => _mutate(() {}),
       decoration: InputDecoration(
         labelText: isNote ? 'Not İçeriği' : (_isText ? 'Metin' : 'Etiket'),
         hintText: isNote ? 'Notunuzu buraya girin...' : 'Örn: Duvar uzunluğu',
@@ -578,7 +738,7 @@ class _AnnotationSettingsDialogState
         return ChoiceChip(
           label: Text(u.label),
           selected: sel,
-          onSelected: (_) => setState(() => _unit = u),
+          onSelected: (_) => _mutate(() => _unit = u),
           selectedColor: accent.withValues(alpha: 0.18),
           side: BorderSide(color: sel ? accent : Colors.grey.withValues(alpha: 0.35)),
           labelStyle: TextStyle(fontWeight: sel ? FontWeight.w700 : FontWeight.normal,
@@ -593,6 +753,7 @@ class _AnnotationSettingsDialogState
       controller: _valueCtrl,
       enabled: !widget.readOnly,
       keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      onChanged: (_) => _pushLivePreview(),
       decoration: InputDecoration(
         labelText: 'Değer',
         hintText: '0.0',
@@ -621,7 +782,7 @@ class _AnnotationSettingsDialogState
       ),
       child: Slider(
         value: _rotation, min: -math.pi, max: math.pi,
-        onChanged: (v) => setState(() => _rotation = v),
+        onChanged: (v) => _mutate(() => _rotation = v),
         label: '${(_rotation * 180 / math.pi).toStringAsFixed(0)}°',
       ),
     );
@@ -643,7 +804,7 @@ class _AnnotationSettingsDialogState
       final ic = item.$3;
       final sel = _placement == p;
       return GestureDetector(
-        onTap: () => setState(() => _placement = p),
+        onTap: () => _mutate(() => _placement = p),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 130),
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
@@ -663,14 +824,33 @@ class _AnnotationSettingsDialogState
   }
 
   Widget _buildHandlesToggle(Color accent) {
-    return Row(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Expanded(child: Text('Handle\'ları Göster',
-          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500))),
-        Switch.adaptive(
-          value: _showHandles,
-          onChanged: widget.readOnly ? null : (v) => setState(() => _showHandles = v),
-          activeThumbColor: accent,
+        Row(
+          children: [
+            const Expanded(
+              child: Text(
+                'Tutamaçları göster',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+              ),
+            ),
+            Switch.adaptive(
+              value: _showHandles,
+              onChanged: widget.readOnly
+                  ? null
+                  : (v) => _mutate(() => _showHandles = v),
+              activeThumbColor: accent,
+            ),
+          ],
+        ),
+        Text(
+          'Ölçümü taşımak, boyutlandırmak veya döndürmek için köşe/orta tutamaçlar.',
+          style: TextStyle(
+            fontSize: 11,
+            color: Colors.grey.shade600,
+            height: 1.3,
+          ),
         ),
       ],
     );
@@ -739,9 +919,9 @@ class _AnnotationSettingsDialogState
           })),
       ]),
       const SizedBox(height: 10),
-      _toggleRow('Yarıçap göster', _showRadius, accent, (v) => setState(() => _showRadius = v)),
-      _toggleRow('Çevre göster', _showCircumference, accent, (v) => setState(() => _showCircumference = v)),
-      _toggleRow('Alan göster', _showArea, accent, (v) => setState(() => _showArea = v)),
+      _toggleRow('Yarıçap göster', _showRadius, accent, (v) => _mutate(() => _showRadius = v)),
+      _toggleRow('Çevre göster', _showCircumference, accent, (v) => _mutate(() => _showCircumference = v)),
+      _toggleRow('Alan göster', _showArea, accent, (v) => _mutate(() => _showArea = v)),
       const SizedBox(height: 16),
     ]);
   }
@@ -833,7 +1013,7 @@ class _AnnotationSettingsDialogState
       final ic = item.$3;
       final sel = isStart ? _arrowStartStyle == s : _arrowEndStyle == s;
       return GestureDetector(
-        onTap: () => setState(() => isStart ? _arrowStartStyle = s : _arrowEndStyle = s),
+        onTap: () => _mutate(() => isStart ? _arrowStartStyle = s : _arrowEndStyle = s),
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
           decoration: BoxDecoration(
@@ -894,6 +1074,40 @@ class _AnnotationSettingsDialogState
       const SizedBox(width: 6),
       Text(title, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: accent)),
     ]);
+  }
+
+  Widget _swatch(
+    Color c, {
+    required bool selected,
+    required Color accent,
+    required VoidCallback onTap,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        width: selected ? 30 : 24,
+        height: selected ? 30 : 24,
+        decoration: BoxDecoration(
+          color: c,
+          shape: BoxShape.circle,
+          border: Border.all(
+            color: selected ? accent : Colors.grey.withValues(alpha: 0.4),
+            width: selected ? 3 : 1.5,
+          ),
+          boxShadow: selected
+              ? [BoxShadow(color: c.withValues(alpha: 0.5), blurRadius: 6)]
+              : null,
+        ),
+        child: selected
+            ? Icon(
+                Icons.check,
+                size: 14,
+                color: c == Colors.white ? Colors.black : Colors.white,
+              )
+            : null,
+      ),
+    );
   }
 
   Widget _colorModeTab(String label, bool active, Color accent, VoidCallback onTap) {

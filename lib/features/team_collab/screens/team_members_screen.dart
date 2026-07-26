@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:sunshine_life_hub/features/meal_menu/screens/meal_menu_admin_screen.dart';
 import 'package:sunshine_life_hub/features/team_collab/controllers/direct_chat_controller.dart';
 import 'package:sunshine_life_hub/features/team_collab/controllers/team_controller.dart';
 import 'package:sunshine_life_hub/features/team_collab/models/team_model.dart';
@@ -124,10 +125,28 @@ class TeamMembersScreen extends ConsumerWidget {
         if (isCaptain)
           Padding(
             padding: const EdgeInsets.all(16),
-            child: FilledButton.icon(
-              onPressed: () => _showAddMemberDialog(context, ref),
-              icon: const Icon(Icons.person_add),
-              label: const Text('Üye Ekle'),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                FilledButton.icon(
+                  onPressed: () => _showAddMemberDialog(context, ref),
+                  icon: const Icon(Icons.person_add),
+                  label: const Text('Üye Ekle'),
+                ),
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  onPressed: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) =>
+                            MealMenuAdminScreen(teamId: teamId),
+                      ),
+                    );
+                  },
+                  icon: const Icon(Icons.restaurant_menu_rounded),
+                  label: const Text('Yemek Menüsü (Admin)'),
+                ),
+              ],
             ),
           ),
       ],

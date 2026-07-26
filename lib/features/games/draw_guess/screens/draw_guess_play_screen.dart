@@ -21,8 +21,9 @@ class _DrawGuessPlayScreenState extends State<DrawGuessPlayScreen> {
   final _localPoints = <Offset>[];
 
   Color _color = const Color(0xFF111827);
-  double _width = 5;
+  double _width = 8;
   bool _erase = false;
+  Offset? _fingerPos;
   Timer? _ticker;
   DrawGuessRoom? _room;
   List<DrawGuessStroke> _strokes = [];
@@ -167,54 +168,89 @@ class _DrawGuessPlayScreenState extends State<DrawGuessPlayScreen> {
                   onLeave: () => DrawGuessNav.toEntry(context),
                 ),
                 Expanded(
-                  flex: 3,
+                  flex: _isDrawer ? 5 : 3,
                   child: LayoutBuilder(
                     builder: (context, constraints) {
-                      return GestureDetector(
-                        onPanStart: _isDrawer &&
-                                room.status == DrawGuessRoomStatus.playing
-                            ? (d) {
-                                _localPoints
-                                  ..clear()
-                                  ..add(d.localPosition);
-                                setState(() {});
-                              }
-                            : null,
-                        onPanUpdate: _isDrawer &&
-                                room.status == DrawGuessRoomStatus.playing
-                            ? (d) {
-                                _localPoints.add(d.localPosition);
-                                setState(() {});
-                              }
-                            : null,
-                        onPanEnd: _isDrawer &&
-                                room.status == DrawGuessRoomStatus.playing
-                            ? (_) async {
-                                await _flushStroke();
-                                setState(() {});
-                              }
-                            : null,
-                        child: Container(
-                          margin: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFF8FAFC),
-                            borderRadius: BorderRadius.circular(16),
-                            border:
-                                Border.all(color: const Color(0xFFE2E8F0)),
+                      final canDraw = _isDrawer &&
+                          room.status == DrawGuessRoomStatus.playing;
+                      return Container(
+                        margin: const EdgeInsets.fromLTRB(8, 4, 8, 4),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(
+                            color: canDraw
+                                ? const Color(0xFF3B82F6)
+                                : const Color(0xFFE2E8F0),
+                            width: canDraw ? 2 : 1,
                           ),
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(16),
-                            child: CustomPaint(
-                              painter: _BoardPainter(
-                                strokes: _strokes,
-                                live: List.of(_localPoints),
-                                liveColor: _erase ? Colors.white : _color,
-                                liveWidth: _width,
-                                erase: _erase,
-                              ),
-                              size: Size(
-                                constraints.maxWidth,
-                                constraints.maxHeight,
+                          boxShadow: canDraw
+                              ? [
+                                  BoxShadow(
+                                    color: const Color(0xFF3B82F6)
+                                        .withValues(alpha: 0.18),
+                                    blurRadius: 12,
+                                    offset: const Offset(0, 4),
+                                  ),
+                                ]
+                              : null,
+                        ),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(14),
+                          child: Listener(
+                            behavior: HitTestBehavior.opaque,
+                            onPointerDown: canDraw
+                                ? (e) {
+                                    _localPoints
+                                      ..clear()
+                                      ..add(e.localPosition);
+                                    _fingerPos = e.localPosition;
+                                    setState(() {});
+                                  }
+                                : null,
+                            onPointerMove: canDraw
+                                ? (e) {
+                                    final last = _localPoints.isEmpty
+                                        ? null
+                                        : _localPoints.last;
+                                    // Skip micro-jitter; keep enough samples for smooth lines.
+                                    if (last == null ||
+                                        (last - e.localPosition).distance >=
+                                            1.5) {
+                                      _localPoints.add(e.localPosition);
+                                    }
+                                    _fingerPos = e.localPosition;
+                                    setState(() {});
+                                  }
+                                : null,
+                            onPointerUp: canDraw
+                                ? (_) async {
+                                    _fingerPos = null;
+                                    await _flushStroke();
+                                    if (mounted) setState(() {});
+                                  }
+                                : null,
+                            onPointerCancel: canDraw
+                                ? (_) {
+                                    _fingerPos = null;
+                                    _localPoints.clear();
+                                    setState(() {});
+                                  }
+                                : null,
+                            child: SizedBox(
+                              width: constraints.maxWidth,
+                              height: constraints.maxHeight,
+                              child: CustomPaint(
+                                painter: _BoardPainter(
+                                  strokes: _strokes,
+                                  live: List.of(_localPoints),
+                                  liveColor:
+                                      _erase ? Colors.white : _color,
+                                  liveWidth: _width,
+                                  erase: _erase,
+                                  finger: _fingerPos,
+                                ),
+                                child: const SizedBox.expand(),
                               ),
                             ),
                           ),
@@ -239,7 +275,7 @@ class _DrawGuessPlayScreenState extends State<DrawGuessPlayScreen> {
                         _service.undoLastStroke(widget.roomId, _uid),
                   ),
                 Expanded(
-                  flex: 2,
+                  flex: _isDrawer ? 2 : 2,
                   child: _ChatPanel(
                     messages: _chat,
                     controller: _chatCtrl,
@@ -604,6 +640,7 @@ class _BoardPainter extends CustomPainter {
   final Color liveColor;
   final double liveWidth;
   final bool erase;
+  final Offset? finger;
 
   _BoardPainter({
     required this.strokes,
@@ -611,33 +648,62 @@ class _BoardPainter extends CustomPainter {
     required this.liveColor,
     required this.liveWidth,
     required this.erase,
+    this.finger,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
+    // Opaque white board so strokes read clearly on phone screens.
+    canvas.drawRect(
+      Offset.zero & size,
+      Paint()..color = Colors.white,
+    );
+
     for (final s in strokes) {
       _drawStroke(
         canvas,
         s.points.map((p) => Offset(p.x, p.y)).toList(),
         Paint()
-          ..color = s.erase ? const Color(0xFFF8FAFC) : Color(s.color)
+          ..color = s.erase ? Colors.white : Color(s.color)
           ..strokeWidth = s.width
           ..strokeCap = StrokeCap.round
           ..strokeJoin = StrokeJoin.round
           ..style = PaintingStyle.stroke
-          ..blendMode = s.erase ? BlendMode.srcOver : BlendMode.srcOver,
+          ..isAntiAlias = true,
       );
     }
-    if (live.length >= 2) {
-      _drawStroke(
-        canvas,
-        live,
+
+    if (live.isNotEmpty) {
+      final paint = Paint()
+        ..color = erase ? Colors.white : liveColor
+        ..strokeWidth = liveWidth
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..style = PaintingStyle.stroke
+        ..isAntiAlias = true;
+      if (live.length == 1) {
+        canvas.drawCircle(live.first, liveWidth / 2, paint..style = PaintingStyle.fill);
+      } else {
+        _drawStroke(canvas, live, paint);
+      }
+    }
+
+    // Finger indicator so the drawer always sees where they are painting.
+    if (finger != null && !erase) {
+      canvas.drawCircle(
+        finger!,
+        liveWidth * 0.55,
         Paint()
-          ..color = erase ? const Color(0xFFF8FAFC) : liveColor
-          ..strokeWidth = liveWidth
-          ..strokeCap = StrokeCap.round
-          ..strokeJoin = StrokeJoin.round
-          ..style = PaintingStyle.stroke,
+          ..color = liveColor.withValues(alpha: 0.35)
+          ..style = PaintingStyle.fill,
+      );
+      canvas.drawCircle(
+        finger!,
+        liveWidth * 0.55,
+        Paint()
+          ..color = liveColor
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.5,
       );
     }
   }
@@ -646,8 +712,12 @@ class _BoardPainter extends CustomPainter {
     if (pts.length < 2) return;
     final path = Path()..moveTo(pts.first.dx, pts.first.dy);
     for (var i = 1; i < pts.length; i++) {
-      path.lineTo(pts[i].dx, pts[i].dy);
+      final p0 = pts[i - 1];
+      final p1 = pts[i];
+      final mid = Offset((p0.dx + p1.dx) / 2, (p0.dy + p1.dy) / 2);
+      path.quadraticBezierTo(p0.dx, p0.dy, mid.dx, mid.dy);
     }
+    path.lineTo(pts.last.dx, pts.last.dy);
     canvas.drawPath(path, paint);
   }
 

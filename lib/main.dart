@@ -22,6 +22,7 @@ import 'package:sunshine_life_hub/services/diagnostics/app_error_reporter.dart';
 import 'package:sunshine_life_hub/services/notifications/push_notification_service.dart';
 import 'package:sunshine_life_hub/services/notifications/chat_notification_listener.dart';
 import 'package:sunshine_life_hub/services/notifications/notification_inbox.dart';
+import 'package:sunshine_life_hub/features/meal_menu/services/meal_notification_scheduler.dart';
 import 'package:sunshine_life_hub/services/updates/app_update_service.dart';
 import 'package:sunshine_life_hub/features/documents/services/external_file_import_service.dart';
 import 'package:sunshine_life_hub/services/home_widget/app_home_widget_service.dart';
@@ -60,6 +61,7 @@ void main() {
         AppBootstrap.firebaseReady = true;
         await BackupBootstrap.initialize();
         await PushNotificationService.initialize();
+        await MealNotificationScheduler.ensureInitialized();
         ChatNotificationListener.instance.attach();
         await NotificationInbox.ensureLoaded();
         await AppUpdateService.instance.initialize();

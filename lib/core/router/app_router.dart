@@ -29,6 +29,8 @@ import 'package:sunshine_life_hub/features/auth/screens/google_login_screen.dart
 import 'package:sunshine_life_hub/features/auth/screens/profile_screen.dart';
 import 'package:sunshine_life_hub/features/cloud/screens/cloud_auth_screen.dart';
 import 'package:sunshine_life_hub/features/notifications/notification_inbox_screen.dart';
+import 'package:sunshine_life_hub/features/meal_menu/screens/meal_menu_screen.dart';
+import 'package:sunshine_life_hub/features/meal_menu/screens/meal_menu_admin_screen.dart';
 import 'package:sunshine_life_hub/services/notifications/notification_router.dart';
 import 'package:sunshine_life_hub/screens/backup_screen.dart';
 
@@ -164,6 +166,17 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/notifications',
         builder: (context, state) => const NotificationInboxScreen(),
+      ),
+      GoRoute(
+        path: '/meal-menu',
+        builder: (context, state) => const MealMenuScreen(),
+      ),
+      GoRoute(
+        path: '/meal-menu/admin',
+        builder: (context, state) {
+          final teamId = state.uri.queryParameters['teamId'] ?? '';
+          return MealMenuAdminScreen(teamId: teamId);
+        },
       ),
     ],
   );

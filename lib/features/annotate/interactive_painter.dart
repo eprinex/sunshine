@@ -572,7 +572,7 @@ class InteractivePainter extends CustomPainter {
   // ─── HANDLE DRAWING ──────────────────────────────────────────────────────
 
   void _drawHandles(Canvas canvas, Annotation ann) {
-    if (!ann.showHandles) return;
+    if (!ann.selected || !ann.showHandles) return;
     final hs = 12.0 / zoom; // Smaller handles for better precision on small drawings
     final color = Color(ann.colorValue);
 
@@ -760,6 +760,7 @@ class InteractivePainter extends CustomPainter {
 
   static String? getTappedHandle(Offset tapScreen, Annotation ann, double zoom, Offset pan, Rect? imageBounds) {
     if (ann.points.isEmpty) return null;
+    if (!ann.selected || !ann.showHandles) return null;
 
     // Helper to map annotation space point to screen space point
     Offset annToScreen(Offset p) {

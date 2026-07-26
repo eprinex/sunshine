@@ -95,6 +95,7 @@ class DrawGuessRoomService {
       'playerIds': [user.uid],
       'category': settings.category,
       'roundSeconds': settings.roundSeconds,
+      'roundsPerPlayer': settings.roundsPerPlayer,
       'createdAt': FieldValue.serverTimestamp(),
       'updatedAt': FieldValue.serverTimestamp(),
     });
@@ -217,6 +218,7 @@ class DrawGuessRoomService {
       'isPublic': settings.isPublic,
       'category': settings.category,
       'roundSeconds': settings.roundSeconds,
+      'roundsPerPlayer': settings.roundsPerPlayer,
       'updatedAt': FieldValue.serverTimestamp(),
     });
   }
@@ -237,14 +239,19 @@ class DrawGuessRoomService {
       throw StateError('En az 2 oyuncu gerekli');
     }
 
-    final order = List<String>.from(room.drawOrder);
-    if (order.isEmpty) {
-      order.addAll(room.players.keys);
+    final baseOrder = List<String>.from(room.drawOrder);
+    if (baseOrder.isEmpty) {
+      baseOrder.addAll(room.players.keys);
     }
+    // Expand so each player draws `roundsPerPlayer` times.
+    final rounds = room.settings.roundsPerPlayer.clamp(1, 4);
+    final order = <String>[
+      for (var r = 0; r < rounds; r++) ...baseOrder,
+    ];
     // drawOrder indekslerini sabitle
     final updates = <String, dynamic>{};
-    for (var i = 0; i < order.length; i++) {
-      updates['players/${order[i]}/drawOrder'] = i;
+    for (var i = 0; i < baseOrder.length; i++) {
+      updates['players/${baseOrder[i]}/drawOrder'] = i;
     }
     updates['drawOrder'] = order;
     updates['meta/status'] = DrawGuessRoomStatus.playing.name;
@@ -252,7 +259,7 @@ class DrawGuessRoomService {
 
     await _roomsFs.doc(roomId).update({
       'status': DrawGuessRoomStatus.playing.name,
-      'playerCount': order.length,
+      'playerCount': baseOrder.length,
       'updatedAt': FieldValue.serverTimestamp(),
     });
 

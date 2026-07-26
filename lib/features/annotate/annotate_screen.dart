@@ -1081,6 +1081,13 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
   }
 
   void _showAnnotationSettings(Annotation annotation) async {
+    final ctrl = ref.read(annotateControllerProvider.notifier);
+    // Snapshot once so Cancel/undo restores the pre-dialog look while
+    // live preview mutates the canvas during editing.
+    if (!_interactionLocked) {
+      ctrl.pushUndoSnapshot();
+    }
+
     final result = await showModalBottomSheet<AnnotationSettingsResult>(
       context: context,
       isScrollControlled: true,
@@ -1089,25 +1096,28 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
       builder: (ctx) => AnnotationSettingsDialog(
         annotation: annotation,
         readOnly: _interactionLocked,
+        livePreview: !_interactionLocked,
       ),
     );
 
-    // If readOnly or locked, ignore any result (no save)
-    if (result == null || !mounted || _interactionLocked) return;
+    if (!mounted) return;
 
-    final ctrl = ref.read(annotateControllerProvider.notifier);
+    // Dismissed / İptal — restore pre-dialog annotation.
+    if (result == null || _interactionLocked) {
+      if (!_interactionLocked) ctrl.undo();
+      return;
+    }
 
     // Prepare label text based on type
     String? labelText;
     if (annotation.type == AnnotationType.text) {
-      labelText = null; // Text annotations don't have measurement labels
+      labelText = null;
     } else if (result.value > 0) {
       labelText =
           '${result.value.toStringAsFixed(result.value < 10 ? 2 : 1)} ${result.unit.label}';
     }
 
-    ctrl.pushUndoSnapshot();
-
+    // Live preview already applied visuals; commit once (no second undo).
     ctrl.updateAnnotation(
       id: annotation.id,
       name: result.name.trim().isEmpty ? null : result.name.trim(),
@@ -1147,11 +1157,11 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
       showRadius: result.showRadius,
       showCircumference: result.showCircumference,
       showArea: result.showArea,
+      recordUndo: false,
     );
 
-    // Hide handles after save if showHandles is false
     if (!result.showHandles) {
-      ref.read(annotateControllerProvider.notifier).deselectAll();
+      ctrl.deselectAll();
     }
   }
 

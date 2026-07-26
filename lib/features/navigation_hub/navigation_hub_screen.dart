@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:sunshine_life_hub/core/theme/accent_controller.dart';
+import 'package:sunshine_life_hub/core/theme/hub_layout_controller.dart';
 import 'package:sunshine_life_hub/core/widgets/app_drawer.dart';
 import 'package:sunshine_life_hub/features/annotate/annotation_model.dart';
 import 'package:sunshine_life_hub/features/annotate/annotate_screen.dart';
@@ -652,6 +653,8 @@ class _NavigationHubScreenState extends ConsumerState<NavigationHubScreen>
   Widget build(BuildContext context) {
     final authState = ref.watch(authProvider);
     final accent = ref.watch(accentControllerProvider);
+    final hubLayout = ref.watch(hubLayoutControllerProvider);
+    final isSimple = hubLayout == HubLayoutMode.simple;
     final teamState = ref.watch(teamControllerProvider);
     final recentTeams = _sortedRecentTeams(teamState.teams);
 
@@ -737,25 +740,6 @@ class _NavigationHubScreenState extends ConsumerState<NavigationHubScreen>
                       ),
                     ),
                     SliverToBoxAdapter(
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
-                        child: _SearchField(
-                          controller: _searchController,
-                          focusNode: _searchFocus,
-                          accent: accent,
-                        ),
-                      ),
-                    ),
-                    if (_query.isNotEmpty)
-                      SliverToBoxAdapter(
-                        child: _GlobalSearchResults(
-                          searching: _searching,
-                          hits: _searchHits,
-                          accent: accent,
-                          onTap: _openSearchHit,
-                        ),
-                      ),
-                    SliverToBoxAdapter(
                       child: StreamBuilder<int>(
                         stream: ProjectShareService.getPendingShareCount(),
                         builder: (context, snapshot) {
@@ -772,222 +756,50 @@ class _NavigationHubScreenState extends ConsumerState<NavigationHubScreen>
                         },
                       ),
                     ),
-                    if (_query.isEmpty) ...[
-                      _buildRecentTeamsSection(teamState, recentTeams, accent),
+                    if (isSimple)
+                      ..._buildSimpleHubSlivers()
+                    else ...[
+                      // Professional: search + activity feed
                       SliverToBoxAdapter(
                         child: Padding(
-                          padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
-                          child: _SectionHeader(
-                            title: 'Son çalışılan projeler',
+                          padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+                          child: _SearchField(
+                            controller: _searchController,
+                            focusNode: _searchFocus,
                             accent: accent,
-                            actionLabel: 'Tümü',
-                            onAction: () => _go('/annotate'),
                           ),
                         ),
                       ),
-                      SliverToBoxAdapter(
-                        child: SizedBox(
-                          height: 168,
-                          child: _loadingRecent
-                              ? Center(
-                                  child: SizedBox(
-                                    width: 24,
-                                    height: 24,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: accent,
-                                    ),
-                                  ),
-                                )
-                              : _recent.isEmpty
-                                  ? _EmptyHint(
-                                      text:
-                                          'Henüz kişisel proje yok — Ölçüm & Notlar ile başlayın',
-                                      actionLabel: 'Ölçüm & Notlar',
-                                      onAction: () => _go('/annotate'),
-                                    )
-                                  : ListView.separated(
-                                      scrollDirection: Axis.horizontal,
-                                      padding: const EdgeInsets.fromLTRB(
-                                        20,
-                                        12,
-                                        20,
-                                        4,
-                                      ),
-                                      itemCount: _recent.length,
-                                      separatorBuilder: (_, __) =>
-                                          const SizedBox(width: 12),
-                                      itemBuilder: (context, index) {
-                                        final project = _recent[index];
-                                        return _RecentCard(
-                                          project: project,
-                                          accent: accent,
-                                          onTap: () => _openProject(project),
-                                        );
-                                      },
-                                    ),
-                        ),
-                      ),
-                      SliverToBoxAdapter(
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
-                          child: _SectionHeader(
-                            title: 'Takımda son çalışılan projeler',
+                      if (_query.isNotEmpty)
+                        SliverToBoxAdapter(
+                          child: _GlobalSearchResults(
+                            searching: _searching,
+                            hits: _searchHits,
                             accent: accent,
-                            actionLabel: 'Takımlar',
-                            onAction: () => _go('/team-collaboration'),
+                            onTap: _openSearchHit,
                           ),
                         ),
-                      ),
-                      SliverToBoxAdapter(
-                        child: _loadingActivities
-                            ? Padding(
-                                padding: const EdgeInsets.all(24),
-                                child: Center(
-                                  child: SizedBox(
-                                    width: 24,
-                                    height: 24,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: accent,
-                                    ),
-                                  ),
-                                ),
-                              )
-                            : _teamProjects.isEmpty
-                                ? const _EmptyHint(
-                                    text: 'Takımda henüz proje yok',
-                                  )
-                                : SizedBox(
-                                    height: 112,
-                                    child: ListView.separated(
-                                      scrollDirection: Axis.horizontal,
-                                      padding: const EdgeInsets.fromLTRB(
-                                        20,
-                                        12,
-                                        20,
-                                        0,
-                                      ),
-                                      itemCount: _teamProjects.length,
-                                      separatorBuilder: (_, __) =>
-                                          const SizedBox(width: 10),
-                                      itemBuilder: (context, index) {
-                                        final project = _teamProjects[index];
-                                        return _TeamProjectChip(
-                                          project: project,
-                                          accent: accent,
-                                          onTap: () =>
-                                              _openTeamProject(project),
-                                        );
-                                      },
-                                    ),
-                                  ),
-                      ),
-                      SliverToBoxAdapter(
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
-                          child: _SectionHeader(
-                            title: 'Takımda son hareketler',
-                            accent: accent,
-                            actionLabel: 'Takımlar',
-                            onAction: () => _go('/team-collaboration'),
+                      if (_query.isEmpty) ...[
+                        _buildRecentTeamsSection(
+                          teamState,
+                          recentTeams,
+                          accent,
+                        ),
+                        SliverToBoxAdapter(
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
+                            child: _SectionHeader(
+                              title: 'Son çalışılan projeler',
+                              accent: accent,
+                              actionLabel: 'Tümü',
+                              onAction: () => _go('/annotate'),
+                            ),
                           ),
                         ),
-                      ),
-                      SliverToBoxAdapter(
-                        child: _loadingActivities
-                            ? Padding(
-                                padding: const EdgeInsets.all(24),
-                                child: Center(
-                                  child: SizedBox(
-                                    width: 24,
-                                    height: 24,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: accent,
-                                    ),
-                                  ),
-                                ),
-                              )
-                            : _teamActivities.isEmpty
-                                ? const _EmptyHint(
-                                    text: 'Takımda henüz hareket yok',
-                                  )
-                                : Padding(
-                                    padding: const EdgeInsets.fromLTRB(
-                                      20,
-                                      12,
-                                      20,
-                                      0,
-                                    ),
-                                    child: Column(
-                                      children: [
-                                        for (var i = 0;
-                                            i < _teamActivities.length;
-                                            i++) ...[
-                                          if (i > 0) const SizedBox(height: 8),
-                                          _ActivityTile(
-                                            activity: _teamActivities[i],
-                                            accent: accent,
-                                            onTap: () => _openTeamActivity(
-                                              _teamActivities[i],
-                                            ),
-                                          ),
-                                        ],
-                                      ],
-                                    ),
-                                  ),
-                      ),
-                      SliverToBoxAdapter(
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
-                          child: _SectionHeader(
-                            title: 'Son sohbetler',
-                            accent: accent,
-                            actionLabel: 'Tümü',
-                            onAction: () => _go('/conversations'),
-                          ),
-                        ),
-                      ),
-                      SliverPadding(
-                        padding: const EdgeInsets.fromLTRB(20, 12, 20, 100),
-                        sliver: SliverToBoxAdapter(
-                          child: _loadingChats
-                              ? Center(
-                                  child: SizedBox(
-                                    width: 24,
-                                    height: 24,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: accent,
-                                    ),
-                                  ),
-                                )
-                              : _recentChats.isEmpty
-                                  ? _EmptyHint(
-                                      text: 'Henüz sohbet yok',
-                                      actionLabel: 'Konuşmalar',
-                                      onAction: () => _go('/conversations'),
-                                    )
-                                  : Column(
-                                      children: [
-                                        for (var i = 0;
-                                            i < _recentChats.length;
-                                            i++) ...[
-                                          if (i > 0) const SizedBox(height: 8),
-                                          _ChatTile(
-                                            entry: _recentChats[i],
-                                            accent: accent,
-                                            onTap: () =>
-                                                _openChat(_recentChats[i]),
-                                          ),
-                                        ],
-                                      ],
-                                    ),
-                        ),
-                      ),
-                    ] else
-                      const SliverToBoxAdapter(child: SizedBox(height: 100)),
+                        ..._buildProfessionalFeedTail(accent),
+                      ] else
+                        const SliverToBoxAdapter(child: SizedBox(height: 100)),
+                    ],
                   ],
                 ),
               ),
@@ -998,6 +810,321 @@ class _NavigationHubScreenState extends ConsumerState<NavigationHubScreen>
               child: SyncStatusWidget(compact: true),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _buildSimpleHubSlivers() {
+    final tiles = <({String title, IconData icon, String route, Color color})>[
+      (
+        title: 'Ölçüm & Notlar',
+        icon: Icons.straighten_rounded,
+        route: '/annotate',
+        color: Color(0xFF6366F1),
+      ),
+      (
+        title: 'Takım',
+        icon: Icons.groups_rounded,
+        route: '/team-collaboration',
+        color: Color(0xFF06B6D4),
+      ),
+      (
+        title: 'Notlarım',
+        icon: Icons.task_alt_rounded,
+        route: '/work',
+        color: Color(0xFF10B981),
+      ),
+      (
+        title: 'Oyunlar',
+        icon: Icons.sports_esports_rounded,
+        route: '/games',
+        color: Color(0xFFF59E0B),
+      ),
+    ];
+
+    return [
+      SliverPadding(
+        padding: const EdgeInsets.fromLTRB(20, 24, 20, 100),
+        sliver: SliverGrid(
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 2,
+            mainAxisSpacing: 14,
+            crossAxisSpacing: 14,
+            childAspectRatio: 1,
+          ),
+          delegate: SliverChildBuilderDelegate(
+            (context, index) {
+              final tile = tiles[index];
+              return _HubTile(
+                title: tile.title,
+                icon: tile.icon,
+                color: tile.color,
+                onTap: () => _go(tile.route),
+              );
+            },
+            childCount: tiles.length,
+          ),
+        ),
+      ),
+    ];
+  }
+
+  /// Remaining professional feed slivers after the "Son çalışılan projeler" header.
+  List<Widget> _buildProfessionalFeedTail(Color accent) {
+    return [
+      SliverToBoxAdapter(
+        child: SizedBox(
+          height: 168,
+          child: _loadingRecent
+              ? Center(
+                  child: SizedBox(
+                    width: 24,
+                    height: 24,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: accent,
+                    ),
+                  ),
+                )
+              : _recent.isEmpty
+                  ? _EmptyHint(
+                      text:
+                          'Henüz kişisel proje yok — Ölçüm & Notlar ile başlayın',
+                      actionLabel: 'Ölçüm & Notlar',
+                      onAction: () => _go('/annotate'),
+                    )
+                  : ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
+                      itemCount: _recent.length,
+                      separatorBuilder: (_, __) => const SizedBox(width: 12),
+                      itemBuilder: (context, index) {
+                        final project = _recent[index];
+                        return _RecentCard(
+                          project: project,
+                          accent: accent,
+                          onTap: () => _openProject(project),
+                        );
+                      },
+                    ),
+        ),
+      ),
+      SliverToBoxAdapter(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
+          child: _SectionHeader(
+            title: 'Takımda son çalışılan projeler',
+            accent: accent,
+            actionLabel: 'Takımlar',
+            onAction: () => _go('/team-collaboration'),
+          ),
+        ),
+      ),
+      // Continue with the rest — keep original inline body by calling helper
+      // that mirrors the previous slivers from team projects through chats.
+      ..._buildTeamAndChatFeedSlivers(accent),
+    ];
+  }
+
+  List<Widget> _buildTeamAndChatFeedSlivers(Color accent) {
+    return [
+      SliverToBoxAdapter(
+        child: _loadingActivities
+            ? Padding(
+                padding: const EdgeInsets.all(24),
+                child: Center(
+                  child: SizedBox(
+                    width: 24,
+                    height: 24,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: accent,
+                    ),
+                  ),
+                ),
+              )
+            : _teamProjects.isEmpty
+                ? const _EmptyHint(text: 'Takımda henüz proje yok')
+                : SizedBox(
+                    height: 112,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+                      itemCount: _teamProjects.length,
+                      separatorBuilder: (_, __) => const SizedBox(width: 10),
+                      itemBuilder: (context, index) {
+                        final project = _teamProjects[index];
+                        return _TeamProjectChip(
+                          project: project,
+                          accent: accent,
+                          onTap: () => _openTeamProject(project),
+                        );
+                      },
+                    ),
+                  ),
+      ),
+      SliverToBoxAdapter(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
+          child: _SectionHeader(
+            title: 'Takımda son hareketler',
+            accent: accent,
+            actionLabel: 'Takımlar',
+            onAction: () => _go('/team-collaboration'),
+          ),
+        ),
+      ),
+      SliverToBoxAdapter(
+        child: _loadingActivities
+            ? Padding(
+                padding: const EdgeInsets.all(24),
+                child: Center(
+                  child: SizedBox(
+                    width: 24,
+                    height: 24,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: accent,
+                    ),
+                  ),
+                ),
+              )
+            : _teamActivities.isEmpty
+                ? const _EmptyHint(text: 'Takımda henüz hareket yok')
+                : Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+                    child: Column(
+                      children: [
+                        for (var i = 0; i < _teamActivities.length; i++) ...[
+                          if (i > 0) const SizedBox(height: 8),
+                          _ActivityTile(
+                            activity: _teamActivities[i],
+                            accent: accent,
+                            onTap: () =>
+                                _openTeamActivity(_teamActivities[i]),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+      ),
+      SliverToBoxAdapter(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
+          child: _SectionHeader(
+            title: 'Son sohbetler',
+            accent: accent,
+            actionLabel: 'Tümü',
+            onAction: () => _go('/conversations'),
+          ),
+        ),
+      ),
+      SliverPadding(
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 100),
+        sliver: SliverToBoxAdapter(
+          child: _loadingChats
+              ? Center(
+                  child: SizedBox(
+                    width: 24,
+                    height: 24,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: accent,
+                    ),
+                  ),
+                )
+              : _recentChats.isEmpty
+                  ? _EmptyHint(
+                      text: 'Henüz sohbet yok',
+                      actionLabel: 'Konuşmalar',
+                      onAction: () => _go('/conversations'),
+                    )
+                  : Column(
+                      children: [
+                        for (var i = 0; i < _recentChats.length; i++) ...[
+                          if (i > 0) const SizedBox(height: 8),
+                          _ChatTile(
+                            entry: _recentChats[i],
+                            accent: accent,
+                            onTap: () => _openChat(_recentChats[i]),
+                          ),
+                        ],
+                      ],
+                    ),
+        ),
+      ),
+    ];
+  }
+}
+
+class _HubTile extends StatelessWidget {
+  final String title;
+  final IconData icon;
+  final Color color;
+  final VoidCallback onTap;
+
+  const _HubTile({
+    required this.title,
+    required this.icon,
+    required this.color,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final cs = Theme.of(context).colorScheme;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(20),
+        child: Ink(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(20),
+            gradient: LinearGradient(
+              colors: isDark
+                  ? [color.withValues(alpha: 0.22), cs.surface]
+                  : [Colors.white, color.withValues(alpha: 0.12)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+            border: Border.all(color: color.withValues(alpha: 0.28)),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: isDark ? 0.25 : 0.06),
+                blurRadius: 12,
+                offset: const Offset(0, 6),
+              ),
+            ],
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: color.withValues(alpha: 0.16),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(icon, size: 30, color: color),
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  title,
+                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );

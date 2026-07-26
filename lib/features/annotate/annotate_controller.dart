@@ -951,12 +951,15 @@ class AnnotateController extends Notifier<AnnotateState> {
     bool? showRadius,
     bool? showCircumference,
     bool? showArea,
+    bool recordUndo = true,
+    bool persist = true,
+    bool broadcast = true,
   }) {
     final index = state.annotations.indexWhere((a) => a.id == id);
     if (index == -1) return;
-    
-    _pushUndoSnapshot(); // Add to undo stack
-    
+
+    if (recordUndo) _pushUndoSnapshot();
+
     final annotation = state.annotations[index];
     final updated = annotation.copyWith(
       name: name,
@@ -993,12 +996,12 @@ class AnnotateController extends Notifier<AnnotateState> {
       showCircumference: showCircumference,
       showArea: showArea,
     );
-    
+
     final newAnnotations = [...state.annotations];
     newAnnotations[index] = updated;
     state = state.copyWith(annotations: newAnnotations);
-    _autoSave();
-    _broadcastChange(ChangeType.update, updated.toJson());
+    if (persist) _autoSave();
+    if (broadcast) _broadcastChange(ChangeType.update, updated.toJson());
   }
 
   void setZoom(double z) {
@@ -1010,17 +1013,17 @@ class AnnotateController extends Notifier<AnnotateState> {
   }
 
   void selectAnnotation(String? id) {
+    // Keep each annotation's showHandles preference; only toggle selection.
+    // Handles render only when selected && showHandles (see InteractivePainter).
     final newAnnotations = state.annotations
-        .map((a) => a.copyWith(
-              selected: a.id == id,
-              showHandles: a.id == id,
-            ))
+        .map((a) => a.copyWith(selected: a.id == id))
         .toList();
     state = state.copyWith(annotations: newAnnotations, selectedAnnotationId: id);
   }
 
   void deselectAll() {
-    final newAnnotations = state.annotations.map((a) => a.copyWith(selected: false, showHandles: false)).toList();
+    final newAnnotations =
+        state.annotations.map((a) => a.copyWith(selected: false)).toList();
     state = state.copyWith(annotations: newAnnotations, selectedAnnotationId: null);
   }
 

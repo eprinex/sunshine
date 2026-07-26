@@ -154,7 +154,7 @@ class Annotation {
     this.description,
     this.unit,
     this.selected = false,
-    this.showHandles = false,
+    this.showHandles = true,
     this.labelPlacement = LabelPlacement.center,
     this.rotation,
     this.labelColor,
@@ -362,7 +362,7 @@ class Annotation {
         name: sanitizeOptionalText(m['name'] as String?),
         description: sanitizeOptionalText(m['description'] as String?),
         unit: m['unit'] != null ? UnitType.values.firstWhere((e) => e.name == m['unit']) : null,
-        showHandles: m['showHandles'] as bool? ?? false,
+        showHandles: m['showHandles'] as bool? ?? true,
         labelPlacement: m['labelPlacement'] != null
             ? LabelPlacement.values.firstWhere((e) => e.name == m['labelPlacement'])
             : LabelPlacement.center,

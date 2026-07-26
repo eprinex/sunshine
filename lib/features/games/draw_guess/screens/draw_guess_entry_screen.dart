@@ -267,6 +267,27 @@ class _DrawGuessEntryScreenState extends ConsumerState<DrawGuessEntryScreen> {
           ),
           Row(
             children: [
+              const Expanded(child: Text('Kişi başı çizim turu')),
+              DropdownButton<int>(
+                value: _settings.roundsPerPlayer,
+                items: [
+                  for (var i = 1; i <= 4; i++)
+                    DropdownMenuItem(
+                      value: i,
+                      child: Text(i == 1 ? '1 tur' : '$i tur'),
+                    ),
+                ],
+                onChanged: (v) {
+                  if (v == null) return;
+                  setState(
+                    () => _settings = _settings.copyWith(roundsPerPlayer: v),
+                  );
+                },
+              ),
+            ],
+          ),
+          Row(
+            children: [
               const Text('Kategori'),
               const Spacer(),
               DropdownButton<String>(

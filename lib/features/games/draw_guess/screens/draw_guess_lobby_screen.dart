@@ -146,6 +146,7 @@ class _DrawGuessLobbyScreenState extends State<DrawGuessLobbyScreen> {
                         const SizedBox(height: 4),
                         Text(
                           'Tur: ${room.settings.roundSeconds} sn · '
+                          'Kişi başı ${room.settings.roundsPerPlayer} · '
                           '${room.settings.isPublic ? 'Herkese açık' : 'Özel'}',
                         ),
                         if (isHost) ...[

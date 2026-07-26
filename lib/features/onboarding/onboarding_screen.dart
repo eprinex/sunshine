@@ -1,17 +1,22 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sunshine_life_hub/core/theme/hub_layout_controller.dart';
 
-class OnboardingScreen extends StatefulWidget {
+class OnboardingScreen extends ConsumerStatefulWidget {
   const OnboardingScreen({super.key});
 
   @override
-  State<OnboardingScreen> createState() => _OnboardingScreenState();
+  ConsumerState<OnboardingScreen> createState() => _OnboardingScreenState();
 }
 
-class _OnboardingScreenState extends State<OnboardingScreen> {
+class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   final PageController _pageController = PageController();
   int _currentPage = 0;
+  HubLayoutMode _selectedLayout = HubLayoutMode.professional;
+
+  static const _infoPageCount = 5;
 
   final List<OnboardingPage> _pages = [
     OnboardingPage(
@@ -51,19 +56,33 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     ),
   ];
 
+  int get _totalPages => _infoPageCount + 1; // + layout choice
+  bool get _isLayoutPage => _currentPage == _infoPageCount;
+
+  Color get _pageColor =>
+      _isLayoutPage ? const Color(0xFFF59E0B) : _pages[_currentPage].color;
+
   @override
   void dispose() {
     _pageController.dispose();
     super.dispose();
   }
 
-  Future<void> _completeOnboarding() async {
+  Future<void> _completeOnboarding({HubLayoutMode? layout}) async {
+    final mode = layout ?? _selectedLayout;
+    await ref.read(hubLayoutControllerProvider.notifier).set(mode);
+
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool('onboarding_completed', true);
 
     if (mounted) {
       context.go('/');
     }
+  }
+
+  Future<void> _skip() async {
+    // Skip → professional (default) + finish.
+    await _completeOnboarding(layout: HubLayoutMode.professional);
   }
 
   @override
@@ -75,7 +94,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
             colors: [
-              _pages[_currentPage].color.withValues(alpha: 0.2),
+              _pageColor.withValues(alpha: 0.2),
               Colors.white,
             ],
           ),
@@ -88,7 +107,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 child: Padding(
                   padding: const EdgeInsets.all(16),
                   child: TextButton(
-                    onPressed: _completeOnboarding,
+                    onPressed: _skip,
                     child: const Text('Atla'),
                   ),
                 ),
@@ -96,12 +115,15 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               Expanded(
                 child: PageView.builder(
                   controller: _pageController,
-                  itemCount: _pages.length,
+                  itemCount: _totalPages,
                   onPageChanged: (index) {
                     setState(() => _currentPage = index);
                   },
                   itemBuilder: (context, index) {
-                    return _buildPage(_pages[index]);
+                    if (index < _infoPageCount) {
+                      return _buildPage(_pages[index]);
+                    }
+                    return _buildLayoutChoicePage();
                   },
                 ),
               ),
@@ -110,14 +132,14 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: List.generate(
-                    _pages.length,
+                    _totalPages,
                     (index) => Container(
                       margin: const EdgeInsets.symmetric(horizontal: 4),
                       width: _currentPage == index ? 24 : 8,
                       height: 8,
                       decoration: BoxDecoration(
                         color: _currentPage == index
-                            ? _pages[_currentPage].color
+                            ? _pageColor
                             : Colors.grey[300],
                         borderRadius: BorderRadius.circular(4),
                       ),
@@ -144,7 +166,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                       const SizedBox(width: 80),
                     ElevatedButton(
                       onPressed: () {
-                        if (_currentPage == _pages.length - 1) {
+                        if (_isLayoutPage) {
                           _completeOnboarding();
                         } else {
                           _pageController.nextPage(
@@ -154,7 +176,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                         }
                       },
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: _pages[_currentPage].color,
+                        backgroundColor: _pageColor,
                         foregroundColor: Colors.white,
                         padding: const EdgeInsets.symmetric(
                           horizontal: 32,
@@ -164,9 +186,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                           borderRadius: BorderRadius.circular(24),
                         ),
                       ),
-                      child: Text(
-                        _currentPage == _pages.length - 1 ? 'Başla' : 'İleri',
-                      ),
+                      child: Text(_isLayoutPage ? 'Başla' : 'İleri'),
                     ),
                   ],
                 ),
@@ -225,6 +245,269 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             ),
             textAlign: TextAlign.center,
           ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLayoutChoicePage() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text(
+            'Ana menünü seç',
+            style: TextStyle(fontSize: 26, fontWeight: FontWeight.bold),
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'İstediğin zaman Ayarlar → Görünüm’den değiştirebilirsin.',
+            style: TextStyle(fontSize: 14, color: Colors.grey[600], height: 1.4),
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 20),
+          Expanded(
+            child: ListView(
+              children: [
+                _LayoutChoiceCard(
+                  title: 'Basit ana menü',
+                  subtitle: 'Kare kısayollar — hızlı ve sade',
+                  selected: _selectedLayout == HubLayoutMode.simple,
+                  accent: const Color(0xFF6366F1),
+                  onTap: () =>
+                      setState(() => _selectedLayout = HubLayoutMode.simple),
+                  preview: const _SimpleLayoutPreview(),
+                ),
+                const SizedBox(height: 14),
+                _LayoutChoiceCard(
+                  title: 'Profesyonel ana menü',
+                  subtitle: 'Son projeler, takım hareketleri ve arama',
+                  selected: _selectedLayout == HubLayoutMode.professional,
+                  accent: const Color(0xFFF59E0B),
+                  onTap: () => setState(
+                    () => _selectedLayout = HubLayoutMode.professional,
+                  ),
+                  preview: const _ProfessionalLayoutPreview(),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _LayoutChoiceCard extends StatelessWidget {
+  final String title;
+  final String subtitle;
+  final bool selected;
+  final Color accent;
+  final VoidCallback onTap;
+  final Widget preview;
+
+  const _LayoutChoiceCard({
+    required this.title,
+    required this.subtitle,
+    required this.selected,
+    required this.accent,
+    required this.onTap,
+    required this.preview,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(20),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(20),
+            color: Colors.white,
+            border: Border.all(
+              color: selected ? accent : Colors.grey.shade300,
+              width: selected ? 2.5 : 1,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: selected
+                    ? accent.withValues(alpha: 0.22)
+                    : Colors.black.withValues(alpha: 0.04),
+                blurRadius: selected ? 16 : 8,
+                offset: const Offset(0, 6),
+              ),
+            ],
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w800,
+                            color: selected ? accent : Colors.grey.shade900,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          subtitle,
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: Colors.grey.shade600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(
+                    selected
+                        ? Icons.check_circle_rounded
+                        : Icons.circle_outlined,
+                    color: selected ? accent : Colors.grey.shade400,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(14),
+                child: SizedBox(height: 132, child: preview),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SimpleLayoutPreview extends StatelessWidget {
+  const _SimpleLayoutPreview();
+
+  @override
+  Widget build(BuildContext context) {
+    Widget cell(Color c, IconData icon) {
+      return Container(
+        decoration: BoxDecoration(
+          color: c.withValues(alpha: 0.18),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: c.withValues(alpha: 0.35)),
+        ),
+        child: Icon(icon, color: c, size: 22),
+      );
+    }
+
+    return Container(
+      color: const Color(0xFFF8FAFC),
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        children: [
+          Container(
+            height: 18,
+            decoration: BoxDecoration(
+              color: Colors.grey.shade200,
+              borderRadius: BorderRadius.circular(6),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Expanded(
+            child: GridView.count(
+              physics: const NeverScrollableScrollPhysics(),
+              crossAxisCount: 2,
+              mainAxisSpacing: 8,
+              crossAxisSpacing: 8,
+              children: [
+                cell(const Color(0xFF6366F1), Icons.straighten_rounded),
+                cell(const Color(0xFF06B6D4), Icons.groups_rounded),
+                cell(const Color(0xFF10B981), Icons.task_alt_rounded),
+                cell(const Color(0xFFF59E0B), Icons.sports_esports_rounded),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ProfessionalLayoutPreview extends StatelessWidget {
+  const _ProfessionalLayoutPreview();
+
+  @override
+  Widget build(BuildContext context) {
+    Widget bar({required double width, required Color color}) {
+      return Align(
+        alignment: Alignment.centerLeft,
+        child: Container(
+          width: width,
+          height: 10,
+          decoration: BoxDecoration(
+            color: color,
+            borderRadius: BorderRadius.circular(4),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      color: const Color(0xFFF8FAFC),
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            height: 16,
+            decoration: BoxDecoration(
+              color: Colors.grey.shade200,
+              borderRadius: BorderRadius.circular(6),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Container(
+            height: 22,
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: Colors.grey.shade300),
+            ),
+          ),
+          const SizedBox(height: 10),
+          bar(width: 90, color: const Color(0xFFF59E0B).withValues(alpha: 0.5)),
+          const SizedBox(height: 8),
+          Expanded(
+            child: Row(
+              children: [
+                for (var i = 0; i < 3; i++) ...[
+                  if (i > 0) const SizedBox(width: 8),
+                  Expanded(
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: Colors.grey.shade300),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          bar(width: 120, color: Colors.grey.shade300),
+          const SizedBox(height: 6),
+          bar(width: double.infinity, color: Colors.grey.shade200),
         ],
       ),
     );

@@ -8,6 +8,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:sunshine_life_hub/core/auth/auth_session.dart';
 import 'package:sunshine_life_hub/core/theme/theme_controller.dart';
 import 'package:sunshine_life_hub/core/theme/accent_controller.dart';
+import 'package:sunshine_life_hub/core/theme/hub_layout_controller.dart';
 import 'package:sunshine_life_hub/features/auth/providers/auth_provider.dart';
 import 'package:sunshine_life_hub/features/auth/services/user_profile_service.dart';
 import 'package:sunshine_life_hub/features/cloud/screens/sync_details_screen.dart';
@@ -129,6 +130,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final accentColor = ref.watch(accentControllerProvider);
     final themeMode = ref.watch(themeControllerProvider);
+    final hubLayout = ref.watch(hubLayoutControllerProvider);
     final authState = ref.watch(authProvider);
     final size = MediaQuery.of(context).size;
 
@@ -209,6 +211,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                         _buildThemeSelector(themeMode, accentColor, isDark),
                         const Divider(height: 1),
                         _buildAccentColorSelector(accentColor, isDark),
+                        const Divider(height: 1),
+                        _buildHubLayoutSelector(
+                          hubLayout,
+                          accentColor,
+                          isDark,
+                        ),
                       ]),
                     ],
                   ),
@@ -1197,6 +1205,67 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
   }
 
   // ─── VURGU RENGİ SEÇİCİ ──────────────────────────────────────────────────
+
+  Widget _buildHubLayoutSelector(
+    HubLayoutMode mode,
+    Color accentColor,
+    bool isDark,
+  ) {
+    return Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.dashboard_customize_rounded,
+                  color: accentColor, size: 22),
+              const SizedBox(width: 12),
+              const Text(
+                'Ana menü',
+                style: TextStyle(
+                  fontWeight: FontWeight.w600,
+                  fontSize: 15,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Basit: kare kısayollar. Profesyonel: son hareketler ve arama.',
+            style: TextStyle(
+              fontSize: 12,
+              color: isDark ? Colors.grey[400] : Colors.grey[600],
+            ),
+          ),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              _buildThemeOption(
+                icon: Icons.grid_view_rounded,
+                label: 'Basit',
+                selected: mode == HubLayoutMode.simple,
+                accentColor: accentColor,
+                onTap: () => ref
+                    .read(hubLayoutControllerProvider.notifier)
+                    .set(HubLayoutMode.simple),
+              ),
+              const SizedBox(width: 12),
+              _buildThemeOption(
+                icon: Icons.view_agenda_rounded,
+                label: 'Profesyonel',
+                selected: mode == HubLayoutMode.professional,
+                accentColor: accentColor,
+                onTap: () => ref
+                    .read(hubLayoutControllerProvider.notifier)
+                    .set(HubLayoutMode.professional),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 
   Widget _buildAccentColorSelector(Color accentColor, bool isDark) {
     final accentColors = [

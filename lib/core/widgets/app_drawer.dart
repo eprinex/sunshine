@@ -105,6 +105,16 @@ class AppDrawer extends ConsumerWidget {
               },
             ),
             _DrawerMenuItem(
+              icon: Icons.restaurant_menu_rounded,
+              title: 'Yemek Listesi',
+              color: accent,
+              isDark: isDark,
+              onTap: () {
+                Navigator.pop(context);
+                context.push('/meal-menu');
+              },
+            ),
+            _DrawerMenuItem(
               icon: Icons.straighten_rounded,
               title: 'Ölçüm & Notlar',
               color: accent,

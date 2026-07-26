@@ -7,12 +7,15 @@ class DrawGuessSettings {
   final int roundSeconds;
   final String category;
   final bool isPublic;
+  /// How many times each player draws during one game (1–4).
+  final int roundsPerPlayer;
 
   const DrawGuessSettings({
     this.maxPlayers = 5,
     this.roundSeconds = 90,
     this.category = 'genel',
     this.isPublic = true,
+    this.roundsPerPlayer = 1,
   });
 
   Map<String, dynamic> toMap() => {
@@ -20,6 +23,7 @@ class DrawGuessSettings {
         'roundSeconds': roundSeconds,
         'category': category,
         'isPublic': isPublic,
+        'roundsPerPlayer': roundsPerPlayer,
       };
 
   factory DrawGuessSettings.fromMap(Map<String, dynamic>? m) {
@@ -29,6 +33,7 @@ class DrawGuessSettings {
       roundSeconds: (m['roundSeconds'] as num?)?.toInt() ?? 90,
       category: m['category'] as String? ?? 'genel',
       isPublic: m['isPublic'] as bool? ?? true,
+      roundsPerPlayer: ((m['roundsPerPlayer'] as num?)?.toInt() ?? 1).clamp(1, 4),
     );
   }
 
@@ -37,12 +42,14 @@ class DrawGuessSettings {
     int? roundSeconds,
     String? category,
     bool? isPublic,
+    int? roundsPerPlayer,
   }) {
     return DrawGuessSettings(
       maxPlayers: maxPlayers ?? this.maxPlayers,
       roundSeconds: roundSeconds ?? this.roundSeconds,
       category: category ?? this.category,
       isPublic: isPublic ?? this.isPublic,
+      roundsPerPlayer: roundsPerPlayer ?? this.roundsPerPlayer,
     );
   }
 }

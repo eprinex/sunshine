@@ -134,6 +134,12 @@ class NotificationRouter {
             },
           );
           return;
+        case 'meal_menu':
+          router.push('/meal-menu');
+          return;
+        case 'external_food_order':
+          router.push('/meal-menu');
+          return;
         case 'admin_broadcast':
           // Güncelleme duyuruları da güncelleme ekranına gitsin
           final title = (data['title'] as String? ?? '').toLowerCase();

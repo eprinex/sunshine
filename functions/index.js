@@ -1,4 +1,5 @@
-const { onDocumentCreated, onDocumentDeleted } = require("firebase-functions/v2/firestore");
+const { onDocumentCreated, onDocumentDeleted, onDocumentUpdated } = require("firebase-functions/v2/firestore");
+const { onSchedule } = require("firebase-functions/v2/scheduler");
 const { initializeApp } = require("firebase-admin/app");
 const { getFirestore } = require("firebase-admin/firestore");
 const { getMessaging } = require("firebase-admin/messaging");
@@ -330,5 +331,221 @@ exports.onTeamFolderItemCreated = onDocumentCreated(
         payload: JSON.stringify({ type: "team_file", teamId }),
       },
     });
+  },
+);
+
+function istanbulParts(date = new Date()) {
+  const fmt = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Istanbul",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    weekday: "short",
+  });
+  const parts = Object.fromEntries(
+    fmt.formatToParts(date).filter((p) => p.type !== "literal").map((p) => [p.type, p.value]),
+  );
+  return {
+    dateKey: `${parts.year}-${parts.month}-${parts.day}`,
+    weekday: parts.weekday,
+  };
+}
+
+function addDaysToDateKey(dateKey, days) {
+  const [y, m, d] = dateKey.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  dt.setUTCDate(dt.getUTCDate() + days);
+  const yy = dt.getUTCFullYear();
+  const mm = String(dt.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(dt.getUTCDate()).padStart(2, "0");
+  return `${yy}-${mm}-${dd}`;
+}
+
+function foodItemsSummary(day) {
+  const items = Array.isArray(day?.items) ? day.items : [];
+  const names = items
+    .map((i) => (i?.name || "").trim())
+    .filter(Boolean)
+    .filter((n) => {
+      const u = n.toUpperCase();
+      return !(
+        u.includes("HEPSİNDEN") ||
+        u.includes("HEPSINDEN") ||
+        u.includes("KATILIM")
+      );
+    });
+  return names.join(" · ");
+}
+
+function findDay(menu, dateKey) {
+  const days = Array.isArray(menu?.days) ? menu.days : [];
+  return days.find((d) => d?.dateKey === dateKey) || null;
+}
+
+async function loadPublishedMealMenus() {
+  const snap = await db
+    .collectionGroup("meal_menu")
+    .where("published", "==", true)
+    .get();
+  return snap.docs.filter((d) => d.id === "current");
+}
+
+async function notifyTeamMeal({ teamId, title, body, mode, dateKey }) {
+  const teamDoc = await db.collection("teams").doc(teamId).get();
+  const uids = teamMemberUids(teamDoc.data(), null);
+  if (!uids.length) return;
+  const tokens = await loadTokensForUids(uids);
+  await sendToTokens(tokens, {
+    title,
+    body,
+    data: {
+      type: "meal_menu",
+      teamId,
+      mode,
+      dateKey,
+      payload: JSON.stringify({ type: "meal_menu", teamId, mode, dateKey }),
+    },
+  });
+}
+
+/** Akşam 17:56 (İstanbul) — yarının menüsü (evden getirme hatırlatması). */
+exports.mealEveningReminder = onSchedule(
+  {
+    schedule: "56 17 * * *",
+    timeZone: "Europe/Istanbul",
+    region: "europe-west1",
+  },
+  async () => {
+    const { dateKey: todayKey } = istanbulParts();
+    const tomorrowKey = addDaysToDateKey(todayKey, 1);
+    const docs = await loadPublishedMealMenus();
+
+    for (const doc of docs) {
+      const teamId = doc.ref.parent.parent?.id;
+      if (!teamId) continue;
+      const menu = doc.data() || {};
+      if (menu.lastEveningSentKey === tomorrowKey) continue;
+
+      const day = findDay(menu, tomorrowKey);
+      if (!day) continue;
+      const food = foodItemsSummary(day);
+      if (!food) continue;
+
+      await notifyTeamMeal({
+        teamId,
+        title: "Yarın yemek menüsü",
+        body: `${day.label || tomorrowKey}: ${food} — istemezseniz evden getirmeyi unutmayın.`,
+        mode: "evening",
+        dateKey: tomorrowKey,
+      });
+      await doc.ref.set({ lastEveningSentKey: tomorrowKey }, { merge: true });
+    }
+  },
+);
+
+/** Sabah 10:00 (İstanbul) — bugünün menüsü. */
+exports.mealMorningReminder = onSchedule(
+  {
+    schedule: "0 10 * * *",
+    timeZone: "Europe/Istanbul",
+    region: "europe-west1",
+  },
+  async () => {
+    const { dateKey: todayKey } = istanbulParts();
+    const docs = await loadPublishedMealMenus();
+
+    for (const doc of docs) {
+      const teamId = doc.ref.parent.parent?.id;
+      if (!teamId) continue;
+      const menu = doc.data() || {};
+      if (menu.lastMorningSentKey === todayKey) continue;
+
+      const day = findDay(menu, todayKey);
+      if (!day) continue;
+      const food = foodItemsSummary(day);
+      if (!food) continue;
+
+      await notifyTeamMeal({
+        teamId,
+        title: "Bugünün yemek menüsü",
+        body: `${day.label || todayKey}: ${food}`,
+        mode: "morning",
+        dateKey: todayKey,
+      });
+      await doc.ref.set({ lastMorningSentKey: todayKey }, { merge: true });
+    }
+  },
+);
+
+/** Dışarı yemek talebi — açılınca / sipariş verildiğinde bildirim. */
+exports.onExternalFoodOrderUpdated = onDocumentUpdated(
+  "teams/{teamId}/external_food_orders/{dateKey}",
+  async (event) => {
+    const before = event.data?.before?.data() || {};
+    const after = event.data?.after?.data() || {};
+    const teamId = event.params.teamId;
+    const dateKey = event.params.dateKey;
+    const organizerUid = after.organizerUid || null;
+    const organizerName = after.organizerName || "Organizatör";
+
+    const openedNow =
+      before.status !== "open" && after.status === "open";
+    const firmOrderedNow =
+      before.firmOrdered !== true && after.firmOrdered === true;
+
+    if (openedNow) {
+      const teamDoc = await db.collection("teams").doc(teamId).get();
+      const uids = teamMemberUids(teamDoc.data(), organizerUid);
+      const tokens = await loadTokensForUids(uids);
+      await sendToTokens(tokens, {
+        title: "Dışarı yemek talebi açıldı",
+        body: `${organizerName} ${dateKey} için yemek talebi açtı — siparişini seç.`,
+        data: {
+          type: "external_food_order",
+          teamId,
+          dateKey,
+          mode: "opened",
+          payload: JSON.stringify({
+            type: "external_food_order",
+            teamId,
+            dateKey,
+            mode: "opened",
+          }),
+        },
+      });
+    }
+
+    if (firmOrderedNow) {
+      const iban = (after.iban || "").trim();
+      const holder = (after.ibanHolderName || "").trim();
+      const teamDoc = await db.collection("teams").doc(teamId).get();
+      // Tüm takım üyelerine bildir (organizatör hariç).
+      const uids = teamMemberUids(teamDoc.data(), organizerUid);
+      const tokens = await loadTokensForUids(uids);
+      let body = "Firma siparişi verildi — ödemeni tamamla.";
+      if (iban) {
+        body = holder
+          ? `Sipariş kilitlendi. ${holder} — IBAN: ${iban}`
+          : `Sipariş kilitlendi. IBAN: ${iban}`;
+      }
+      await sendToTokens(tokens, {
+        title: "Yemek siparişi kilitlendi",
+        body,
+        data: {
+          type: "external_food_order",
+          teamId,
+          dateKey,
+          mode: "firm_ordered",
+          iban,
+          ibanHolderName: holder,
+          payload: JSON.stringify({
+            type: "external_food_order",
+            teamId,
+            dateKey,
+            mode: "firm_ordered",
+          }),
+        },
+      });
+    }
   },
 );
