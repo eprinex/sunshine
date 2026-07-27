@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -44,6 +46,11 @@ class _MealMenuScreenState extends ConsumerState<MealMenuScreen>
     MealNotificationScheduler.rescheduleForMenu(menu);
   }
 
+  void _syncAllTeamNotifications(List<Team> teams) {
+    if (teams.isEmpty) return;
+    unawaited(MealNotificationScheduler.syncTeams(teams.map((t) => t.id)));
+  }
+
   @override
   Widget build(BuildContext context) {
     final accent = ref.watch(accentControllerProvider);
@@ -71,6 +78,8 @@ class _MealMenuScreenState extends ConsumerState<MealMenuScreen>
     if (!teams.any((t) => t.id == _selectedTeamId)) {
       _selectedTeamId = teams.first.id;
     }
+
+    _syncAllTeamNotifications(teams);
 
     final team = teams.firstWhere((t) => t.id == _selectedTeamId);
     final isCaptain = team.getRole(uid) == TeamRole.captain;
@@ -264,6 +273,13 @@ class _TodayTab extends StatelessWidget {
             ),
           ),
         const SizedBox(height: 12),
+        _OrganizerFoodButton(
+          teamId: teamId,
+          dateKey: _dateKeyNow(),
+          dayLabel: DateFormat('dd.MM.yyyy').format(DateTime.now()),
+          accent: accent,
+        ),
+        const SizedBox(height: 8),
         _ExternalOrderButton(
           teamId: teamId,
           dateKey: _dateKeyNow(),
@@ -475,13 +491,14 @@ class _ExternalOrderButton extends ConsumerWidget {
     late final String targetLabel;
     late final VoidCallback? onPressed;
 
-    void openScreen(String dk, String dl) {
+    void openScreen(String dk, String dl, {bool asOrganizer = false}) {
       Navigator.of(context).push(
         MaterialPageRoute(
           builder: (_) => ExternalFoodOrderScreen(
             teamId: teamId,
             dateKey: dk,
             dayLabel: dl,
+            autoCreateAsOrganizer: asOrganizer,
           ),
         ),
       );
@@ -597,8 +614,8 @@ class _ExternalOrderButton extends ConsumerWidget {
       targetLabel = dayLabel;
       onPressed = () => openScreen(targetDateKey, targetLabel);
     } else {
-      label = '$shortDate · Yemek söyleme talebi oluştur';
-      icon = Icons.add_shopping_cart_outlined;
+      label = '$shortDate · Talebe katıl / durumu gör';
+      icon = Icons.group_add_outlined;
       targetDateKey = dateKey;
       targetLabel = dayLabel;
       onPressed = () => openScreen(targetDateKey, targetLabel);
@@ -611,6 +628,57 @@ class _ExternalOrderButton extends ConsumerWidget {
       style: OutlinedButton.styleFrom(
         foregroundColor: accent,
         side: BorderSide(color: accent.withValues(alpha: 0.5)),
+      ),
+    );
+  }
+}
+
+/// Fiyat girip talebi açmak için — organizatör paneline gider, taslak otomatik oluşur.
+class _OrganizerFoodButton extends ConsumerWidget {
+  final String teamId;
+  final String dateKey;
+  final String dayLabel;
+  final Color accent;
+
+  const _OrganizerFoodButton({
+    required this.teamId,
+    required this.dateKey,
+    required this.dayLabel,
+    required this.accent,
+  });
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final openAsync = ref.watch(teamOpenExternalOrderProvider(teamId));
+    final openOrder = openAsync.asData?.value;
+    final otherOpen =
+        openOrder != null && openOrder.dateKey != dateKey && !openOrder.firmOrdered;
+
+    return FilledButton.icon(
+      onPressed: otherOpen
+          ? null
+          : () {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => ExternalFoodOrderScreen(
+                    teamId: teamId,
+                    dateKey: dateKey,
+                    dayLabel: dayLabel,
+                    autoCreateAsOrganizer: true,
+                  ),
+                ),
+              );
+            },
+      style: FilledButton.styleFrom(
+        backgroundColor: accent,
+        minimumSize: const Size(double.infinity, 48),
+      ),
+      icon: const Icon(Icons.restaurant_menu),
+      label: Text(
+        otherOpen
+            ? 'Başka günde açık talep var (${openOrder.dateKey})'
+            : 'Yemek organizatörü ol',
+        textAlign: TextAlign.center,
       ),
     );
   }

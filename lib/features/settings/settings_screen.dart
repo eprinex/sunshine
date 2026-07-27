@@ -1232,7 +1232,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
           ),
           const SizedBox(height: 8),
           Text(
-            'Basit: kare kısayollar. Profesyonel: son hareketler ve arama.',
+            'Kolay: kısayollar, yemek listesi ve arama. Profesyonel: son hareketler ve arama.',
             style: TextStyle(
               fontSize: 12,
               color: isDark ? Colors.grey[400] : Colors.grey[600],
@@ -1243,7 +1243,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
             children: [
               _buildThemeOption(
                 icon: Icons.grid_view_rounded,
-                label: 'Basit',
+                label: 'Kolay',
                 selected: mode == HubLayoutMode.simple,
                 accentColor: accentColor,
                 onTap: () => ref

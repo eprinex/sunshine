@@ -105,7 +105,7 @@ async function uploadApk(apkPath) {
   return `https://firebasestorage.googleapis.com/v0/b/${bucket.name}/o/${encoded}?alt=media&token=${token}`;
 }
 
-async function publishRemoteConfig({ apkUrl, title, body }) {
+async function publishRemoteConfig({ apkUrl, title, body, forceUpdate }) {
   const { buildNumber } = appVersion();
   const template = await remoteConfig.getTemplate();
 
@@ -121,6 +121,13 @@ async function publishRemoteConfig({ apkUrl, title, body }) {
     buildNumber,
     "En son APK build numarası (pubspec.yaml +N kısmı)",
   );
+  // Zorunlu güncelleme: mevcut build < minBuild ise kapatılamaz diyalog.
+  setParam(
+    template,
+    "android_min_build",
+    forceUpdate ? buildNumber : "1",
+    "Zorunlu güncelleme eşiği (forceUpdate)",
+  );
   setParam(
     template,
     "android_apk_url",
@@ -131,7 +138,7 @@ async function publishRemoteConfig({ apkUrl, title, body }) {
   setParam(template, "update_message", body, "Güncelleme diyalog mesajı");
 
   await remoteConfig.publishTemplate(template);
-  return { latestBuild: buildNumber };
+  return { latestBuild: buildNumber, minBuild: forceUpdate ? buildNumber : "1", forceUpdate: !!forceUpdate };
 }
 
 async function allTokenUids() {
@@ -253,9 +260,17 @@ async function main() {
   const body =
     process.env.UPDATE_BODY ??
     "SunDraw 1.0.4 yayında (PDF düzeltmesi, destek sohbeti, takım paylaşımı). Daha önce hiç yedek almadıysanız önce Ayarlar → Yedek’ten yedek alın, sonra güncelleyin.";
+  const forceUpdate =
+    process.env.FORCE_UPDATE === "1" ||
+    process.env.FORCE_UPDATE === "true";
 
   console.log("Updating Remote Config...");
-  const rc = await publishRemoteConfig({ apkUrl: url, title, body });
+  const rc = await publishRemoteConfig({
+    apkUrl: url,
+    title,
+    body,
+    forceUpdate,
+  });
   console.log("REMOTE_CONFIG=" + JSON.stringify(rc));
 
   console.log("Sending FCM to all...");

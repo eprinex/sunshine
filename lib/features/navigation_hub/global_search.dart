@@ -122,6 +122,7 @@ class GlobalSearchService {
   final AnnotationStorageService _annotations;
 
   static const _settingsEntries = <(String, String, String)>[
+    ('Yemek Listesi', 'Günün menüsü ve dışarı sipariş', '/meal-menu'),
     ('Ayarlar', 'Profil, tema, hesap', '/settings'),
     ('Yedekleme', 'Yedekleme ve senkronizasyon', '/backup'),
     ('Destek talebi', 'Yardım ve destek sohbeti', '/support'),

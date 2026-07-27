@@ -14,7 +14,7 @@ class OnboardingScreen extends ConsumerStatefulWidget {
 class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   final PageController _pageController = PageController();
   int _currentPage = 0;
-  HubLayoutMode _selectedLayout = HubLayoutMode.professional;
+  HubLayoutMode _selectedLayout = HubLayoutMode.simple;
 
   static const _infoPageCount = 5;
 
@@ -81,8 +81,8 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   }
 
   Future<void> _skip() async {
-    // Skip → professional (default) + finish.
-    await _completeOnboarding(layout: HubLayoutMode.professional);
+    // Skip → kolay menü (varsayılan) + finish.
+    await _completeOnboarding(layout: HubLayoutMode.simple);
   }
 
   @override
@@ -272,8 +272,9 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
             child: ListView(
               children: [
                 _LayoutChoiceCard(
-                  title: 'Basit ana menü',
-                  subtitle: 'Kare kısayollar — hızlı ve sade',
+                  title: 'Kolay ana menü',
+                  subtitle:
+                      'Kare kısayollar + yemek listesi + uygulama içi arama',
                   selected: _selectedLayout == HubLayoutMode.simple,
                   accent: const Color(0xFF6366F1),
                   onTap: () =>
@@ -422,6 +423,18 @@ class _SimpleLayoutPreview extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 10),
+          Container(
+            height: 16,
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(color: Colors.grey.shade300),
+            ),
+            alignment: Alignment.centerLeft,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Icon(Icons.search, size: 12, color: Colors.grey.shade400),
+          ),
+          const SizedBox(height: 10),
           Expanded(
             child: GridView.count(
               physics: const NeverScrollableScrollPhysics(),
@@ -433,6 +446,7 @@ class _SimpleLayoutPreview extends StatelessWidget {
                 cell(const Color(0xFF06B6D4), Icons.groups_rounded),
                 cell(const Color(0xFF10B981), Icons.task_alt_rounded),
                 cell(const Color(0xFFF59E0B), Icons.sports_esports_rounded),
+                cell(const Color(0xFFEF4444), Icons.restaurant_menu_rounded),
               ],
             ),
           ),

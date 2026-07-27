@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:sunshine_life_hub/features/meal_menu/models/meal_menu_models.dart';
+import 'package:sunshine_life_hub/features/meal_menu/services/meal_menu_service.dart';
 import 'package:sunshine_life_hub/services/notifications/push_notification_service.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
@@ -118,6 +119,26 @@ class MealNotificationScheduler {
     for (var i = 0; i < 14; i++) {
       await _plugin.cancel(_eveningBaseId + teamHash + i);
       await _plugin.cancel(_morningBaseId + teamHash + i);
+    }
+  }
+
+  /// Uygulama açılışında / takım listesi yüklendiğinde tüm takımlar için planla.
+  static Future<void> syncTeams(Iterable<String> teamIds) async {
+    if (kIsWeb || !Platform.isAndroid) return;
+    if (!await PushNotificationService.notificationsEnabled()) return;
+    await ensureInitialized();
+
+    for (final teamId in teamIds) {
+      try {
+        final menu = await MealMenuService().getMenu(teamId);
+        if (menu != null && menu.published && menu.days.isNotEmpty) {
+          await rescheduleForMenu(menu);
+        } else {
+          await cancelForTeam(teamId);
+        }
+      } catch (e) {
+        debugPrint('[MealNotificationScheduler] sync $teamId: $e');
+      }
     }
   }
 

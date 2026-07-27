@@ -16,7 +16,7 @@ class HubLayoutController extends Notifier<HubLayoutMode> {
   @override
   HubLayoutMode build() {
     _init();
-    return HubLayoutMode.professional;
+    return HubLayoutMode.simple;
   }
 
   Future<void> _init() async {
@@ -29,7 +29,7 @@ class HubLayoutController extends Notifier<HubLayoutMode> {
         Future.microtask(() => state = mode);
       }
     } catch (_) {
-      // Keep default professional.
+      // Keep default simple.
     }
   }
 

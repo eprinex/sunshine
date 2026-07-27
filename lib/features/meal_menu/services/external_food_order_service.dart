@@ -75,8 +75,7 @@ class ExternalFoodOrderService {
   }
 
   Stream<ExternalFoodOrder?> watchOrderLive(String teamId, String dateKey) {
-    final orderRef = _orderDoc(teamId, dateKey);
-    return orderRef.snapshots().asyncExpand((orderSnap) {
+    return _orderDoc(teamId, dateKey).snapshots().asyncExpand((orderSnap) {
       if (!orderSnap.exists) {
         return Stream<ExternalFoodOrder?>.value(null);
       }
@@ -93,6 +92,13 @@ class ExternalFoodOrderService {
         );
       });
     });
+  }
+
+  String _organizerDisplayName() {
+    final user = _auth.currentUser;
+    final name = user?.displayName?.trim();
+    if (name != null && name.isNotEmpty) return name;
+    return user?.email ?? 'Üye';
   }
 
   Future<ExternalFoodOrder> createDraft({
@@ -115,20 +121,37 @@ class ExternalFoodOrderService {
 
     final existing = await _orderDoc(teamId, dateKey).get();
     if (existing.exists) {
-      throw Exception('Bu gün için zaten bir talep var — açıp katılın');
+      final data = existing.data() ?? {};
+      final status = data['status'] as String?;
+      // Kapalı talep — aynı organizatör yeni taslak açabilir.
+      if (status == ExternalOrderStatus.closed.name &&
+          data['organizerUid'] == uid) {
+        await _resetClosedToDraft(
+          teamId: teamId,
+          dateKey: dateKey,
+          organizerName: organizerName,
+          catalogFromPrevious: catalogFromPrevious,
+          ibanFromPrevious: ibanFromPrevious,
+        );
+      } else if (status == ExternalOrderStatus.draft.name &&
+          data['organizerUid'] == uid) {
+        // Zaten taslak — dokunma.
+      } else {
+        throw Exception('Bu gün için zaten bir talep var — açıp katılın');
+      }
+    } else {
+      final catalog = catalogFromPrevious ?? ExternalFoodOrder.defaultCatalog();
+      await _orderDoc(teamId, dateKey).set({
+        'status': ExternalOrderStatus.draft.name,
+        'organizerUid': uid,
+        'organizerName': organizerName,
+        'iban': ibanFromPrevious ?? '',
+        'firmOrdered': false,
+        'catalog': catalog.map((e) => e.toMap()).toList(),
+        'createdAt': FieldValue.serverTimestamp(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
     }
-
-    final catalog = catalogFromPrevious ?? ExternalFoodOrder.defaultCatalog();
-    await _orderDoc(teamId, dateKey).set({
-      'status': ExternalOrderStatus.draft.name,
-      'organizerUid': uid,
-      'organizerName': organizerName,
-      'iban': ibanFromPrevious ?? '',
-      'firmOrdered': false,
-      'catalog': catalog.map((e) => e.toMap()).toList(),
-      'createdAt': FieldValue.serverTimestamp(),
-      'updatedAt': FieldValue.serverTimestamp(),
-    });
 
     final snap = await _orderDoc(teamId, dateKey).get();
     return ExternalFoodOrder.fromFirestore(
@@ -138,13 +161,65 @@ class ExternalFoodOrderService {
     );
   }
 
+  Future<void> _resetClosedToDraft({
+    required String teamId,
+    required String dateKey,
+    required String organizerName,
+    List<CatalogItem>? catalogFromPrevious,
+    String? ibanFromPrevious,
+  }) async {
+    final parts = await _participants(teamId, dateKey).get();
+    final batch = _db.batch();
+    for (final d in parts.docs) {
+      batch.delete(d.reference);
+    }
+    final catalog = catalogFromPrevious ?? ExternalFoodOrder.defaultCatalog();
+    batch.set(
+      _orderDoc(teamId, dateKey),
+      {
+        'status': ExternalOrderStatus.draft.name,
+        'organizerName': organizerName,
+        'iban': ibanFromPrevious ?? '',
+        'firmOrdered': false,
+        'catalog': catalog.map((e) => e.toMap()).toList(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      },
+      SetOptions(merge: true),
+    );
+    await batch.commit();
+  }
+
+  /// Taslak yoksa oluşturur; kaydet/aç işlemleri buna güvenir.
+  Future<void> _ensureDraftExists({
+    required String teamId,
+    required String dateKey,
+  }) async {
+    final uid = _auth.currentUser?.uid;
+    if (uid == null) throw Exception('Oturum gerekli');
+
+    final snap = await _orderDoc(teamId, dateKey).get();
+    if (!snap.exists) {
+      await createDraft(
+        teamId: teamId,
+        dateKey: dateKey,
+        organizerName: _organizerDisplayName(),
+      );
+      return;
+    }
+
+    final data = snap.data() ?? {};
+    if (data['organizerUid'] != uid) {
+      throw Exception('Sadece talep sahibi düzenleyebilir');
+    }
+  }
+
   Future<void> saveCatalog({
     required String teamId,
     required String dateKey,
     required List<CatalogItem> catalog,
     required String iban,
   }) async {
-    await _assertOrganizer(teamId, dateKey);
+    await _ensureDraftExists(teamId: teamId, dateKey: dateKey);
     await _orderDoc(teamId, dateKey).set({
       'catalog': ExternalFoodOrder.normalizeCatalog(catalog)
           .map((e) => e.toMap())
@@ -161,7 +236,7 @@ class ExternalFoodOrderService {
     required List<CatalogItem> catalog,
     String iban = '',
   }) async {
-    await _assertOrganizer(teamId, dateKey);
+    await _ensureDraftExists(teamId: teamId, dateKey: dateKey);
 
     final normalized = ExternalFoodOrder.normalizeCatalog(catalog);
     final priced = normalized.where((c) => c.hasAnyPrice).toList();
@@ -179,11 +254,14 @@ class ExternalFoodOrderService {
       );
     }
 
+    final uid = _auth.currentUser!.uid;
     await _orderDoc(teamId, dateKey).set({
       'catalog': normalized.map((e) => e.toMap()).toList(),
       'iban': iban.trim(),
       'firmOrdered': false,
       'status': ExternalOrderStatus.open.name,
+      'organizerUid': uid,
+      'organizerName': _organizerDisplayName(),
       'updatedAt': FieldValue.serverTimestamp(),
       'openedAt': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));

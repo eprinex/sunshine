@@ -27,6 +27,7 @@ import 'package:sunshine_life_hub/features/games/memory_game.dart';
 import 'package:sunshine_life_hub/features/games/number_puzzle_game.dart';
 import 'package:sunshine_life_hub/features/navigation_hub/global_search.dart';
 import 'package:sunshine_life_hub/features/team_collab/controllers/team_controller.dart';
+import 'package:sunshine_life_hub/features/meal_menu/services/meal_notification_scheduler.dart';
 import 'package:sunshine_life_hub/features/team_collab/models/chat_message.dart';
 import 'package:sunshine_life_hub/features/team_collab/models/team_folder_item.dart';
 import 'package:sunshine_life_hub/features/team_collab/models/team_model.dart';
@@ -68,7 +69,7 @@ class NavigationHubScreen extends ConsumerStatefulWidget {
 }
 
 class _NavigationHubScreenState extends ConsumerState<NavigationHubScreen>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver, TickerProviderStateMixin {
   final _searchController = TextEditingController();
   final _searchFocus = FocusNode();
   final _folderService = FolderStorageService();
@@ -90,12 +91,24 @@ class _NavigationHubScreenState extends ConsumerState<NavigationHubScreen>
   List<SupportTicket> _tickets = [];
   StreamSubscription? _ticketsSub;
   WeatherSnapshot? _weather;
+  late final AnimationController _glowPulse;
+  late final AnimationController _glowSparkle;
+  Timer? _sparkleTimer;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _searchController.addListener(_onSearchTextChanged);
+    _glowPulse = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 4800),
+    )..repeat(reverse: true);
+    _glowSparkle = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1600),
+    );
+    _scheduleGlowSparkle();
     _loadRecent();
     _loadWeather();
     _ticketsSub = SupportTicketService.instance.watchMyTickets().listen((list) {
@@ -116,6 +129,18 @@ class _NavigationHubScreenState extends ConsumerState<NavigationHubScreen>
       AppUpdateChecker.maybePrompt(context);
       if (!mounted) return;
       _loadTeamFeed();
+    });
+  }
+
+  void _scheduleGlowSparkle() {
+    _sparkleTimer?.cancel();
+    final delaySec = 8 + math.Random().nextInt(7);
+    _sparkleTimer = Timer(Duration(seconds: delaySec), () async {
+      if (!mounted) return;
+      await _glowSparkle.forward(from: 0);
+      if (!mounted) return;
+      _glowSparkle.value = 0;
+      _scheduleGlowSparkle();
     });
   }
 
@@ -247,7 +272,10 @@ class _NavigationHubScreenState extends ConsumerState<NavigationHubScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _searchDebounce?.cancel();
+    _sparkleTimer?.cancel();
     _ticketsSub?.cancel();
+    _glowPulse.dispose();
+    _glowSparkle.dispose();
     _searchController.removeListener(_onSearchTextChanged);
     _searchController.dispose();
     _searchFocus.dispose();
@@ -662,6 +690,11 @@ class _NavigationHubScreenState extends ConsumerState<NavigationHubScreen>
       if (prev?.teams.length != next.teams.length ||
           (prev?.isLoading == true && next.isLoading == false)) {
         _loadTeamFeed();
+        if (next.teams.isNotEmpty) {
+          unawaited(
+            MealNotificationScheduler.syncTeams(next.teams.map((t) => t.id)),
+          );
+        }
       }
     });
 
@@ -708,11 +741,34 @@ class _NavigationHubScreenState extends ConsumerState<NavigationHubScreen>
         body: Stack(
           children: [
             Positioned(
-              left: -40,
-              bottom: -20,
-              child: CustomPaint(
-                size: const Size(280, 280),
-                painter: _SunGlowPainter(accent: accent),
+              left: -56,
+              bottom: -36,
+              child: IgnorePointer(
+                child: AnimatedBuilder(
+                  animation: Listenable.merge([_glowPulse, _glowSparkle]),
+                  builder: (context, _) {
+                    final pulse = Curves.easeInOut.transform(_glowPulse.value);
+                    final sparkle = Curves.easeOutCubic.transform(
+                      _glowSparkle.value <= 0.5
+                          ? _glowSparkle.value * 2
+                          : (1 - _glowSparkle.value) * 2,
+                    );
+                    return Opacity(
+                      opacity: (0.55 + pulse * 0.28 + sparkle * 0.22)
+                          .clamp(0.0, 1.0),
+                      child: Transform.scale(
+                        scale: 1.0 + pulse * 0.06 + sparkle * 0.08,
+                        child: CustomPaint(
+                          size: const Size(340, 340),
+                          painter: _SunGlowPainter(
+                            accent: accent,
+                            intensity: 0.75 + pulse * 0.2 + sparkle * 0.35,
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
               ),
             ),
             SafeArea(
@@ -757,7 +813,7 @@ class _NavigationHubScreenState extends ConsumerState<NavigationHubScreen>
                       ),
                     ),
                     if (isSimple)
-                      ..._buildSimpleHubSlivers()
+                      ..._buildSimpleHubSlivers(accent)
                     else ...[
                       // Professional: search + activity feed
                       SliverToBoxAdapter(
@@ -815,7 +871,7 @@ class _NavigationHubScreenState extends ConsumerState<NavigationHubScreen>
     );
   }
 
-  List<Widget> _buildSimpleHubSlivers() {
+  List<Widget> _buildSimpleHubSlivers(Color accent) {
     final tiles = <({String title, IconData icon, String route, Color color})>[
       (
         title: 'Ölçüm & Notlar',
@@ -841,32 +897,58 @@ class _NavigationHubScreenState extends ConsumerState<NavigationHubScreen>
         route: '/games',
         color: Color(0xFFF59E0B),
       ),
+      (
+        title: 'Yemek Listesi',
+        icon: Icons.restaurant_menu_rounded,
+        route: '/meal-menu',
+        color: Color(0xFFEF4444),
+      ),
     ];
 
     return [
-      SliverPadding(
-        padding: const EdgeInsets.fromLTRB(20, 24, 20, 100),
-        sliver: SliverGrid(
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 2,
-            mainAxisSpacing: 14,
-            crossAxisSpacing: 14,
-            childAspectRatio: 1,
-          ),
-          delegate: SliverChildBuilderDelegate(
-            (context, index) {
-              final tile = tiles[index];
-              return _HubTile(
-                title: tile.title,
-                icon: tile.icon,
-                color: tile.color,
-                onTap: () => _go(tile.route),
-              );
-            },
-            childCount: tiles.length,
+      SliverToBoxAdapter(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+          child: _SearchField(
+            controller: _searchController,
+            focusNode: _searchFocus,
+            accent: accent,
           ),
         ),
       ),
+      if (_query.isNotEmpty)
+        SliverToBoxAdapter(
+          child: _GlobalSearchResults(
+            searching: _searching,
+            hits: _searchHits,
+            accent: accent,
+            onTap: _openSearchHit,
+          ),
+        )
+      else
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 100),
+          sliver: SliverGrid(
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 2,
+              mainAxisSpacing: 14,
+              crossAxisSpacing: 14,
+              childAspectRatio: 1,
+            ),
+            delegate: SliverChildBuilderDelegate(
+              (context, index) {
+                final tile = tiles[index];
+                return _HubTile(
+                  title: tile.title,
+                  icon: tile.icon,
+                  color: tile.color,
+                  onTap: () => _go(tile.route),
+                );
+              },
+              childCount: tiles.length,
+            ),
+          ),
+        ),
     ];
   }
 
@@ -2117,50 +2199,63 @@ class _ChatTile extends StatelessWidget {
 
 class _SunGlowPainter extends CustomPainter {
   final Color accent;
+  final double intensity;
 
-  _SunGlowPainter({required this.accent});
+  _SunGlowPainter({
+    required this.accent,
+    this.intensity = 1,
+  });
 
   @override
   void paint(Canvas canvas, Size size) {
-    final center = Offset(size.width * 0.28, size.height * 0.72);
+    final center = Offset(size.width * 0.30, size.height * 0.70);
+    final i = intensity.clamp(0.4, 1.4);
     final glow = Paint()
       ..shader = RadialGradient(
         colors: [
-          accent.withValues(alpha: 0.45),
-          accent.withValues(alpha: 0.18),
-          accent.withValues(alpha: 0.05),
+          accent.withValues(alpha: (0.55 * i).clamp(0.0, 1.0)),
+          accent.withValues(alpha: (0.28 * i).clamp(0.0, 1.0)),
+          accent.withValues(alpha: (0.10 * i).clamp(0.0, 1.0)),
           Colors.transparent,
         ],
         stops: const [0.0, 0.35, 0.65, 1.0],
-      ).createShader(Rect.fromCircle(center: center, radius: size.width * 0.7));
-    canvas.drawCircle(center, size.width * 0.7, glow);
+      ).createShader(Rect.fromCircle(center: center, radius: size.width * 0.72));
+    canvas.drawCircle(center, size.width * 0.72, glow);
 
-    final core = Paint()..color = accent.withValues(alpha: 0.8);
-    canvas.drawCircle(center, 28, core);
+    final core = Paint()..color = accent.withValues(alpha: (0.85 * i).clamp(0.0, 1.0));
+    canvas.drawCircle(center, 30, core);
+
+    final highlight = Paint()
+      ..color = Colors.white.withValues(alpha: (0.18 * i).clamp(0.0, 0.35));
+    canvas.drawCircle(
+      Offset(center.dx - 8, center.dy - 10),
+      8,
+      highlight,
+    );
 
     final ringPaint = Paint()
-      ..color = accent.withValues(alpha: 0.3)
+      ..color = accent.withValues(alpha: (0.34 * i).clamp(0.0, 1.0))
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.2;
+      ..strokeWidth = 1.4;
 
-    for (var i = 1; i <= 4; i++) {
-      final r = 40.0 + i * 28;
+    for (var n = 1; n <= 4; n++) {
+      final r = 42.0 + n * 30;
       _drawDashedCircle(canvas, center, r, ringPaint, dash: 8, gap: 6);
     }
 
     final rayPaint = Paint()
-      ..color = accent.withValues(alpha: 0.22)
-      ..strokeWidth = 1.5
+      ..color = accent.withValues(alpha: (0.28 * i).clamp(0.0, 1.0))
+      ..strokeWidth = 1.6
       ..strokeCap = StrokeCap.round;
-    for (var i = 0; i < 12; i++) {
-      final angle = (i / 12) * math.pi * 2;
+    for (var n = 0; n < 12; n++) {
+      final angle = (n / 12) * math.pi * 2;
       final inner = Offset(
-        center.dx + math.cos(angle) * 36,
-        center.dy + math.sin(angle) * 36,
+        center.dx + math.cos(angle) * 38,
+        center.dy + math.sin(angle) * 38,
       );
       final outer = Offset(
-        center.dx + math.cos(angle) * 70,
-        center.dy + math.sin(angle) * 70,
+        center.dx + math.cos(angle) * 78,
+        center.dy + math.sin(angle) * 78,
       );
       canvas.drawLine(inner, outer, rayPaint);
     }
@@ -2191,7 +2286,7 @@ class _SunGlowPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _SunGlowPainter oldDelegate) =>
-      oldDelegate.accent != accent;
+      oldDelegate.accent != accent || oldDelegate.intensity != intensity;
 }
 
 String _formatDate(DateTime d) {

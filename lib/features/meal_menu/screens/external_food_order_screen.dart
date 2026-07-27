@@ -16,12 +16,15 @@ class ExternalFoodOrderScreen extends ConsumerStatefulWidget {
   final String teamId;
   final String dateKey;
   final String dayLabel;
+  /// Açılışta taslak yoksa otomatik organizatör taslak oluştur.
+  final bool autoCreateAsOrganizer;
 
   const ExternalFoodOrderScreen({
     super.key,
     required this.teamId,
     required this.dateKey,
     required this.dayLabel,
+    this.autoCreateAsOrganizer = false,
   });
 
   @override
@@ -34,9 +37,15 @@ class _ExternalFoodOrderScreenState
   final _money = NumberFormat.currency(locale: 'tr_TR', symbol: '₺');
   bool _busy = false;
   String? _lastError;
+  bool _autoCreateAttempted = false;
 
   ExternalOrderKey get _key =>
       ExternalOrderKey(widget.teamId, widget.dateKey);
+
+  void _invalidateOrderProviders() {
+    ref.invalidate(externalFoodOrderProvider(_key));
+    ref.invalidate(teamOpenExternalOrderProvider(widget.teamId));
+  }
 
   Future<void> _run(Future<void> Function() action, {String? successMsg}) async {
     if (_busy) return;
@@ -107,6 +116,14 @@ class _ExternalFoodOrderScreenState
     final accent = ref.watch(accentControllerProvider);
     final orderAsync = ref.watch(externalFoodOrderProvider(_key));
     final uid = FirebaseAuth.instance.currentUser?.uid ?? '';
+
+    ref.listen(externalFoodOrderProvider(_key), (prev, next) {
+      if (!widget.autoCreateAsOrganizer || _autoCreateAttempted || _busy) return;
+      if (next.isLoading) return;
+      if (next.value != null) return;
+      _autoCreateAttempted = true;
+      _run(_createDraft);
+    });
 
     return Scaffold(
       appBar: AppBar(
@@ -294,6 +311,8 @@ class _ExternalFoodOrderScreenState
                                   successMsg:
                                       'Talep iptal edildi. Takım yeniden talep açabilir.',
                                 );
+                                _invalidateOrderProviders();
+                                if (mounted) Navigator.pop(context);
                               },
                             ),
                             if (order.isOpen) ...[
@@ -597,7 +616,7 @@ class _EmptyCreate extends StatelessWidget {
                       ),
                     )
                   : const Icon(Icons.add),
-              label: const Text('Yemek söyleme talebi oluştur'),
+              label: const Text('Yemek organizatörü ol'),
             ),
           ],
         ),
@@ -913,7 +932,7 @@ class _OrganizerCatalogEditorState extends State<_OrganizerCatalogEditor> {
                     ? null
                     : () =>
                         widget.onSaveAndOpen(_collectCatalog(), _iban.text),
-                child: const Text('Kaydet ve talebi aç'),
+                child: const Text('Kaydet ve talebi aç (yayımla)'),
               ),
             ] else if (!locked) ...[
               FilledButton(
