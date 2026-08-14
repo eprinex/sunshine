@@ -133,6 +133,9 @@ class Annotation {
   final bool showRadius;            // Show radius line and value
   final bool showCircumference;     // Show circumference value
   final bool showArea;              // Show area value
+  /// When true, circle is drawn as a perspective ellipse (photo-matched flange).
+  /// points: [center, majorEnd, minorEnd]
+  final bool perspectiveCircle;
   
   // Note/TextBox properties
   final bool isResizable;           // Can resize with handles
@@ -184,6 +187,7 @@ class Annotation {
     this.showRadius = false,
     this.showCircumference = false,
     this.showArea = false,
+    this.perspectiveCircle = false,
     this.isResizable = false,
     this.boxWidth,
     this.boxHeight,
@@ -234,6 +238,7 @@ class Annotation {
     bool? showRadius,
     bool? showCircumference,
     bool? showArea,
+    bool? perspectiveCircle,
     bool? isResizable,
     Object? boxWidth = _undefined,
     Object? boxHeight = _undefined,
@@ -282,6 +287,7 @@ class Annotation {
         showRadius: showRadius ?? this.showRadius,
         showCircumference: showCircumference ?? this.showCircumference,
         showArea: showArea ?? this.showArea,
+        perspectiveCircle: perspectiveCircle ?? this.perspectiveCircle,
         isResizable: isResizable ?? this.isResizable,
         boxWidth: boxWidth == _undefined ? this.boxWidth : boxWidth as double?,
         boxHeight: boxHeight == _undefined ? this.boxHeight : boxHeight as double?,
@@ -293,6 +299,12 @@ class Annotation {
 
   Offset get center {
     if (points.isEmpty) return Offset.zero;
+    // Perspective ellipse stores true center at points[0].
+    if (perspectiveCircle &&
+        type == AnnotationType.circle &&
+        points.isNotEmpty) {
+      return points[0];
+    }
     double sumX = 0, sumY = 0;
     for (final p in points) {
       sumX += p.dx;
@@ -341,6 +353,7 @@ class Annotation {
         'showRadius': showRadius,
         'showCircumference': showCircumference,
         'showArea': showArea,
+        'perspectiveCircle': perspectiveCircle,
         'isResizable': isResizable,
         if (boxWidth != null) 'boxWidth': boxWidth,
         if (boxHeight != null) 'boxHeight': boxHeight,
@@ -408,6 +421,7 @@ class Annotation {
         showRadius: m['showRadius'] as bool? ?? false,
         showCircumference: m['showCircumference'] as bool? ?? false,
         showArea: m['showArea'] as bool? ?? false,
+        perspectiveCircle: m['perspectiveCircle'] as bool? ?? false,
         isResizable: m['isResizable'] as bool? ?? false,
         boxWidth: (m['boxWidth'] as num?)?.toDouble(),
         boxHeight: (m['boxHeight'] as num?)?.toDouble(),

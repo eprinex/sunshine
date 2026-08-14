@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sunshine_life_hub/features/annotate/annotate_controller.dart';
 import 'package:sunshine_life_hub/features/annotate/annotation_model.dart';
+import 'package:sunshine_life_hub/features/annotate/perspective_circle_geom.dart';
 import 'package:sunshine_life_hub/features/annotate/annotation_storage_service.dart';
 import 'package:sunshine_life_hub/features/annotate/interactive_painter.dart';
 import 'package:sunshine_life_hub/features/annotate/services/pdf_page_renderer.dart';
@@ -53,8 +54,6 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
   String? _lastCenterTapAnnotationId; // Track which annotation was tapped
   DateTime? _lastNoteTapTime; // For double-tap detection on note box/body
   String? _lastNoteTapAnnotationId; // Track which note annotation was tapped
-  Offset? _rotationCenter; // Center of annotation being rotated
-  double? _lastRotationAngle; // Last angle during rotation drag
   bool _isEditLocked = false; // Global edit lock — when true, only zoom/pan and read settings
   final GlobalKey _imageKey = GlobalKey();
 
@@ -400,13 +399,27 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
           _coordImageBounds,
         );
         if (handle != null) {
+          // Point/axis drag must not look like a center double-tap.
+          if (handle.startsWith('point_')) {
+            _lastCenterTapTime = null;
+            _lastCenterTapAnnotationId = null;
+          } else if (handle == 'center') {
+            final now = DateTime.now();
+            if (_lastCenterTapTime != null &&
+                _lastCenterTapAnnotationId == a.id &&
+                now.difference(_lastCenterTapTime!).inMilliseconds < 400) {
+              // Quick second press on true center → settings (not a corner grab).
+              _lastCenterTapTime = null;
+              _lastCenterTapAnnotationId = null;
+              _draggingHandle = null;
+              _showAnnotationSettings(a);
+              return;
+            }
+            _lastCenterTapTime = now;
+            _lastCenterTapAnnotationId = a.id;
+          }
           _draggingHandle = handle;
           _lastDragPos = annotationPos;
-          // Store rotation center for rotation handle
-          if (handle.startsWith('rotate_')) {
-            _rotationCenter = a.center;
-            _lastRotationAngle = (annotationPos - a.center).direction;
-          }
           setState(() => _currentTouchPosition = details.localFocalPoint);
           return;
         }
@@ -503,36 +516,52 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
         final idxStr = _draggingHandle!.split('_').last;
         final idx = int.tryParse(idxStr) ?? 0;
         switch (selected.type) {
-          case AnnotationType.rectangle:
-            // Rectangle is defined by two opposite corners; recompute with new handle and its opposite
-            final rect = Rect.fromPoints(
-              selected.points[0],
-              selected.points[1],
-            );
-            late Offset opposite;
-            if (idx == 0) {
-              opposite = rect.bottomRight;
-            } else if (idx == 1) {
-              opposite = rect.bottomLeft;
-            } else if (idx == 2) {
-              opposite = rect.topLeft;
-            } else {
-              opposite = rect.topRight;
-            }
-            final newRect = Rect.fromPoints(currentPos, opposite);
-            final tl = newRect.topLeft;
-            final br = newRect.bottomRight;
-            ctrl.updateAnnotationPoints(selected.id, [tl, br]);
-            break;
           case AnnotationType.circle:
-            // Circle handles: 0=top, 1=right, 2=bottom, 3=left – all control radius
-            // Compute new radius from center to currentPos and update edge point (points[1])
-            if (selected.points.isNotEmpty) {
+            if (selected.perspectiveCircle && selected.points.length >= 3) {
+              // Axis handles: 0=major+, 1=major-, 2=minor+, 3=minor-
+              // Opposite ends must keep majorEnd/minorEnd on the + side so
+              // the dragged handle index stays under the finger.
               final center = selected.points[0];
-              // Keep the edge point at the same angle but new radius distance
+              final minorLen = (selected.points[2] - center).distance;
+              Offset mirror(Offset p) =>
+                  Offset(2 * center.dx - p.dx, 2 * center.dy - p.dy);
+              if (idx == 0) {
+                ctrl.updateAnnotationPoints(
+                  selected.id,
+                  PerspectiveCircleGeom.withMajor(center, currentPos, minorLen),
+                );
+              } else if (idx == 1) {
+                ctrl.updateAnnotationPoints(
+                  selected.id,
+                  PerspectiveCircleGeom.withMajor(
+                    center,
+                    mirror(currentPos),
+                    minorLen,
+                  ),
+                );
+              } else if (idx == 2) {
+                ctrl.updateAnnotationPoints(
+                  selected.id,
+                  PerspectiveCircleGeom.withMinor(
+                    center,
+                    selected.points[1],
+                    currentPos,
+                  ),
+                );
+              } else if (idx == 3) {
+                ctrl.updateAnnotationPoints(
+                  selected.id,
+                  PerspectiveCircleGeom.withMinor(
+                    center,
+                    selected.points[1],
+                    mirror(currentPos),
+                  ),
+                );
+              }
+            } else if (selected.points.isNotEmpty) {
+              final center = selected.points[0];
               final newRadius = (currentPos - center).distance;
               if (newRadius > 1.0) {
-                // Always update points[1] to maintain center-to-edge representation
                 final oldEdge = selected.points.length > 1
                     ? selected.points[1]
                     : center + const Offset(50, 0);
@@ -545,6 +574,30 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
                     );
                 ctrl.updateAnnotationPoint(selected.id, 1, newEdge);
               }
+            }
+            break;
+          case AnnotationType.rectangle:
+            if (selected.perspectiveCircle && selected.points.length >= 4) {
+              if (idx < selected.points.length) {
+                ctrl.updateAnnotationPoint(selected.id, idx, currentPos);
+              }
+            } else if (selected.points.length >= 2) {
+              final rect = Rect.fromPoints(selected.points[0], selected.points[1]);
+              late Offset opposite;
+              if (idx == 0) {
+                opposite = rect.bottomRight;
+              } else if (idx == 1) {
+                opposite = rect.bottomLeft;
+              } else if (idx == 2) {
+                opposite = rect.topLeft;
+              } else {
+                opposite = rect.topRight;
+              }
+              final newRect = Rect.fromPoints(currentPos, opposite);
+              ctrl.updateAnnotationPoints(
+                selected.id,
+                [newRect.topLeft, newRect.bottomRight],
+              );
             }
             break;
           case AnnotationType.triangle:
@@ -608,19 +661,6 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
             ctrl.updateAnnotationPoint(selected.id, 0, currentPos);
             break;
         }
-      } else if (_draggingHandle!.startsWith('rotate_') && _rotationCenter != null && _lastRotationAngle != null) {
-        // Rotation handle drag — compute angle delta and rotate annotation
-        final currentAngle = (currentPos - _rotationCenter!).direction;
-        final deltaAngle = currentAngle - _lastRotationAngle!;
-        if (deltaAngle.abs() > 0.001) {
-          if (!_hasPushedSnapshotForCurrentDrag) {
-            ctrl.pushUndoSnapshot();
-            _hasPushedSnapshotForCurrentDrag = true;
-          }
-          ctrl.rotateAnnotation(selected.id, deltaAngle);
-          // Update rotation center after rotation (center doesn't change for symmetric rotation)
-          _lastRotationAngle = currentAngle;
-        }
       }
 
       _lastDragPos = currentPos;
@@ -651,8 +691,6 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
     // Clear both active and pending handles
     _draggingHandle = null;
     _lastDragPos = null;
-    _rotationCenter = null;
-    _lastRotationAngle = null;
     setState(() => _currentTouchPosition = null); // Hide magnifier
 
     final state = ref.read(annotateControllerProvider);
@@ -730,10 +768,16 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
         if (a.locked) return; // Ignore handle taps for locked annotations
         
         if (!a.selected) {
-          // First tap on unselected annotation: select it only, no action
+          // First tap: select; if center, start double-tap window so the
+          // next tap can open settings without needing a third tap.
           ctrl.selectAnnotation(a.id);
-          _lastCenterTapTime = null;
-          _lastCenterTapAnnotationId = null;
+          if (handle == 'center') {
+            _lastCenterTapTime = DateTime.now();
+            _lastCenterTapAnnotationId = a.id;
+          } else {
+            _lastCenterTapTime = null;
+            _lastCenterTapAnnotationId = null;
+          }
           return;
         }
         // Already selected — handle center double-tap for settings
@@ -741,7 +785,7 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
           final now = DateTime.now();
           if (_lastCenterTapTime != null &&
               _lastCenterTapAnnotationId == a.id &&
-              now.difference(_lastCenterTapTime!).inMilliseconds < 500) {
+              now.difference(_lastCenterTapTime!).inMilliseconds < 550) {
             // Double-tap on already-selected annotation center => open settings
             _lastCenterTapTime = null;
             _lastCenterTapAnnotationId = null;
@@ -1613,6 +1657,24 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
             showGrid: state.showGrid || widget.projectItem.type == ProjectType.canvas,
             gridStep: 32,
           ),
+        if (state.awaitingPerspectiveTilt && state.inProgress != null)
+          Positioned(
+            left: 16,
+            right: 16,
+            top: MediaQuery.of(context).padding.top + 12,
+            child: Material(
+              color: const Color(0xEE1E3A8A),
+              borderRadius: BorderRadius.circular(10),
+              child: const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                child: Text(
+                  'Şimdi eğimi ayarla: ikinci sürükleme ile elipsi flanşa oturt (A+/A-/B+/B- tutamaçlar)',
+                  style: TextStyle(color: Colors.white, fontSize: 13),
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            ),
+          ),
         // PDF page navigation bar (multi-page projects only)
         _buildPdfPageBar(state),
         // Mini Toolbar - collapsed state with sun + last tool
@@ -1770,6 +1832,54 @@ class _AnnotateScreenState extends ConsumerState<AnnotateScreen>
                         ),
                       ),
                     ] else ...[
+                      // Perspective / XYZ mode for photo-matched circles
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Row(
+                          children: [
+                            FilterChip(
+                              avatar: Icon(
+                                Icons.threed_rotation,
+                                size: 18,
+                                color: state.perspectiveMode
+                                    ? Colors.white
+                                    : Colors.blueGrey,
+                              ),
+                              label: Text(
+                                state.perspectiveMode
+                                    ? 'XYZ Perspektif AÇIK'
+                                    : 'XYZ Perspektif',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: state.perspectiveMode
+                                      ? Colors.white
+                                      : null,
+                                ),
+                              ),
+                              selected: state.perspectiveMode,
+                              selectedColor: const Color(0xFF2563EB),
+                              onSelected: toolsEnabled
+                                  ? (_) => ctrl.togglePerspectiveMode()
+                                  : null,
+                              visualDensity: VisualDensity.compact,
+                              materialTapTargetSize:
+                                  MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                state.perspectiveMode
+                                    ? 'Daire/kare/üçgen: fotoğrafa yamuk oturt'
+                                    : 'Düz XY şekiller',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: Colors.grey[600],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                       // First row of tools
                       Row(
                         children: [

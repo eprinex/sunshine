@@ -1,6 +1,7 @@
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:sunshine_life_hub/features/annotate/annotation_model.dart';
+import 'package:sunshine_life_hub/features/annotate/perspective_circle_geom.dart';
 
 /// A magnifying glass widget fixed at the top-left corner of the screen.
 /// Shows a magnified view of the area around the user's finger position,
@@ -214,9 +215,39 @@ class _MagnifierPainter extends CustomPainter {
             }
             canvas.drawPath(path, paint);
           case AnnotationType.rectangle:
-            canvas.drawRect(Rect.fromPoints(worldPts[0], worldPts[1]), paint);
+            if (ann.perspectiveCircle && worldPts.length >= 4) {
+              final path = Path()
+                ..moveTo(worldPts[0].dx, worldPts[0].dy)
+                ..lineTo(worldPts[1].dx, worldPts[1].dy)
+                ..lineTo(worldPts[2].dx, worldPts[2].dy)
+                ..lineTo(worldPts[3].dx, worldPts[3].dy)
+                ..close();
+              canvas.drawPath(path, paint);
+            } else {
+              canvas.drawRect(Rect.fromPoints(worldPts[0], worldPts[1]), paint);
+            }
           case AnnotationType.circle:
-            canvas.drawCircle(worldPts[0], (worldPts[1]-worldPts[0]).distance, paint);
+            if (ann.perspectiveCircle && worldPts.length >= 3) {
+              final geom = PerspectiveCircleGeom.fromPoints(worldPts);
+              canvas.save();
+              canvas.translate(geom.center.dx, geom.center.dy);
+              canvas.rotate(geom.rotation);
+              canvas.drawOval(
+                Rect.fromCenter(
+                  center: Offset.zero,
+                  width: geom.majorRadius * 2,
+                  height: geom.minorRadius * 2,
+                ),
+                paint,
+              );
+              canvas.restore();
+            } else {
+              canvas.drawCircle(
+                worldPts[0],
+                (worldPts[1] - worldPts[0]).distance,
+                paint,
+              );
+            }
           case AnnotationType.triangle:
             if (worldPts.length >= 3) {
               canvas.drawPath(Path()..moveTo(worldPts[0].dx,worldPts[0].dy)..lineTo(worldPts[1].dx,worldPts[1].dy)..lineTo(worldPts[2].dx,worldPts[2].dy)..close(), paint);

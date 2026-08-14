@@ -10,11 +10,16 @@ import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 
 /// Cihazda yedek planlama: Cloud Function kaçırırsa bile hatırlatma gider.
+///
+/// Uygulama kapalıyken çalışması için:
+/// - [PushNotificationService.localPlugin] (initialize edilmiş) kullanılır
+/// - exact alarm izni istenir
+/// - BOOT_COMPLETED sonrası yeniden planlama için syncTeams gerekir
 class MealNotificationScheduler {
   MealNotificationScheduler._();
 
-  static final FlutterLocalNotificationsPlugin _plugin =
-      FlutterLocalNotificationsPlugin();
+  static FlutterLocalNotificationsPlugin get _plugin =>
+      PushNotificationService.localPlugin;
   static bool _tzReady = false;
 
   static const _eveningBaseId = 710000;
@@ -27,6 +32,10 @@ class MealNotificationScheduler {
       tz.setLocalLocation(tz.getLocation('Europe/Istanbul'));
       _tzReady = true;
     }
+    final android = _plugin
+        .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin>();
+    await android?.requestExactAlarmsPermission();
   }
 
   static Future<void> rescheduleForMenu(TeamMealMenu menu) async {
@@ -42,6 +51,7 @@ class MealNotificationScheduler {
 
     final now = tz.TZDateTime.now(tz.local);
     final teamHash = menu.teamId.hashCode.abs() % 1000;
+    final mode = await _scheduleMode();
 
     for (var i = 0; i < menu.days.length; i++) {
       final day = menu.days[i];
@@ -52,7 +62,7 @@ class MealNotificationScheduler {
 
       final dayDate = DateTime(date.year, date.month, date.day);
 
-      // Bir gün önce 17:56 → yarının menüsü
+      // Bir gün önce akşam (varsayılan 17:56) → yarının menüsü
       final eveDay = dayDate.subtract(const Duration(days: 1));
       final evening = tz.TZDateTime(
         tz.local,
@@ -69,20 +79,24 @@ class MealNotificationScheduler {
           'mode': 'evening',
           'dateKey': day.dateKey,
         });
-        await _plugin.zonedSchedule(
-          _eveningBaseId + teamHash + i,
-          'Yarın yemek menüsü',
-          '${day.label}: $food — istemezseniz evden getirmeyi unutmayın.',
-          evening,
-          _details(),
-          androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-          uiLocalNotificationDateInterpretation:
-              UILocalNotificationDateInterpretation.absoluteTime,
-          payload: payload,
-        );
+        try {
+          await _plugin.zonedSchedule(
+            _eveningBaseId + teamHash + i,
+            'Yarınki yemek menüsü',
+            '${day.label}: $food — istemezseniz evden getirmeyi unutmayın.',
+            evening,
+            _details(),
+            androidScheduleMode: mode,
+            uiLocalNotificationDateInterpretation:
+                UILocalNotificationDateInterpretation.absoluteTime,
+            payload: payload,
+          );
+        } catch (e) {
+          debugPrint('[MealNotificationScheduler] evening schedule: $e');
+        }
       }
 
-      // Günün kendisi 10:00
+      // Günün kendisi sabah 10:00 → öğlen menüsü
       final morning = tz.TZDateTime(
         tz.local,
         dayDate.year,
@@ -98,19 +112,35 @@ class MealNotificationScheduler {
           'mode': 'morning',
           'dateKey': day.dateKey,
         });
-        await _plugin.zonedSchedule(
-          _morningBaseId + teamHash + i,
-          'Bugünün yemek menüsü',
-          '${day.label}: $food',
-          morning,
-          _details(),
-          androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-          uiLocalNotificationDateInterpretation:
-              UILocalNotificationDateInterpretation.absoluteTime,
-          payload: payload,
-        );
+        try {
+          await _plugin.zonedSchedule(
+            _morningBaseId + teamHash + i,
+            'Öğlen yemek menüsü',
+            '${day.label}: $food',
+            morning,
+            _details(),
+            androidScheduleMode: mode,
+            uiLocalNotificationDateInterpretation:
+                UILocalNotificationDateInterpretation.absoluteTime,
+            payload: payload,
+          );
+        } catch (e) {
+          debugPrint('[MealNotificationScheduler] morning schedule: $e');
+        }
       }
     }
+  }
+
+  static Future<AndroidScheduleMode> _scheduleMode() async {
+    final android = _plugin
+        .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin>();
+    final canExact = await android?.canScheduleExactNotifications() ?? false;
+    if (canExact) {
+      return AndroidScheduleMode.exactAllowWhileIdle;
+    }
+    // Exact yoksa yine de idle iken çalışsın (gecikebilir).
+    return AndroidScheduleMode.inexactAllowWhileIdle;
   }
 
   static Future<void> cancelForTeam(String teamId) async {

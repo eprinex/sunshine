@@ -433,7 +433,7 @@ exports.mealEveningReminder = onSchedule(
 
       await notifyTeamMeal({
         teamId,
-        title: "Yarın yemek menüsü",
+        title: "Yarınki yemek menüsü",
         body: `${day.label || tomorrowKey}: ${food} — istemezseniz evden getirmeyi unutmayın.`,
         mode: "evening",
         dateKey: tomorrowKey,
@@ -467,7 +467,7 @@ exports.mealMorningReminder = onSchedule(
 
       await notifyTeamMeal({
         teamId,
-        title: "Bugünün yemek menüsü",
+        title: "Öğlen yemek menüsü",
         body: `${day.label || todayKey}: ${food}`,
         mode: "morning",
         dateKey: todayKey,

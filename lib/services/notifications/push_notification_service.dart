@@ -43,6 +43,9 @@ class PushNotificationService {
   static final FlutterLocalNotificationsPlugin _local =
       FlutterLocalNotificationsPlugin();
 
+  /// Shared plugin — local schedulers (meal menu, etc.) must use this instance.
+  static FlutterLocalNotificationsPlugin get localPlugin => _local;
+
   static bool _initialized = false;
 
   static Future<void> initialize() async {
@@ -65,10 +68,12 @@ class PushNotificationService {
         enableVibration: true,
       );
 
-      await _local
-          .resolvePlatformSpecificImplementation<
-              AndroidFlutterLocalNotificationsPlugin>()
-          ?.createNotificationChannel(channel);
+      final android = _local.resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin>();
+      await android?.createNotificationChannel(channel);
+      // Android 13+ notification permission + exact alarms for meal reminders.
+      await android?.requestNotificationsPermission();
+      await android?.requestExactAlarmsPermission();
     }
 
     FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);

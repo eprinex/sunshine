@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sunshine_life_hub/features/annotate/annotation_model.dart';
+import 'package:sunshine_life_hub/features/annotate/perspective_circle_geom.dart';
 import 'package:sunshine_life_hub/core/units/units.dart';
 import 'package:sunshine_life_hub/features/annotate/annotation_storage_service.dart';
 import 'package:sunshine_life_hub/features/annotate/controllers/realtime_sync_controller.dart';
@@ -66,6 +67,11 @@ class AnnotateState {
   // Clipboard
   final List<Annotation>? clipboard;
 
+  /// When true, circle tool draws perspective ellipses (XYZ / photo-matched).
+  final bool perspectiveMode;
+  /// True after major-axis drag; next drag sets ellipse tilt (minor axis).
+  final bool awaitingPerspectiveTilt;
+
   const AnnotateState({
     this.annotations = const [],
     this.inProgress,
@@ -92,6 +98,8 @@ class AnnotateState {
     this.activeCounterName,
     this.activeCounterSymbol,
     this.clipboard,
+    this.perspectiveMode = false,
+    this.awaitingPerspectiveTilt = false,
   }) : _undoStack = undoStack,
        _redoStack = redoStack;
 
@@ -121,6 +129,8 @@ class AnnotateState {
     String? activeCounterName,
     CounterSymbol? activeCounterSymbol,
     List<Annotation>? clipboard,
+    bool? perspectiveMode,
+    bool? awaitingPerspectiveTilt,
     bool clearSelection = false,
     bool clearInProgress = false,
     bool clearClipboard = false,
@@ -152,6 +162,9 @@ class AnnotateState {
       activeCounterName: activeCounterName ?? this.activeCounterName,
       activeCounterSymbol: activeCounterSymbol ?? this.activeCounterSymbol,
       clipboard: clearClipboard ? null : (clipboard ?? this.clipboard),
+      perspectiveMode: perspectiveMode ?? this.perspectiveMode,
+      awaitingPerspectiveTilt:
+          awaitingPerspectiveTilt ?? this.awaitingPerspectiveTilt,
     );
   }
 
@@ -422,11 +435,36 @@ class AnnotateController extends Notifier<AnnotateState> {
   }
 
   void selectTool(DrawTool tool) {
+    if (tool != DrawTool.circle) _perspectiveMinorPhase = false;
+    if (tool != DrawTool.rectangle && tool != DrawTool.triangle) {
+      _perspectiveShapeOrigin = null;
+    }
     state = state.copyWith(
       tool: tool,
       lastSelectedTool: tool != DrawTool.none ? tool : state.lastSelectedTool,
+      awaitingPerspectiveTilt:
+          tool == DrawTool.circle ? state.awaitingPerspectiveTilt : false,
     );
   }
+
+  void setPerspectiveMode(bool enabled) {
+    _perspectiveMinorPhase = false;
+    _perspectiveShapeOrigin = null;
+    state = state.copyWith(
+      perspectiveMode: enabled,
+      awaitingPerspectiveTilt: false,
+    );
+  }
+
+  void togglePerspectiveMode() {
+    setPerspectiveMode(!state.perspectiveMode);
+  }
+
+  /// After major-axis drag, wait for minor-axis (tilt) drag before committing.
+  bool _perspectiveMinorPhase = false;
+
+  /// Fixed drag origin for perspective rectangle / triangle creation.
+  Offset? _perspectiveShapeOrigin;
   
   void toggleToolbar() {
     state = state.copyWith(toolbarExpanded: !state.toolbarExpanded);
@@ -560,6 +598,13 @@ class AnnotateController extends Notifier<AnnotateState> {
 
   void startStroke(Offset pos) {
     if (state.tool == DrawTool.none) return;
+
+    // Perspective circle phase 2: keep existing inProgress, next drag sets tilt.
+    if (_perspectiveMinorPhase &&
+        state.inProgress != null &&
+        state.inProgress!.perspectiveCircle) {
+      return;
+    }
     
     // Auto-collapse toolbar when drawing starts
     if (state.toolbarExpanded) {
@@ -601,12 +646,73 @@ class AnnotateController extends Notifier<AnnotateState> {
             colorValue: state.colorValue,
             strokeWidth: state.strokeWidth,
             polygonSubtype: state.tool == DrawTool.polygon ? _pendingPolygonSubtype : null,
+            pageIndex: state.currentPageIndex,
           ),
         );
         break;
-      case DrawTool.line:
-      case DrawTool.rectangle:
       case DrawTool.circle:
+        if (state.perspectiveMode) {
+          state = state.copyWith(
+            inProgress: Annotation(
+              id: id,
+              type: AnnotationType.circle,
+              points: [pos, pos, pos],
+              colorValue: state.colorValue,
+              strokeWidth: state.strokeWidth,
+              perspectiveCircle: true,
+              showCircumference: true,
+              showRadius: true,
+              unit: state.unit,
+              pageIndex: state.currentPageIndex,
+            ),
+          );
+          _perspectiveMinorPhase = false;
+        } else {
+          state = state.copyWith(
+            inProgress: Annotation(
+              id: id,
+              type: AnnotationType.circle,
+              points: [pos, pos],
+              colorValue: state.colorValue,
+              strokeWidth: state.strokeWidth,
+              showCircumference: true,
+              unit: state.unit,
+              pageIndex: state.currentPageIndex,
+            ),
+          );
+        }
+        break;
+      case DrawTool.rectangle:
+        if (state.perspectiveMode) {
+          _perspectiveShapeOrigin = pos;
+          state = state.copyWith(
+            inProgress: Annotation(
+              id: id,
+              type: AnnotationType.rectangle,
+              points: perspectiveRectCorners(pos, pos),
+              colorValue: state.colorValue,
+              strokeWidth: state.strokeWidth,
+              perspectiveCircle: true,
+              quadrilateralSubtype: _pendingQuadSubtype,
+              pageIndex: state.currentPageIndex,
+            ),
+          );
+        } else {
+          _perspectiveShapeOrigin = null;
+          state = state.copyWith(
+            inProgress: Annotation(
+              id: id,
+              type: AnnotationType.rectangle,
+              points: [pos, pos],
+              colorValue: state.colorValue,
+              strokeWidth: state.strokeWidth,
+              quadrilateralSubtype: _pendingQuadSubtype,
+              pageIndex: state.currentPageIndex,
+            ),
+          );
+        }
+        break;
+      case DrawTool.line:
       case DrawTool.arrow:
       case DrawTool.dashedLine:
       case DrawTool.dimension:
@@ -617,19 +723,23 @@ class AnnotateController extends Notifier<AnnotateState> {
             points: [pos, pos],
             colorValue: state.colorValue,
             strokeWidth: state.strokeWidth,
-            quadrilateralSubtype: state.tool == DrawTool.rectangle ? _pendingQuadSubtype : null,
+            pageIndex: state.currentPageIndex,
           ),
         );
         break;
       case DrawTool.triangle:
+        _perspectiveShapeOrigin =
+            state.perspectiveMode ? pos : null;
         state = state.copyWith(
           inProgress: Annotation(
             id: id,
             type: AnnotationType.triangle,
-            points: [pos, pos],
+            points: [pos, pos, pos],
             colorValue: state.colorValue,
             strokeWidth: state.strokeWidth,
+            perspectiveCircle: state.perspectiveMode,
             triangleSubtype: _pendingTriangleSubtype,
+            pageIndex: state.currentPageIndex,
           ),
         );
         break;
@@ -742,8 +852,6 @@ class AnnotateController extends Notifier<AnnotateState> {
         break;
         
       case AnnotationType.line:
-      case AnnotationType.rectangle:
-      case AnnotationType.circle:
       case AnnotationType.arrow:
       case AnnotationType.dashedLine:
       case AnnotationType.dimension:
@@ -755,16 +863,78 @@ class AnnotateController extends Notifier<AnnotateState> {
         }
         state = state.copyWith(inProgress: ip.copyWith(points: updatedPoints));
         break;
+
+      case AnnotationType.rectangle:
+        if (ip.perspectiveCircle) {
+          final origin = _perspectiveShapeOrigin ??
+              (ip.points.isNotEmpty ? ip.points[0] : pos);
+          state = state.copyWith(
+            inProgress: ip.copyWith(
+              points: perspectiveRectCorners(origin, pos),
+            ),
+          );
+        } else {
+          final updatedPoints = [...ip.points];
+          if (updatedPoints.length < 2) {
+            updatedPoints.add(pos);
+          } else {
+            updatedPoints[1] = pos;
+          }
+          state = state.copyWith(inProgress: ip.copyWith(points: updatedPoints));
+        }
+        break;
+
+      case AnnotationType.circle:
+        if (ip.perspectiveCircle) {
+          final center = ip.points.isNotEmpty ? ip.points[0] : pos;
+          if (_perspectiveMinorPhase) {
+            final majorEnd = ip.points.length > 1 ? ip.points[1] : center;
+            state = state.copyWith(
+              inProgress: ip.copyWith(
+                points: PerspectiveCircleGeom.withMinor(center, majorEnd, pos),
+              ),
+            );
+          } else {
+            state = state.copyWith(
+              inProgress: ip.copyWith(
+                points: PerspectiveCircleGeom.fromCenterAndMajor(center, pos),
+              ),
+            );
+          }
+        } else {
+          final updatedPoints = [...ip.points];
+          if (updatedPoints.length < 2) {
+            updatedPoints.add(pos);
+          } else {
+            updatedPoints[1] = pos;
+          }
+          state = state.copyWith(inProgress: ip.copyWith(points: updatedPoints));
+        }
+        break;
         
       case AnnotationType.triangle:
-        final triPts = [...ip.points];
-        if (triPts.length < 3) {
-          triPts.add(pos);
+        if (ip.perspectiveCircle) {
+          // Drag from origin: base expands horizontally, apex follows finger.
+          final origin = _perspectiveShapeOrigin ??
+              (ip.points.isNotEmpty ? ip.points[0] : pos);
+          final baseHalf = (pos.dx - origin.dx).abs().clamp(8.0, 5000.0);
+          final p1 = Offset(origin.dx - baseHalf, origin.dy);
+          final p2 = Offset(origin.dx + baseHalf, origin.dy);
+          state = state.copyWith(
+            inProgress: ip.copyWith(points: [p1, p2, pos]),
+          );
         } else {
-          triPts[1] = Offset(pos.dx, ip.points[0].dy);
+          final origin = ip.points.isNotEmpty ? ip.points[0] : pos;
+          final triPts = [...ip.points];
+          if (triPts.length < 3) {
+            while (triPts.length < 3) {
+              triPts.add(pos);
+            }
+          }
+          triPts[1] = Offset(pos.dx, origin.dy);
           triPts[2] = pos;
+          state = state.copyWith(inProgress: ip.copyWith(points: triPts));
         }
-        state = state.copyWith(inProgress: ip.copyWith(points: triPts));
         break;
 
       case AnnotationType.angle:
@@ -854,6 +1024,21 @@ class AnnotateController extends Notifier<AnnotateState> {
       state = state.copyWith(clearInProgress: true);
       return;
     }
+
+    // Perspective circle: first release = major done → wait for tilt (minor) drag.
+    if (ip.perspectiveCircle && ip.type == AnnotationType.circle && !_perspectiveMinorPhase) {
+      final geom = PerspectiveCircleGeom.fromPoints(ip.points);
+      if (geom.majorRadius < 4) {
+        state = state.copyWith(clearInProgress: true);
+        return;
+      }
+      _perspectiveMinorPhase = true;
+      state = state.copyWith(awaitingPerspectiveTilt: true);
+      return;
+    }
+    _perspectiveMinorPhase = false;
+    _perspectiveShapeOrigin = null;
+
     _pushUndoSnapshot();
     final committed = ip.copyWith(pageIndex: state.currentPageIndex);
     state = state.copyWith(
@@ -861,13 +1046,19 @@ class AnnotateController extends Notifier<AnnotateState> {
       clearInProgress: true,
       tool: DrawTool.none,
       toolbarExpanded: false,
+      awaitingPerspectiveTilt: false,
     );
     _autoSave();
     _broadcastChange(ChangeType.add, committed.toJson());
   }
 
   void cancelStroke() {
-    state = state.copyWith(clearInProgress: true);
+    _perspectiveMinorPhase = false;
+    _perspectiveShapeOrigin = null;
+    state = state.copyWith(
+      clearInProgress: true,
+      awaitingPerspectiveTilt: false,
+    );
   }
 
   void undo() {

@@ -1,6 +1,7 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:sunshine_life_hub/features/annotate/annotation_model.dart';
+import 'package:sunshine_life_hub/features/annotate/perspective_circle_geom.dart';
 import 'package:sunshine_life_hub/core/units/units.dart';
 
 class InteractivePainter extends CustomPainter {
@@ -302,20 +303,42 @@ class InteractivePainter extends CustomPainter {
   /// Dikdörtgen: genişlik alt kenara, yükseklik sağ kenara
   void _drawRectMeasurements(Canvas canvas, Annotation ann) {
     if (ann.points.length < 2) return;
-    final r = Rect.fromPoints(ann.points[0], ann.points[1]);
     final unit = ann.unit?.label ?? '';
+    final Offset widthPos;
+    final Offset heightPos;
+    if (ann.perspectiveCircle && ann.points.length >= 4) {
+      final p = ann.points;
+      widthPos = Offset(
+        (p[2].dx + p[3].dx) / 2,
+        (p[2].dy + p[3].dy) / 2 + 16 / zoom,
+      );
+      heightPos = Offset(
+        (p[1].dx + p[2].dx) / 2 + 16 / zoom,
+        (p[1].dy + p[2].dy) / 2,
+      );
+    } else {
+      final r = Rect.fromPoints(ann.points[0], ann.points[1]);
+      widthPos = Offset(r.center.dx, r.bottom + 16 / zoom);
+      heightPos = Offset(r.right + 16 / zoom, r.center.dy);
+    }
 
     if ((ann.side1Measurement ?? 0) > 0) {
-      // Genişlik: alt kenar ortası, biraz aşağıya
-      final pos = Offset(r.center.dx, r.bottom + 16 / zoom);
-      _drawTextBox(canvas, ann, '${ann.side1Measurement!.toStringAsFixed(1)} $unit'.trim(), pos,
-          small: true);
+      _drawTextBox(
+        canvas,
+        ann,
+        '${ann.side1Measurement!.toStringAsFixed(1)} $unit'.trim(),
+        widthPos,
+        small: true,
+      );
     }
     if ((ann.side2Measurement ?? 0) > 0) {
-      // Yükseklik: sağ kenar ortası, biraz sağa
-      final pos = Offset(r.right + 16 / zoom, r.center.dy);
-      _drawTextBox(canvas, ann, '${ann.side2Measurement!.toStringAsFixed(1)} $unit'.trim(), pos,
-          small: true);
+      _drawTextBox(
+        canvas,
+        ann,
+        '${ann.side2Measurement!.toStringAsFixed(1)} $unit'.trim(),
+        heightPos,
+        small: true,
+      );
     }
   }
 
@@ -365,11 +388,65 @@ class InteractivePainter extends CustomPainter {
   void _drawCircleMeasurements(Canvas canvas, Annotation ann) {
     if (ann.points.length < 2) return;
     final c = ann.points[0];
-    final r = (ann.points[1] - c).distance;
     final unit = ann.unit?.label ?? '';
 
+    if (ann.perspectiveCircle && ann.points.length >= 3) {
+      final geom = PerspectiveCircleGeom.fromPoints(ann.points);
+      final r = geom.trueRadius;
+      if (ann.showRadius) {
+        final rLabel = ann.radiusMeasurement ?? r;
+        final mid = Offset(
+          (c.dx + ann.points[1].dx) / 2,
+          (c.dy + ann.points[1].dy) / 2 - 12 / zoom,
+        );
+        _drawTextBox(canvas, ann, 'r=${rLabel.toStringAsFixed(1)} $unit'.trim(), mid, small: true);
+        canvas.drawLine(
+          c,
+          ann.points[1],
+          Paint()
+            ..color = Color(ann.colorValue).withValues(alpha: 0.5)
+            ..strokeWidth = ann.strokeWidth * 0.6,
+        );
+      }
+      if (ann.showCircumference) {
+        final circ = ann.diameterMeasurement != null
+            ? pi * ann.diameterMeasurement!
+            : (ann.radiusMeasurement != null
+                ? 2 * pi * ann.radiusMeasurement!
+                : geom.circumference);
+        _drawTextBox(
+          canvas,
+          ann,
+          'Ç=${circ.toStringAsFixed(1)} $unit'.trim(),
+          Offset(c.dx, c.dy + geom.majorRadius + 20 / zoom),
+          small: true,
+        );
+      }
+      if (ann.showArea) {
+        final area = ann.radiusMeasurement != null
+            ? pi * ann.radiusMeasurement! * ann.radiusMeasurement!
+            : geom.area;
+        _drawTextBox(
+          canvas,
+          ann,
+          'A=${area.toStringAsFixed(1)} $unit²'.trim(),
+          Offset(c.dx, c.dy + geom.majorRadius + 36 / zoom),
+          small: true,
+        );
+      }
+      _drawTextBox(
+        canvas,
+        ann,
+        'XYZ',
+        Offset(c.dx + geom.majorRadius + 14 / zoom, c.dy),
+        small: true,
+      );
+      return;
+    }
+
+    final r = (ann.points[1] - c).distance;
+
     if (ann.showRadius && (ann.radiusMeasurement ?? 0) > 0) {
-      // Yarıçap: merkez-sağ üstü çizgisi ortası
       final midR = Offset(c.dx + r / 2, c.dy - 12 / zoom);
       _drawTextBox(canvas, ann, 'r=${ann.radiusMeasurement!.toStringAsFixed(1)} $unit'.trim(), midR, small: true);
       canvas.drawLine(c, Offset(c.dx + r, c.dy),
@@ -435,14 +512,36 @@ class InteractivePainter extends CustomPainter {
         halfW = (xs.reduce((a,b)=>a>b?a:b) - xs.reduce((a,b)=>a<b?a:b)) / 2;
         halfH = (ys.reduce((a,b)=>a>b?a:b) - ys.reduce((a,b)=>a<b?a:b)) / 2;
       case AnnotationType.rectangle:
-        if (ann.points.length < 2) return null;
-        final r = Rect.fromPoints(ann.points[0], ann.points[1]);
-        center = r.center; halfW = r.width / 2; halfH = r.height / 2;
+        if (ann.perspectiveCircle && ann.points.length >= 4) {
+          final xs = ann.points.map((p) => p.dx);
+          final ys = ann.points.map((p) => p.dy);
+          final minX = xs.reduce((a, b) => a < b ? a : b);
+          final maxX = xs.reduce((a, b) => a > b ? a : b);
+          final minY = ys.reduce((a, b) => a < b ? a : b);
+          final maxY = ys.reduce((a, b) => a > b ? a : b);
+          center = Offset((minX + maxX) / 2, (minY + maxY) / 2);
+          halfW = (maxX - minX) / 2;
+          halfH = (maxY - minY) / 2;
+        } else {
+          if (ann.points.length < 2) return null;
+          final r = Rect.fromPoints(ann.points[0], ann.points[1]);
+          center = r.center;
+          halfW = r.width / 2;
+          halfH = r.height / 2;
+        }
       case AnnotationType.circle:
         if (ann.points.length < 2) return null;
-        center = ann.points[0];
-        final rad = (ann.points[1] - center).distance;
-        halfW = rad; halfH = rad;
+        if (ann.perspectiveCircle && ann.points.length >= 3) {
+          final geom = PerspectiveCircleGeom.fromPoints(ann.points);
+          center = geom.center;
+          halfW = geom.majorRadius;
+          halfH = geom.minorRadius;
+        } else {
+          center = ann.points[0];
+          final rad = (ann.points[1] - center).distance;
+          halfW = rad;
+          halfH = rad;
+        }
       default:
         if (ann.points.length >= 2) {
           center = Offset(
@@ -477,16 +576,82 @@ class InteractivePainter extends CustomPainter {
   }
 
   void _drawRectangle(Canvas canvas, Annotation ann, Paint p) {
+    if (ann.perspectiveCircle && ann.points.length >= 4) {
+      final path = Path()
+        ..moveTo(ann.points[0].dx, ann.points[0].dy)
+        ..lineTo(ann.points[1].dx, ann.points[1].dy)
+        ..lineTo(ann.points[2].dx, ann.points[2].dy)
+        ..lineTo(ann.points[3].dx, ann.points[3].dy)
+        ..close();
+      if (ann.selected) {
+        canvas.drawPath(
+          path,
+          Paint()
+            ..color = Color(ann.colorValue).withValues(alpha: 0.15)
+            ..style = PaintingStyle.fill,
+        );
+      }
+      canvas.drawPath(path, p);
+      return;
+    }
     if (ann.points.length < 2) return;
     final r = Rect.fromPoints(ann.points[0], ann.points[1]);
-    if (ann.selected) canvas.drawRect(r, Paint()..color=Color(ann.colorValue).withValues(alpha:0.15)..style=PaintingStyle.fill);
+    if (ann.selected) {
+      canvas.drawRect(
+        r,
+        Paint()
+          ..color = Color(ann.colorValue).withValues(alpha: 0.15)
+          ..style = PaintingStyle.fill,
+      );
+    }
     canvas.drawRect(r, p);
   }
 
   void _drawCircle(Canvas canvas, Annotation ann, Paint p) {
     if (ann.points.length < 2) return;
-    final c = ann.points[0]; final r = (ann.points[1]-c).distance;
-    if (ann.selected) canvas.drawCircle(c, r, Paint()..color=Color(ann.colorValue).withValues(alpha:0.15)..style=PaintingStyle.fill);
+
+    if (ann.perspectiveCircle && ann.points.length >= 3) {
+      final geom = PerspectiveCircleGeom.fromPoints(ann.points);
+      final major = geom.majorRadius;
+      final minor = geom.minorRadius;
+      if (major < 0.5 || minor < 0.5) return;
+
+      canvas.save();
+      canvas.translate(geom.center.dx, geom.center.dy);
+      canvas.rotate(geom.rotation);
+      final rect = Rect.fromCenter(center: Offset.zero, width: major * 2, height: minor * 2);
+      if (ann.selected) {
+        canvas.drawOval(
+          rect,
+          Paint()
+            ..color = Color(ann.colorValue).withValues(alpha: 0.15)
+            ..style = PaintingStyle.fill,
+        );
+      }
+      canvas.drawOval(rect, p);
+      // Axis guides while selected
+      if (ann.selected || ann.showHandles) {
+        final guide = Paint()
+          ..color = Color(ann.colorValue).withValues(alpha: 0.35)
+          ..strokeWidth = (p.strokeWidth * 0.5).clamp(0.5, 2.0);
+        canvas.drawLine(Offset(-major, 0), Offset(major, 0), guide);
+        canvas.drawLine(Offset(0, -minor), Offset(0, minor), guide);
+      }
+      canvas.restore();
+      return;
+    }
+
+    final c = ann.points[0];
+    final r = (ann.points[1] - c).distance;
+    if (ann.selected) {
+      canvas.drawCircle(
+        c,
+        r,
+        Paint()
+          ..color = Color(ann.colorValue).withValues(alpha: 0.15)
+          ..style = PaintingStyle.fill,
+      );
+    }
     canvas.drawCircle(c, r, p);
   }
 
@@ -583,18 +748,40 @@ class InteractivePainter extends CustomPainter {
     switch (ann.type) {
       case AnnotationType.triangle:
         if (ann.points.length < 3) return;
-        pts = ann.points.sublist(0,3); labels = ['1','2','3'];
-        center = Offset((ann.points[0].dx+ann.points[1].dx+ann.points[2].dx)/3, (ann.points[0].dy+ann.points[1].dy+ann.points[2].dy)/3);
+        pts = ann.points.sublist(0, 3);
+        labels = ['1', '2', '3'];
+        center = perspectivePolygonCentroid(pts);
       case AnnotationType.rectangle:
-        if (ann.points.length < 2) return;
-        final r = Rect.fromPoints(ann.points[0], ann.points[1]);
-        pts = [r.topLeft, r.topRight, r.bottomRight, r.bottomLeft]; labels = ['1','2','3','4'];
-        center = r.center;
+        if (ann.perspectiveCircle && ann.points.length >= 4) {
+          pts = ann.points.sublist(0, 4);
+          labels = ['1', '2', '3', '4'];
+          center = perspectivePolygonCentroid(pts);
+        } else {
+          if (ann.points.length < 2) return;
+          final r = Rect.fromPoints(ann.points[0], ann.points[1]);
+          pts = [r.topLeft, r.topRight, r.bottomRight, r.bottomLeft];
+          labels = ['1', '2', '3', '4'];
+          center = r.center;
+        }
       case AnnotationType.circle:
         if (ann.points.length < 2) return;
-        final c = ann.points[0]; final r = (ann.points[1]-c).distance;
-        pts = [Offset(c.dx,c.dy-r), Offset(c.dx+r,c.dy), Offset(c.dx,c.dy+r), Offset(c.dx-r,c.dy)]; labels = ['1','2','3','4'];
-        center = c;
+        if (ann.perspectiveCircle && ann.points.length >= 3) {
+          final geom = PerspectiveCircleGeom.fromPoints(ann.points);
+          pts = geom.axisHandles;
+          labels = ['A+', 'A-', 'B+', 'B-'];
+          center = geom.center;
+        } else {
+          final c = ann.points[0];
+          final r = (ann.points[1] - c).distance;
+          pts = [
+            Offset(c.dx, c.dy - r),
+            Offset(c.dx + r, c.dy),
+            Offset(c.dx, c.dy + r),
+            Offset(c.dx - r, c.dy),
+          ];
+          labels = ['1', '2', '3', '4'];
+          center = c;
+        }
       case AnnotationType.angle:
         if (ann.points.length < 3) return;
         pts = ann.points.sublist(0,3); labels = ['1','2','3'];
@@ -605,18 +792,15 @@ class InteractivePainter extends CustomPainter {
         center = Offset((ann.points[0].dx+ann.points[1].dx)/2, (ann.points[0].dy+ann.points[1].dy)/2);
     }
 
-    // 1. Rotation handle (single handle at top, largest hit area, drawn first = behind)
-    _drawRotationHandle(canvas, ann, center, hs);
-
-    // 2. Numbered point handles with spinning gear ring
+    // 1. Numbered / axis point handles
     for (int i = 0; i < pts.length; i++) {
       _drawPointHandle(canvas, pts[i], hs, labels[i], color, i == 1 ? gearAngle + pi : gearAngle);
     }
 
-    // 3. Center gear handle
+    // 2. Center gear (move + double-tap settings)
     _drawCenterGear(canvas, center, hs * 1.3, color);
 
-    // 4. Live degree badge during rotation
+    // Live degree badge (settings dialog / programmatic rotate)
     if (rotatingAnnotationId == ann.id && liveRotationAngle != null) {
       _drawDegreeBadge(canvas, center, liveRotationAngle!, hs);
     }
@@ -680,64 +864,6 @@ class InteractivePainter extends CustomPainter {
     canvas.drawCircle(Offset.zero, innerR * 0.9, Paint()..color = color..style = PaintingStyle.fill);
   }
 
-  /// Single rotation arrow handle at top with large hit zone
-  void _drawRotationHandle(Canvas canvas, Annotation ann, Offset center, double hs) {
-    double maxDist = hs * 2;
-    for (final p in ann.points) {
-      final d = (p - center).distance;
-      if (d > maxDist) maxDist = d;
-    }
-    // Increased orbit so rotation handle is well clear of point handles
-    final orbitR = max(maxDist + 100 / zoom, 120 / zoom);
-    // Single handle at top
-    final angle = -(pi / 2);
-    final hPos = Offset(center.dx + orbitR * cos(angle), center.dy + orbitR * sin(angle));
-    _drawRotationArrow(canvas, hPos, angle, hs * 1.2, Color(ann.colorValue)); // Slightly larger
-  }
-
-  void _drawRotationArrow(Canvas canvas, Offset pos, double baseAngle, double sz, Color color) {
-    // Background circle
-    canvas.drawCircle(pos, sz, Paint()..color = Colors.white.withValues(alpha:0.95));
-    canvas.drawCircle(pos, sz, Paint()..color = color..style = PaintingStyle.stroke..strokeWidth = 2/zoom);
-    // Shadow
-    canvas.drawCircle(pos, sz + 1.5/zoom, Paint()..color = Colors.black.withValues(alpha:0.18)..maskFilter = MaskFilter.blur(BlurStyle.normal, 4/zoom));
-
-    final arcR = sz * 0.58;
-    // Arrowhead size
-    final ts = sz * 0.32;
-    // The arc sweep — leave a small gap at the end so the arc body doesn't
-    // overshoot the arrowhead triangle.
-    const sweep = pi * 1.35;
-    final arcStart = baseAngle + pi * 0.25;
-    // Arc ends here (in angle)
-    final arcEnd = arcStart + sweep;
-
-    // Draw arc (body only — stops before the tip)
-    canvas.drawArc(
-      Rect.fromCircle(center: pos, radius: arcR),
-      arcStart,
-      sweep,
-      false,
-      Paint()
-        ..color = color
-        ..strokeWidth = 2.2 / zoom
-        ..strokeCap = StrokeCap.round
-        ..style = PaintingStyle.stroke,
-    );
-
-    // Arrowhead placed exactly at the arc end point
-    final tipX = pos.dx + arcR * cos(arcEnd);
-    final tipY = pos.dy + arcR * sin(arcEnd);
-    // Direction tangent to the arc at arcEnd (perpendicular to radius, in sweep direction)
-    final tipDir = arcEnd + pi / 2;
-    final ap1 = Offset(tipX - ts * cos(tipDir - pi / 5), tipY - ts * sin(tipDir - pi / 5));
-    final ap2 = Offset(tipX - ts * cos(tipDir + pi / 5), tipY - ts * sin(tipDir + pi / 5));
-    canvas.drawPath(
-      Path()..moveTo(tipX, tipY)..lineTo(ap1.dx, ap1.dy)..lineTo(ap2.dx, ap2.dy)..close(),
-      Paint()..color = color..style = PaintingStyle.fill,
-    );
-  }
-
   void _drawDegreeBadge(Canvas canvas, Offset center, double angle, double hs) {
     final text = '${(angle * 180 / pi).toStringAsFixed(1)}°';
     final badgePos = Offset(center.dx, center.dy - hs * 5.5);
@@ -774,8 +900,6 @@ class InteractivePainter extends CustomPainter {
       return Offset(imageX, imageY) * zoom + pan;
     }
 
-    const trScreen = 24.0; // 24.0 screen pixels radius
-
     Offset center;
     Offset centerScreen;
     List<Offset> ptsScreen;
@@ -785,31 +909,42 @@ class InteractivePainter extends CustomPainter {
         if (ann.points.length < 3) return null;
         final pts = ann.points.sublist(0, 3);
         ptsScreen = pts.map((p) => annToScreen(p)).toList();
-        center = Offset(
-          (pts[0].dx + pts[1].dx + pts[2].dx) / 3,
-          (pts[0].dy + pts[1].dy + pts[2].dy) / 3,
-        );
+        center = perspectivePolygonCentroid(pts);
         centerScreen = annToScreen(center);
       case AnnotationType.rectangle:
-        if (ann.points.length < 2) return null;
-        final r = Rect.fromPoints(ann.points[0], ann.points[1]);
-        final pts = [r.topLeft, r.topRight, r.bottomRight, r.bottomLeft];
-        ptsScreen = pts.map((p) => annToScreen(p)).toList();
-        center = r.center;
-        centerScreen = annToScreen(center);
+        if (ann.perspectiveCircle && ann.points.length >= 4) {
+          final pts = ann.points.sublist(0, 4);
+          ptsScreen = pts.map((p) => annToScreen(p)).toList();
+          center = perspectivePolygonCentroid(pts);
+          centerScreen = annToScreen(center);
+        } else {
+          if (ann.points.length < 2) return null;
+          final r = Rect.fromPoints(ann.points[0], ann.points[1]);
+          final pts = [r.topLeft, r.topRight, r.bottomRight, r.bottomLeft];
+          ptsScreen = pts.map((p) => annToScreen(p)).toList();
+          center = r.center;
+          centerScreen = annToScreen(center);
+        }
       case AnnotationType.circle:
         if (ann.points.length < 2) return null;
-        final c = ann.points[0];
-        final r = (ann.points[1] - c).distance;
-        final pts = [
-          Offset(c.dx, c.dy - r),
-          Offset(c.dx + r, c.dy),
-          Offset(c.dx, c.dy + r),
-          Offset(c.dx - r, c.dy),
-        ];
-        ptsScreen = pts.map((p) => annToScreen(p)).toList();
-        center = c;
-        centerScreen = annToScreen(center);
+        if (ann.perspectiveCircle && ann.points.length >= 3) {
+          final geom = PerspectiveCircleGeom.fromPoints(ann.points);
+          ptsScreen = geom.axisHandles.map((p) => annToScreen(p)).toList();
+          center = geom.center;
+          centerScreen = annToScreen(center);
+        } else {
+          final c = ann.points[0];
+          final r = (ann.points[1] - c).distance;
+          final pts = [
+            Offset(c.dx, c.dy - r),
+            Offset(c.dx + r, c.dy),
+            Offset(c.dx, c.dy + r),
+            Offset(c.dx - r, c.dy),
+          ];
+          ptsScreen = pts.map((p) => annToScreen(p)).toList();
+          center = c;
+          centerScreen = annToScreen(center);
+        }
       case AnnotationType.angle:
         if (ann.points.length < 3) return null;
         final pts = ann.points.sublist(0, 3);
@@ -843,29 +978,27 @@ class InteractivePainter extends CustomPainter {
       if ((tapScreen - bottomPos).distance < 20.0) return 'note_resize_bottom';
     }
 
-    // ── 1. Point handles (checked FIRST — highest priority) ──────────────
+    // Nearest-handle wins: corner/axis handles beat center when closer so
+    // tight shapes (1/4 near centroid) stay editable.
+    const pointTr = 30.0;
+    const centerTr = 18.0;
+
+    String? best;
+    var bestDist = double.infinity;
+
     for (int i = 0; i < ptsScreen.length; i++) {
-      if ((tapScreen - ptsScreen[i]).distance < trScreen) return 'point_$i';
+      final d = (tapScreen - ptsScreen[i]).distance;
+      if (d < pointTr && d < bestDist) {
+        bestDist = d;
+        best = 'point_$i';
+      }
     }
 
-    // ── 2. Center gear handle ─────────────────────────────────────────────
-    final centerTrScreen = trScreen * 1.8;
-    if ((tapScreen - centerScreen).distance < centerTrScreen) return 'center';
-
-    // ── 3. Rotation handle (single handle at top) ────────────────────────
-    double maxDist = 0;
-    for (final p in ann.points) {
-      final d = (p - center).distance;
-      if (d > maxDist) maxDist = d;
+    final centerDist = (tapScreen - centerScreen).distance;
+    if (centerDist < centerTr && centerDist < bestDist) {
+      best = 'center';
     }
-    final orbitRScreen = max(maxDist * zoom + 100.0, 120.0);
-    const angle = -(pi / 2);
-    final hPosScreen = Offset(
-      centerScreen.dx + orbitRScreen * cos(angle),
-      centerScreen.dy + orbitRScreen * sin(angle),
-    );
-    if ((tapScreen - hPosScreen).distance < 32.0) return 'rotate_$angle';
 
-    return null;
+    return best;
   }
 }
