@@ -52,17 +52,10 @@
 - JWT tabanlı backend kimlik doğrulama
 - Güvenli token saklama (flutter_secure_storage)
 
-### 🎮 Oyunlar & Eğlence
-- Çiz ve Bil: dokunmatik tahta, büyüteç, kalem ve silgi çeşitleri
-- Hafıza oyunu
-- Sayı bulmacaları
-- Sudoku
-- Kelime bulmacaları
-- Bilardo, yılan, şeker kırma oyunları
-
-### 📻 Radyo & Medya
-- Canlı radyo akışı
-- Ses oynatıcı
+### 🎮 Oyunlar
+- Çiz ve Bil
+- Sayı Bulmacası
+- Hafıza Oyunu
 
 ### ⚙️ Ayarlar & Kişiselleştirme
 - Material Design 3 tema sistemi
