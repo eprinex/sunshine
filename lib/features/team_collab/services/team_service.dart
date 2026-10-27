@@ -43,7 +43,10 @@ class TeamService {
     final uid = _currentUid;
     if (uid == null) return Stream.value([]);
     return _teamsRef
-        .where('members.$uid.role', isNull: false)
+        .where(
+          'members.$uid.role',
+          whereIn: const ['captain', 'senior', 'member', 'support'],
+        )
         .snapshots()
         .map((snap) => snap.docs.map((d) => Team.fromFirestore(d)).toList());
   }

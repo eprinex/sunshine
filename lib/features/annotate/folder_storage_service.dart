@@ -10,14 +10,19 @@ import 'package:sunshine_life_hub/features/annotate/annotation_storage_service.d
 import 'package:sunshine_life_hub/features/annotate/services/pdf_page_renderer.dart';
 import 'package:sunshine_life_hub/services/backup/firestore_service.dart';
 import 'package:sunshine_life_hub/services/backup/storage_service.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sunshine_life_hub/services/backup/backup_logger.dart';
 import 'package:sunshine_life_hub/services/backup/backup_service.dart';
+import 'package:sunshine_life_hub/services/backup/delta_sync_manager.dart';
 import 'package:sunshine_life_hub/models/backup/backup_enums.dart';
 
 class FolderStorageService {
   static const _foldersFile = 'folders.json';
   final _uuid = const Uuid();
   final AnnotationStorageService _storage = AnnotationStorageService();
+  bool _lastLoadFailed = false;
+
+  bool get lastLoadFailed => _lastLoadFailed;
 
   Future<Directory> get _appDir async {
     final dir = await getApplicationDocumentsDirectory();
@@ -35,18 +40,24 @@ class FolderStorageService {
 
   Future<Map<String, FolderItem>> loadAll() async {
     try {
-      final f = await _file;
-      if (!await f.exists()) return {};
-      final bytes = await f.readAsBytes();
-      final text = utf8.decode(bytes, allowMalformed: true);
-      final data = jsonDecode(text) as Map<String, dynamic>;
-      final items = data.map(
-        (k, v) => MapEntry(k, FolderItem.fromJson(v as Map<String, dynamic>)),
-      );
-      return _migrateSanitizedNames(items);
+      final items = await _readFile();
+      _lastLoadFailed = false;
+      return await _migrateSanitizedNames(items);
     } catch (_) {
+      _lastLoadFailed = true;
       return {};
     }
+  }
+
+  Future<Map<String, FolderItem>> _readFile() async {
+    final f = await _file;
+    if (!await f.exists()) return {};
+    final bytes = await f.readAsBytes();
+    final text = utf8.decode(bytes, allowMalformed: true);
+    final data = jsonDecode(text) as Map<String, dynamic>;
+    return data.map(
+      (k, v) => MapEntry(k, FolderItem.fromJson(v as Map<String, dynamic>)),
+    );
   }
 
   Future<Map<String, FolderItem>> _migrateSanitizedNames(
@@ -69,10 +80,78 @@ class FolderStorageService {
     return migrated;
   }
 
-  Future<void> saveAll(Map<String, FolderItem> items) async {
+  Future<void> saveAll(
+    Map<String, FolderItem> items, {
+    bool schedule = true,
+  }) async {
+    var toWrite = items;
+    final changedDocIds = <String>{};
+    if (schedule) {
+      Map<String, FolderItem> previous = {};
+      var previousOk = true;
+      try {
+        previous = await _readFile();
+      } catch (_) {
+        previousOk = false;
+      }
+      if (previousOk) {
+        final now = DateTime.now();
+        toWrite = {};
+        for (final entry in items.entries) {
+          final prev = previous[entry.key];
+          if (prev == null || _signature(prev) != _signature(entry.value)) {
+            final stamped = entry.value.copyWith(updatedAt: now);
+            toWrite[entry.key] = stamped;
+            changedDocIds.add(_docId(stamped));
+          } else if (entry.value.updatedAt == null) {
+            toWrite[entry.key] = entry.value.copyWith(updatedAt: prev.updatedAt);
+          } else {
+            toWrite[entry.key] = entry.value;
+          }
+        }
+      }
+    }
+
     final f = await _file;
-    final data = items.map((k, v) => MapEntry(k, v.toJson()));
+    final data = toWrite.map((k, v) => MapEntry(k, v.toJson()));
     await f.writeAsString(jsonEncode(data), encoding: utf8);
+    if (schedule && changedDocIds.isNotEmpty) {
+      await _markAndSchedule(changedDocIds);
+    }
+  }
+
+  String _docId(FolderItem item) {
+    if (item.type == FolderItemType.folder) return item.id;
+    return item.projectId ?? item.id;
+  }
+
+  String _signature(FolderItem item) => jsonEncode({
+        'name': item.name,
+        'type': item.type.name,
+        'parentId': item.parentId,
+        'childIds': item.childIds,
+        'colorValue': item.colorValue,
+        'deletedAt': item.deletedAt?.toIso8601String(),
+        'projectId': item.projectId,
+        'imagePath': item.imagePath,
+      });
+
+  Future<void> _markAndSchedule(Set<String> docIds) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final delta = DeltaSyncManager(prefs);
+      for (final id in docIds) {
+        await delta.markChanged(
+          itemId: id,
+          dataType: DataType.project,
+          changeType: ChangeType.updated,
+        );
+      }
+      final backup = await BackupService.getInstance();
+      await backup.scheduleBackup(type: BackupType.delta);
+    } catch (e) {
+      BackupLogger.error('Failed to schedule folder backup', e);
+    }
   }
 
   Future<FolderItem> createFolder({

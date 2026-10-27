@@ -53,6 +53,7 @@
 - Güvenli token saklama (flutter_secure_storage)
 
 ### 🎮 Oyunlar & Eğlence
+- Çiz ve Bil: dokunmatik tahta, büyüteç, kalem ve silgi çeşitleri
 - Hafıza oyunu
 - Sayı bulmacaları
 - Sudoku
@@ -220,7 +221,14 @@ CORS_ORIGIN=*
 
 ## 📝 Değişiklik Geçmişi
 
-### v2.0.0 — Son Sürüm (Nisan 2026)
+### 1.0.11 — Ekim 2026
+
+- Ölçüm ve notlar yedeği sessiz kalınca yazılıyor; daha yeni kopya korunuyor, yokluk silme sayılmıyor
+- Çiz ve Bil tahtası parmak altında büyüteç, altı kalem ve üç silgi ile yatay ve dikey kullanılıyor
+- Kelime bankası genişledi; aynı odada çıkan kelime tekrar etmiyor
+- Yönetim paneli oyun odasını bitirebiliyor veya silebiliyor
+
+### v2.0.0 — Nisan 2026
 
 #### 🐛 Hata Düzeltmeleri
 

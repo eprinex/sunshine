@@ -61,12 +61,18 @@ class FriendsController extends Notifier<FriendsState> {
   void _start() {
     _friendsSub = _service.watchFriends().listen((list) {
       state = state.copyWith(friends: list, loading: false);
+    }, onError: (Object e) {
+      state = state.copyWith(loading: false, error: e.toString());
     });
     _incomingSub = _service.watchIncomingRequests().listen((list) {
       state = state.copyWith(incoming: list);
+    }, onError: (Object e) {
+      state = state.copyWith(error: e.toString());
     });
     _outgoingSub = _service.watchOutgoingRequests().listen((list) {
       state = state.copyWith(outgoing: list);
+    }, onError: (Object e) {
+      state = state.copyWith(error: e.toString());
     });
   }
 

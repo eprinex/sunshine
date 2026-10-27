@@ -1,13 +1,41 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import {
   GoogleAuthProvider,
+  UserCredential,
+  getRedirectResult,
   signInWithEmailAndPassword,
   signInWithPopup,
 } from "firebase/auth";
 import { clientAuth } from "@/lib/firebase-client";
+
+let pendingRedirect: Promise<UserCredential | null> | null = null;
+
+function consumeRedirect() {
+  if (!pendingRedirect) {
+    pendingRedirect = getRedirectResult(clientAuth()).catch((err) => {
+      pendingRedirect = null;
+      throw err;
+    });
+  }
+  return pendingRedirect;
+}
+
+function authMessage(err: unknown): string {
+  const code =
+    err && typeof err === "object" && "code" in err
+      ? String((err as { code: string }).code)
+      : "";
+  if (code === "auth/unauthorized-domain") {
+    return "Bu adres Firebase'de izinli degil. Paneli http://localhost:3000 uzerinden ac.";
+  }
+  if (code === "auth/invalid-credential" || code === "auth/wrong-password" || code === "auth/user-not-found") {
+    return "E-posta veya sifre yanlis. Bu hesap Google ile acildiysa asagidaki Google dugmesini kullan.";
+  }
+  return err instanceof Error ? err.message : "Giris basarisiz";
+}
 
 export function LoginForm() {
   const search = useSearchParams();
@@ -16,6 +44,14 @@ export function LoginForm() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (window.location.hostname === "127.0.0.1") {
+      const url = new URL(window.location.href);
+      url.hostname = "localhost";
+      window.location.replace(url.toString());
+    }
+  }, []);
 
   async function createSession() {
     const user = clientAuth().currentUser;
@@ -37,6 +73,32 @@ export function LoginForm() {
     window.location.assign(next.startsWith("/") ? next : "/dashboard");
   }
 
+  useEffect(() => {
+    let alive = true;
+    consumeRedirect()
+      .then(async (result) => {
+        if (!alive || !result) {
+          if (alive && sessionStorage.getItem("sunward-google") === "1") {
+            sessionStorage.removeItem("sunward-google");
+            setError(
+              "Google hesabi kabul edildi ama Chrome oturumu panele yazmadi. Asagidaki e-posta ve sifre ile gir.",
+            );
+          }
+          return;
+        }
+        sessionStorage.removeItem("sunward-google");
+        setLoading(true);
+        setError(null);
+        await finishLogin();
+      })
+      .catch((err) => {
+        if (alive) setError(authMessage(err));
+      });
+    return () => {
+      alive = false;
+    };
+  }, [next]);
+
   async function onEmailLogin(e: FormEvent) {
     e.preventDefault();
     setLoading(true);
@@ -45,49 +107,67 @@ export function LoginForm() {
       await signInWithEmailAndPassword(clientAuth(), email.trim(), password);
       await finishLogin();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Giriş başarısız");
+      setError(authMessage(err));
     } finally {
       setLoading(false);
     }
   }
 
   async function onGoogle() {
+    const popup = window.open(
+      "about:blank",
+      "sunward-google",
+      "popup,width=520,height=680",
+    );
+    if (!popup) {
+      setError(
+        "Tarayici Google penceresini engelledi. Adres cubugundaki pencere simgesinden localhost icin izni ac.",
+      );
+      return;
+    }
+    const originalOpen = window.open.bind(window);
+    window.open = ((url?: string | URL, target?: string, features?: string) => {
+      window.open = originalOpen;
+      if (typeof url === "string" && url.includes("__/auth/handler") && !popup.closed) {
+        popup.location.replace(url);
+        try {
+          popup.focus();
+        } catch {
+          /* pencere odaklanamazsa akis yine de surer */
+        }
+        return popup;
+      }
+      return originalOpen(url, target, features);
+    }) as typeof window.open;
+
     setLoading(true);
     setError(null);
     try {
-      // Redirect kullanmiyoruz: Chrome storage partitioning "missing initial state" veriyor.
-      await signInWithPopup(clientAuth(), new GoogleAuthProvider());
+      const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: "select_account" });
+      await signInWithPopup(clientAuth(), provider);
       await finishLogin();
     } catch (err) {
-      const code =
-        err && typeof err === "object" && "code" in err
-          ? String((err as { code: string }).code)
-          : "";
-      if (code === "auth/popup-blocked") {
-        setError(
-          "Popup engellendi. Adres cubugundan localhost popup izni ver veya asagidan e-posta ile gir.",
-        );
-      } else {
-        setError(err instanceof Error ? err.message : "Google girisi basarisiz");
-      }
-    } finally {
+      if (!popup.closed) popup.close();
+      setError(authMessage(err));
       setLoading(false);
+    } finally {
+      window.open = originalOpen;
     }
   }
 
   return (
-    <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-950/80 p-8 shadow-2xl">
+    <div className="w-full max-w-md rounded-3xl border border-white/10 bg-black/30 p-8 shadow-2xl">
       <div className="mb-6">
         <div className="text-xs uppercase tracking-[0.2em] text-teal-400">
           Sunshine Life Hub
         </div>
-        <h1 className="mt-2 text-2xl font-semibold text-white">Admin Panel</h1>
+        <h1 className="mt-2 font-serif text-4xl text-white">Yönetim</h1>
         <p className="mt-2 text-sm text-slate-400">
           Sadece admin claim&apos;li hesaplar girebilir.
         </p>
         <p className="mt-2 text-xs text-teal-300/90">
-          Onerilen: e-posta + sifre ile gir (Google redirect Chrome&apos;da
-          bozulabiliyor).
+          Google ile giris ayri pencerede acilir. Hesabi secince bu sayfa panele gecer.
         </p>
       </div>
 
@@ -134,16 +214,8 @@ export function LoginForm() {
         disabled={loading}
         className="w-full rounded-lg border border-slate-700 px-4 py-2.5 text-sm text-slate-200 hover:bg-slate-900 disabled:opacity-60"
       >
-        Google ile giris (popup)
+        Google ile giris
       </button>
-
-      <p className="mt-4 text-xs leading-relaxed text-slate-500">
-        Firebase redirect sayfasinda takilirsan o sekmeyi kapat,{" "}
-        <a className="text-teal-400 hover:underline" href="http://localhost:3000/login">
-          localhost:3000/login
-        </a>{" "}
-        adresine don ve e-posta ile gir.
-      </p>
     </div>
   );
 }

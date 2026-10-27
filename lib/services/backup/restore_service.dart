@@ -442,7 +442,7 @@ class RestoreService {
       }
 
       // Save ALL folder items in one shot — avoids race conditions
-      await _folderStorage.saveAll(restoredFolderItems);
+      await _folderStorage.saveAll(restoredFolderItems, schedule: false);
       BackupLogger.info(
         'Saved ${restoredFolderItems.length} folder items to FolderStorageService',
       );

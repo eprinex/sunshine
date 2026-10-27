@@ -143,6 +143,7 @@ class Annotation {
   final double? boxHeight;          // Box height for note
   final bool locked;                // Locked (cannot be edited)
   final DateTime? deletedAt;        // For trash functionality
+  final DateTime? updatedAt;
   final String? parentId;           // Parent node ID for mind-map branching
   final int pageIndex;              // PDF page this annotation belongs to (0 = first/only page)
 
@@ -193,6 +194,7 @@ class Annotation {
     this.boxHeight,
     this.locked = false,
     this.deletedAt,
+    this.updatedAt,
     this.parentId,
     this.pageIndex = 0,
   });
@@ -244,6 +246,7 @@ class Annotation {
     Object? boxHeight = _undefined,
     bool? locked,
     Object? deletedAt = _undefined,
+    DateTime? updatedAt,
     Object? parentId = _undefined,
     int? pageIndex,
   }) => Annotation(
@@ -293,6 +296,7 @@ class Annotation {
         boxHeight: boxHeight == _undefined ? this.boxHeight : boxHeight as double?,
         locked: locked ?? this.locked,
         deletedAt: deletedAt == _undefined ? this.deletedAt : deletedAt as DateTime?,
+        updatedAt: updatedAt ?? this.updatedAt,
         parentId: parentId == _undefined ? this.parentId : parentId as String?,
         pageIndex: pageIndex ?? this.pageIndex,
       );
@@ -359,6 +363,7 @@ class Annotation {
         if (boxHeight != null) 'boxHeight': boxHeight,
         'locked': locked,
         if (deletedAt != null) 'deletedAt': deletedAt!.toIso8601String(),
+        if (updatedAt != null) 'updatedAt': updatedAt!.toIso8601String(),
         if (parentId != null) 'parentId': parentId,
         'pageIndex': pageIndex,
       };
@@ -427,6 +432,7 @@ class Annotation {
         boxHeight: (m['boxHeight'] as num?)?.toDouble(),
         locked: m['locked'] as bool? ?? false,
         deletedAt: m['deletedAt'] != null ? DateTime.parse(m['deletedAt'] as String) : null,
+        updatedAt: m['updatedAt'] != null ? DateTime.tryParse(m['updatedAt'] as String) : null,
         parentId: m['parentId'] as String?,
         pageIndex: (m['pageIndex'] as num?)?.toInt() ?? 0,
       );

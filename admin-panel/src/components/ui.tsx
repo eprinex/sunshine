@@ -12,7 +12,7 @@ export function PageHeader({
   return (
     <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
       <div>
-        <h1 className="text-2xl font-semibold text-white">{title}</h1>
+        <h1 className="font-serif text-3xl tracking-tight text-white">{title}</h1>
         {subtitle && <p className="mt-1 text-sm text-slate-400">{subtitle}</p>}
       </div>
       {actions}
@@ -29,7 +29,7 @@ export function Card({
 }) {
   return (
     <div
-      className={`rounded-xl border border-slate-800 bg-slate-950/70 p-4 ${className}`}
+      className={`rounded-2xl border border-white/10 bg-white/[0.03] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] ${className}`}
     >
       {children}
     </div>
@@ -40,7 +40,7 @@ export function StatCard({ label, value }: { label: string; value: number | stri
   return (
     <Card>
       <div className="text-xs uppercase tracking-wide text-slate-500">{label}</div>
-      <div className="mt-2 text-3xl font-semibold text-teal-300">{value}</div>
+      <div className="mt-2 font-serif text-3xl text-teal-300">{value}</div>
     </Card>
   );
 }

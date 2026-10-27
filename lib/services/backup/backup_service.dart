@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:convert';
 import 'package:connectivity_plus/connectivity_plus.dart';
@@ -20,7 +21,10 @@ import 'package:sunshine_life_hub/services/backup/delta_sync_manager.dart';
 import 'package:sunshine_life_hub/services/backup/debounce_timer.dart';
 import 'package:sunshine_life_hub/services/backup/offline_queue_manager.dart';
 import 'package:sunshine_life_hub/services/backup/backup_preferences.dart';
+import 'package:sunshine_life_hub/core/config/app_bootstrap.dart';
+import 'package:sunshine_life_hub/services/backup/backup_failure_notice.dart';
 import 'package:sunshine_life_hub/services/backup/backup_logger.dart';
+import 'package:sunshine_life_hub/services/backup/exceptions/backup_exception.dart';
 import 'package:sunshine_life_hub/services/backup/backup_run_tracker.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:uuid/uuid.dart';
@@ -37,6 +41,8 @@ class BackupService {
   final Connectivity _connectivity;
   final Uuid _uuid = const Uuid();
   bool _isBackupRunning = false;
+  bool _failureNotified = false;
+  bool _followUpRequested = false;
 
   static BackupService? _instance;
 
@@ -102,59 +108,93 @@ class BackupService {
     }
   }
 
-  /// Immediately runs a delta backup if there are pending local changes.
-  ///
-  /// Used when the app goes to the background/exits so a change made in the last
-  /// debounce window is not lost. Bypasses the debounce timer but still honours
-  /// auth, connectivity and the "already running" guard.
-  Future<void> flushPendingBackup() async {
-    if (_userId == null) return;
-    if (_isBackupRunning) {
-      BackupLogger.info('Flush skipped: a backup is already running');
+  /// Sessizlik sayacı. Pause/detach bekleyen turu bekletmeden başlatır.
+  Future<void> flushPending() async {
+    if (!AppBootstrap.firebaseReady) return;
+    if (_debounceTimer.isActive) {
+      _debounceTimer.flush();
       return;
     }
+    unawaited(flushNow());
+  }
 
+  /// Eski çağrı adı. Aynı tur.
+  Future<void> flushPendingBackup() => flushPending();
+
+  /// Dirty ve kuyruk için beklemeden tek tur. Kuyruk yalnız başarıdan sonra silinir.
+  Future<BackupResult> flushNow() async {
+    if (!AppBootstrap.firebaseReady) {
+      return BackupResult.failure('Firebase yok', Duration.zero);
+    }
+    if (_userId == null) {
+      return BackupResult.failure(
+        'User not authenticated',
+        Duration.zero,
+        errorType: BackupErrorType.authenticationError,
+      );
+    }
+    if (!await BackupPreferences.isAutoBackupEnabled()) {
+      return BackupResult.failure('Otomatik yedek kapalı', Duration.zero);
+    }
+    if (_isBackupRunning) {
+      _followUpRequested = true;
+      return BackupResult.failure('Yedek zaten çalışıyor', Duration.zero);
+    }
+
+    final connectivityResult = await _connectivity.checkConnectivity();
+    final isOnline = connectivityResult.any((result) =>
+        result == ConnectivityResult.mobile ||
+        result == ConnectivityResult.wifi ||
+        result == ConnectivityResult.ethernet);
+    if (!isOnline) {
+      BackupLogger.warning('Device offline, adding backup to queue');
+      await _addToOfflineQueue(BackupType.delta);
+      return BackupResult.failure('Çevrimdışı', Duration.zero);
+    }
+
+    final wifiOnly = await BackupPreferences.getWifiOnly();
+    final onWifi = connectivityResult.any((result) =>
+        result == ConnectivityResult.wifi ||
+        result == ConnectivityResult.ethernet);
+    if (wifiOnly && !onWifi) {
+      BackupLogger.warning('WiFi-only modu aktif; mobil veride yedekleme ertelendi');
+      await _addToOfflineQueue(BackupType.delta);
+      return BackupResult.failure('Wi-Fi bekleniyor', Duration.zero);
+    }
+
+    _isBackupRunning = true;
+    var succeededRun = false;
     try {
-      final autoEnabled = await BackupPreferences.isAutoBackupEnabled();
-      if (!autoEnabled) return;
-
-      final changedItems = await _deltaSyncManager.getChangedItems();
-      if (changedItems.isEmpty) {
-        BackupLogger.info('Flush skipped: no pending changes');
-        return;
+      final result = await backupDelta(onProgress: (_) {});
+      if (result.success) {
+        succeededRun = true;
+        _failureNotified = false;
+        await _offlineQueue.clearQueue();
+        BackupLogger.info('Scheduled backup completed successfully');
+      } else {
+        await _rememberFailure(result);
       }
-
-      final connectivityResult = await _connectivity.checkConnectivity();
-      final isOnline = connectivityResult.any((result) =>
-          result == ConnectivityResult.mobile ||
-          result == ConnectivityResult.wifi ||
-          result == ConnectivityResult.ethernet);
-      if (!isOnline) {
-        BackupLogger.warning('Flush deferred: device offline, queueing backup');
-        await _addToOfflineQueue(BackupType.delta);
-        return;
-      }
-
-      final wifiOnly = await BackupPreferences.getWifiOnly();
-      if (wifiOnly) {
-        final onWifi = connectivityResult.any((result) =>
-            result == ConnectivityResult.wifi ||
-            result == ConnectivityResult.ethernet);
-        if (!onWifi) {
-          BackupLogger.warning('Flush deferred: WiFi-only mode, queueing backup');
-          await _addToOfflineQueue(BackupType.delta);
-          return;
-        }
-      }
-
-      _isBackupRunning = true;
-      _debounceTimer.cancel();
-      BackupLogger.info('Flushing pending delta backup (app leaving foreground)');
-      await backupDelta(onProgress: (_) {});
+      return result;
     } catch (e, stackTrace) {
-      BackupLogger.error('Flush backup failed', e, stackTrace);
+      BackupLogger.error('Scheduled backup failed', e, stackTrace);
+      final type = e is BackupException ? e.type : null;
+      final failed = BackupResult.failure(e.toString(), Duration.zero, errorType: type);
+      await _rememberFailure(failed);
+      return failed;
     } finally {
       _isBackupRunning = false;
+      if (succeededRun) {
+        final left = await _deltaSyncManager.getChangedItems();
+        final followUp = _followUpRequested;
+        _followUpRequested = false;
+        if (left.isNotEmpty || followUp) {
+          if (left.isNotEmpty) {
+            await scheduleBackup(type: BackupType.delta);
+          }
+        }
+      } else {
+        _followUpRequested = false;
+      }
     }
   }
 
@@ -163,7 +203,7 @@ class BackupService {
     required BackupType type,
     Duration? debounceDelay,
   }) async {
-    if (_userId == null) {
+    if (!AppBootstrap.firebaseReady || _userId == null) {
       return;
     }
 
@@ -181,58 +221,16 @@ class BackupService {
     BackupLogger.info(
       'Scheduling backup: type=$type (debounce: ${delay.inSeconds}s)',
     );
-    _debounceTimer.schedule(() async {
-      if (_isBackupRunning) {
-        BackupLogger.info('Backup already running, skipping scheduled run');
-        return;
-      }
-
-      try {
-        _isBackupRunning = true;
-        final connectivityResult = await _connectivity.checkConnectivity();
-        final isOnline = connectivityResult.any((result) =>
-            result == ConnectivityResult.mobile ||
-            result == ConnectivityResult.wifi ||
-            result == ConnectivityResult.ethernet);
-
-        if (!isOnline) {
-          BackupLogger.warning('Device offline, adding backup to queue');
-          await _addToOfflineQueue(type);
-          return;
-        }
-
-        final wifiOnly = await BackupPreferences.getWifiOnly();
-        if (wifiOnly) {
-          final onWifi = connectivityResult.any((result) =>
-              result == ConnectivityResult.wifi ||
-              result == ConnectivityResult.ethernet);
-          if (!onWifi) {
-            BackupLogger.warning(
-              'WiFi-only modu aktif; mobil veride yedekleme ertelendi',
-            );
-            await _addToOfflineQueue(type);
-            return;
-          }
-        }
-
-        BackupLogger.info('Starting scheduled backup: type=$type');
-        if (type == BackupType.delta) {
-          await backupDelta(onProgress: (_) {});
-        } else {
-          await backupAll(onProgress: (_) {});
-        }
-        BackupLogger.info('Scheduled backup completed successfully');
-      } catch (e, stackTrace) {
-        BackupLogger.error('Scheduled backup failed', e, stackTrace);
-      } finally {
-        _isBackupRunning = false;
-      }
+    _debounceTimer.schedule(() {
+      unawaited(flushNow());
     }, delay: delay);
   }
 
   /// Add backup operation to offline queue
   Future<void> _addToOfflineQueue(BackupType type) async {
     try {
+      final existing = await _offlineQueue.getQueue();
+      if (existing.isNotEmpty) return;
       BackupLogger.info('Adding backup to offline queue: type=$type');
       final operation = OfflineOperation(
         id: _uuid.v4(),
@@ -576,294 +574,413 @@ class BackupService {
     }
   }
 
-  /// Delta backup — only uploads data for projects that actually changed.
-  /// Preserves existing storage URLs for unchanged projects.
+  /// Delta yedek: yalnız dirty id. Daha yeni bulut dokümanı ve eksik yerel kayıt silinmez.
   Future<BackupResult> backupDelta({
     required ProgressCallback onProgress,
   }) async {
     if (_userId == null) {
       BackupLogger.error('Delta backup failed: User not authenticated');
-      return BackupResult.failure('User not authenticated', Duration.zero);
+      return BackupResult.failure(
+        'User not authenticated',
+        Duration.zero,
+        errorType: BackupErrorType.authenticationError,
+      );
     }
 
     BackupLogger.info('Starting delta backup for user: $_userId');
     final startTime = DateTime.now();
+    final succeeded = <String>{};
+    var snapshotTimes = <String, DateTime>{};
 
     try {
-      // 1. Determine which items changed
-      final changedItems = await _deltaSyncManager.getChangedItems();
+      final changedItems = (await _deltaSyncManager.getChangedItems()).toList();
       BackupLogger.info('Found ${changedItems.length} changed items');
-
       if (changedItems.isEmpty) {
         BackupLogger.info('No changes to backup');
         return BackupResult.success(null, Duration.zero);
       }
 
-      final changedProjectIds = changedItems
+      snapshotTimes = {
+        for (final item in changedItems)
+          _changeKey(item.dataType, item.itemId): item.timestamp,
+      };
+      final projectIds = changedItems
           .where((item) => item.dataType == DataType.project)
           .map((item) => item.itemId)
           .toSet();
+      final tasksDirty = changedItems.any((item) => item.dataType == DataType.task);
 
-      BackupLogger.info('Changed project IDs: $changedProjectIds');
+      onProgress(ProgressInfo(
+        operation: 'delta',
+        current: 1,
+        total: 6,
+        currentItem: 'Fetching cloud metadata',
+      ));
+      final cloud = await _firestoreService.fetchAllMetadata();
+      final cloudProjects = {for (final project in cloud.projects) project.id: project};
+      final cloudAnnotationUpdated = <String, DateTime?>{};
+      for (final annotation in cloud.annotations) {
+        cloudAnnotationUpdated['${annotation.projectId}|${annotation.id}'] =
+            _readUpdatedAt(annotation.data['updatedAt']);
+      }
+      final cloudTasks = {for (final task in cloud.tasks) task.id: task};
 
-      // 2. Load full folder hierarchy
-      onProgress(ProgressInfo(operation: 'delta', current: 1, total: 6, currentItem: 'Loading projects'));
+      onProgress(ProgressInfo(
+        operation: 'delta',
+        current: 2,
+        total: 6,
+        currentItem: 'Loading projects',
+      ));
       final folderService = FolderStorageService();
       final folderItems = await folderService.loadAll();
+      final folderLoadFailed = folderService.lastLoadFailed;
 
-      final projects = <ProjectMetadata>[];
-      final deletedProjectIds = <String>[];
+      final projectsToWrite = <ProjectMetadata>[];
+      final annotationsToWrite = <AnnotationMetadata>[];
+      final deleteIds = <String>{};
+      final handledKeys = <String>{};
+      var photosUploaded = 0;
 
-      for (final item in folderItems.values) {
-        if (item.deletedAt != null) {
-          if (item.projectId != null) deletedProjectIds.add(item.projectId!);
-          continue;
-        }
-        if (item.type == FolderItemType.folder) {
-          projects.add(ProjectMetadata(
-            id: item.id,
-            name: item.name,
-            type: ProjectType.canvas,
-            createdAt: item.createdAt,
-            annotationCount: 0,
-            folderItemId: item.id,
-            parentId: item.parentId,
-            childIds: item.childIds,
-            colorValue: item.colorValue,
-            folderItemType: FolderItemType.folder,
-          ));
-        } else if (item.projectId != null) {
-          projects.add(ProjectMetadata(
-            id: item.projectId!,
-            name: item.name,
-            type: _projectTypeFor(item.type),
-            createdAt: item.createdAt,
-            annotationCount: 0,
-            folderItemId: item.id,
-            parentId: item.parentId,
-            childIds: item.childIds,
-            colorValue: item.colorValue,
-            folderItemType: item.type,
-          ));
-        }
-      }
-
-      // 3. Load annotations only for changed projects
-      onProgress(ProgressInfo(operation: 'delta', current: 2, total: 6, currentItem: 'Loading annotations'));
-      final allAnnotations = <Annotation>[];
-      final annotationProjectMap = <String, String>{};
-
-      for (final project in projects) {
-        if (project.folderItemType == FolderItemType.folder) continue;
-        if (!changedProjectIds.contains(project.id)) continue;
-        final projectData = await _localStorage.loadProject(project.id);
-        if (projectData != null) {
-          for (final annotation in projectData.annotations) {
-            allAnnotations.add(annotation);
-            annotationProjectMap[annotation.id] = project.id;
+      if (!folderLoadFailed) {
+        for (final id in projectIds) {
+          final key = _changeKey(DataType.project, id);
+          final item = _findFolderItem(folderItems, id);
+          if (item == null) {
+            handledKeys.add(key);
+            continue;
           }
-        }
-      }
 
-      // 4. Fetch existing cloud URLs so unchanged projects keep their photos
-      onProgress(ProgressInfo(operation: 'delta', current: 3, total: 6, currentItem: 'Fetching cloud metadata'));
-      final existingPhotoUrls = <String, String?>{};
-      final existingPdfUrls = <String, String?>{};
-      final existingPdfPageIndex = <String, int?>{};
-      final existingPdfPageCount = <String, int?>{};
-      final existingPdfPages = <String, List<int>?>{};
-      try {
-        final cloudData = await _firestoreService.fetchAllMetadata();
-        for (final p in cloudData.projects) {
-          existingPhotoUrls[p.id] = p.photoStorageUrl;
-          existingPdfUrls[p.id] = p.pdfStorageUrl;
-          existingPdfPageIndex[p.id] = p.pdfPageIndex;
-          existingPdfPageCount[p.id] = p.pdfPageCount;
-          existingPdfPages[p.id] = p.pdfPages;
-        }
-        BackupLogger.info('Fetched ${existingPhotoUrls.length} existing photo URLs from cloud');
-      } catch (e) {
-        BackupLogger.warning('Could not fetch existing cloud metadata: $e');
-      }
+          final docId = item.type == FolderItemType.folder
+              ? item.id
+              : (item.projectId ?? item.id);
+          final cloudDoc = cloudProjects[docId];
+          final cloudExists = cloudDoc != null;
 
-      // 5. Build metadata — upload ONLY changed image/PDF projects
-      onProgress(ProgressInfo(operation: 'delta', current: 4, total: 6, currentItem: 'Uploading changed photos'));
-      final projectMetadata = <ProjectMetadata>[];
-      // Changed image/PDF projects whose photo could not be uploaded this run.
-      // Their change marker must survive clearChanges() so the next backup retries.
-      final unresolvedProjectIds = <String>{};
+          if (item.deletedAt != null) {
+            if (_tombstoneWins(
+              item.deletedAt!,
+              cloudDoc?.updatedAt,
+              exists: cloudExists,
+            )) {
+              deleteIds.add(docId);
+            }
+            handledKeys.add(key);
+            continue;
+          }
 
-      for (final project in projects) {
-        final isChanged = changedProjectIds.contains(project.id);
-        String? photoUrl = existingPhotoUrls[project.id];
-        // Preserve the raw PDF already in the cloud for unchanged projects.
-        String? pdfUrl = existingPdfUrls[project.id];
-        int? pdfPageIndex = existingPdfPageIndex[project.id];
-        int? pdfPageCount = existingPdfPageCount[project.id];
-        List<int>? pdfPages = existingPdfPages[project.id];
-
-        final isPdf = project.folderItemType == FolderItemType.pdf;
-        final carriesPhoto =
-            project.folderItemType == FolderItemType.image || isPdf;
-
-        if (isChanged && carriesPhoto) {
-          final folderItem = folderItems.values.firstWhere(
-            (item) => item.projectId == project.id,
-            orElse: () => FolderItem(id: '', name: '', type: FolderItemType.image, createdAt: DateTime.now()),
-          );
-          var uploaded = false;
-          if (folderItem.imagePath != null) {
-            final file = File(folderItem.imagePath!);
-            if (await file.exists()) {
-              try {
-                BackupLogger.info('Delta: uploading photo for changed project ${project.id}');
-                photoUrl = await _storageService.uploadPhoto(
-                  file: file,
-                  projectId: project.id,
-                  onProgress: (_) {},
-                );
-                uploaded = photoUrl.isNotEmpty;
-              } catch (e) {
-                BackupLogger.warning('Delta: photo upload failed for ${project.id}: $e');
+          DateTime? localUpdated = item.updatedAt;
+          var editLocked = cloudDoc?.editLocked ?? false;
+          var annotations = <Annotation>[];
+          ProjectItem? loadedProject;
+          if (item.type != FolderItemType.folder && item.projectId != null) {
+            final loaded = await _localStorage.loadProject(item.projectId!);
+            if (loaded != null) {
+              editLocked = loaded.editLocked;
+              annotations = loaded.annotations;
+              loadedProject = loaded.project;
+              final fileUpdated = loaded.updatedAt;
+              if (fileUpdated != null &&
+                  (localUpdated == null || fileUpdated.isAfter(localUpdated))) {
+                localUpdated = fileUpdated;
               }
             }
           }
 
-          // For changed PDF projects also upload the raw (uncompressed) source.
-          if (isPdf) {
-            final data = await _localStorage.loadProject(project.id);
-            pdfPageIndex = data?.project.pdfPageIndex;
-            pdfPageCount = data?.project.pdfPageCount;
-            pdfPages = data?.project.pdfPages;
-            final pdfPath = data?.project.pdfPath;
-            var pdfUploaded = false;
-            if (pdfPath != null) {
-              final pdfFile = File(pdfPath);
-              if (await pdfFile.exists()) {
+          var unresolved = false;
+          if (_localWins(localUpdated, cloudDoc?.updatedAt, exists: cloudExists)) {
+            String? photoUrl = cloudDoc?.photoStorageUrl;
+            String? pdfUrl = cloudDoc?.pdfStorageUrl;
+            int? pdfPageIndex = cloudDoc?.pdfPageIndex;
+            int? pdfPageCount = cloudDoc?.pdfPageCount;
+            List<int>? pdfPages = cloudDoc?.pdfPages;
+            final carriesPhoto = item.type == FolderItemType.image ||
+                item.type == FolderItemType.pdf;
+            if (carriesPhoto && item.imagePath != null) {
+              final file = File(item.imagePath!);
+              if (await file.exists()) {
                 try {
-                  BackupLogger.info('Delta: uploading raw PDF for changed project ${project.id}');
-                  pdfUrl = await _storageService.uploadPdf(
-                    file: pdfFile,
-                    projectId: project.id,
+                  final uploaded = await _storageService.uploadPhoto(
+                    file: file,
+                    projectId: docId,
                     onProgress: (_) {},
                   );
-                  pdfUploaded = pdfUrl.isNotEmpty;
+                  if (uploaded.isNotEmpty) {
+                    photoUrl = uploaded;
+                    photosUploaded++;
+                  }
                 } catch (e) {
-                  BackupLogger.warning('Delta: raw PDF upload failed for ${project.id}: $e');
+                  BackupLogger.warning('Delta: photo upload failed for $docId: $e');
                 }
               }
             }
-            if (!pdfUploaded && (pdfUrl == null || pdfUrl.isEmpty)) {
-              unresolvedProjectIds.add(project.id);
+            if (item.type == FolderItemType.pdf && loadedProject != null) {
+              pdfPageIndex = loadedProject.pdfPageIndex ?? pdfPageIndex;
+              pdfPageCount = loadedProject.pdfPageCount ?? pdfPageCount;
+              pdfPages = loadedProject.pdfPages ?? pdfPages;
+              final pdfPath = loadedProject.pdfPath;
+              if (pdfPath != null) {
+                final pdfFile = File(pdfPath);
+                if (await pdfFile.exists()) {
+                  try {
+                    final uploaded = await _storageService.uploadPdf(
+                      file: pdfFile,
+                      projectId: docId,
+                      onProgress: (_) {},
+                    );
+                    if (uploaded.isNotEmpty) pdfUrl = uploaded;
+                  } catch (e) {
+                    BackupLogger.warning('Delta: raw PDF upload failed for $docId: $e');
+                  }
+                }
+              }
+            }
+            final missingPhoto =
+                carriesPhoto && (photoUrl == null || photoUrl.isEmpty);
+            final missingPdf = item.type == FolderItemType.pdf &&
+                (pdfUrl == null || pdfUrl.isEmpty);
+            if (missingPhoto || missingPdf) {
+              unresolved = true;
+            } else {
+              final stamp = localUpdated ?? DateTime.now();
+              projectsToWrite.add(ProjectMetadata(
+                id: docId,
+                name: item.name,
+                type: _projectTypeFor(item.type),
+                photoStorageUrl: photoUrl,
+                createdAt: item.createdAt,
+                lastModified: stamp,
+                updatedAt: stamp,
+                annotationCount: annotations.length,
+                editLocked: editLocked,
+                pdfStorageUrl: pdfUrl,
+                pdfPageIndex: pdfPageIndex,
+                pdfPageCount: pdfPageCount,
+                pdfPages: pdfPages,
+                folderItemId: item.id,
+                parentId: item.parentId,
+                childIds: item.childIds,
+                colorValue: item.colorValue,
+                folderItemType: item.type,
+              ));
             }
           }
 
-          // If we still have no usable photo URL for a visual project, keep it
-          // marked as changed so the content is retried instead of lost.
-          if (!uploaded && (photoUrl == null || photoUrl.isEmpty)) {
-            unresolvedProjectIds.add(project.id);
+          if (!unresolved &&
+              item.type != FolderItemType.folder &&
+              item.projectId != null) {
+            for (final annotation in annotations) {
+              if (annotation.id.isEmpty) continue;
+              final annKey = '${item.projectId}|${annotation.id}';
+              final exists = cloudAnnotationUpdated.containsKey(annKey);
+              if (!_localWins(
+                annotation.updatedAt,
+                cloudAnnotationUpdated[annKey],
+                exists: exists,
+              )) {
+                continue;
+              }
+              annotationsToWrite.add(AnnotationMetadata(
+                id: annotation.id,
+                projectId: item.projectId!,
+                type: annotation.type.name,
+                data: annotation.toJson(),
+                createdAt: annotation.updatedAt ?? DateTime.now(),
+              ));
+            }
+          }
+          if (!unresolved) handledKeys.add(key);
+        }
+      }
+
+      onProgress(ProgressInfo(
+        operation: 'delta',
+        current: 5,
+        total: 6,
+        currentItem: 'Saving to cloud',
+      ));
+      if (projectsToWrite.isNotEmpty) {
+        await _firestoreService.saveProjects(projectsToWrite);
+      }
+      for (final projectId in deleteIds) {
+        try {
+          await _firestoreService.deleteProject(projectId);
+        } on BackupException catch (e) {
+          if (e.type != BackupErrorType.fileNotFound) rethrow;
+        }
+      }
+      if (annotationsToWrite.isNotEmpty) {
+        await _firestoreService.saveAnnotations(annotationsToWrite);
+      }
+
+      final tasksToWrite = <TaskMetadata>[];
+      List<String>? taskFoldersToWrite;
+      DateTime? taskFoldersUpdatedAt;
+      if (tasksDirty) {
+        final localTasks = await _loadLocalTasks();
+        for (final task in localTasks) {
+          if (task.id.isEmpty) continue;
+          final cloudTask = cloudTasks[task.id];
+          if (_localWins(
+            task.updatedAt,
+            cloudTask?.updatedAt,
+            exists: cloudTask != null,
+          )) {
+            tasksToWrite.add(task);
           }
         }
+        if (tasksToWrite.isNotEmpty) {
+          await _firestoreService.saveTasks(tasksToWrite);
+        }
 
-        projectMetadata.add(ProjectMetadata(
-          id: project.id,
-          name: project.name,
-          type: project.type,
-          photoStorageUrl: photoUrl,
-          createdAt: project.createdAt,
-          lastModified: isChanged ? DateTime.now() : null,
-          annotationCount: allAnnotations.where((a) => annotationProjectMap[a.id] == project.id).length,
-          pdfStorageUrl: pdfUrl,
-          pdfPageIndex: pdfPageIndex,
-          pdfPageCount: pdfPageCount,
-          pdfPages: pdfPages,
-          folderItemId: project.folderItemId,
-          parentId: project.parentId,
-          childIds: project.childIds,
-          colorValue: project.colorValue,
-          folderItemType: project.folderItemType,
-        ));
+        final localFolderUpdated = await _loadTaskFoldersUpdatedAt();
+        final folderFieldExists =
+            cloud.taskFoldersUpdatedAt != null || cloud.taskFolders.isNotEmpty;
+        if (localFolderUpdated != null &&
+            _localWins(
+              localFolderUpdated,
+              cloud.taskFoldersUpdatedAt,
+              exists: folderFieldExists,
+            )) {
+          taskFoldersToWrite = await _loadLocalTaskFolders();
+          taskFoldersUpdatedAt = localFolderUpdated;
+        }
+
+        for (final item in changedItems.where((item) => item.dataType == DataType.task)) {
+          handledKeys.add(_changeKey(item.dataType, item.itemId));
+        }
       }
 
-      // 6. Save to Firestore
-      onProgress(ProgressInfo(operation: 'delta', current: 5, total: 6, currentItem: 'Saving to cloud'));
-      await _firestoreService.saveProjects(projectMetadata);
-
-      for (final projectId in deletedProjectIds) {
-        try { await _firestoreService.deleteProject(projectId); } catch (_) {}
+      if (folderLoadFailed && projectIds.isNotEmpty) {
+        await _deltaSyncManager.clearSucceeded(handledKeys, snapshotTimes);
+        final duration = DateTime.now().difference(startTime);
+        return BackupResult.failure(
+          'Yerel klasör listesi okunamadı',
+          duration,
+          errorType: BackupErrorType.corruptedData,
+        );
       }
 
-      if (allAnnotations.isNotEmpty) {
-        final annotationMetadata = allAnnotations.map((a) => AnnotationMetadata(
-          id: a.id,
-          projectId: annotationProjectMap[a.id] ?? '',
-          type: a.type.name,
-          data: a.toJson(),
-          createdAt: DateTime.now(),
-        )).where((a) => a.projectId.isNotEmpty).toList();
-        await _firestoreService.saveAnnotations(annotationMetadata);
-      }
+      succeeded.addAll(handledKeys);
 
-      final taskMetadataList = await _loadLocalTasks();
-      final taskFolders = await _loadLocalTaskFolders();
-      if (taskMetadataList.isNotEmpty) {
-        await _firestoreService.saveTasks(taskMetadataList);
+      final projectIdsAfter = {
+        for (final project in cloud.projects)
+          if (!deleteIds.contains(project.id)) project.id,
+      };
+      for (final project in projectsToWrite) {
+        projectIdsAfter.add(project.id);
       }
-
-      final snapshotAnnotations =
-          await _loadAllAnnotationMetadata(projectMetadata);
+      final annotationIds = {
+        for (final annotation in cloud.annotations)
+          if (!deleteIds.contains(annotation.projectId))
+            '${annotation.projectId}|${annotation.id}',
+      };
+      for (final annotation in annotationsToWrite) {
+        annotationIds.add('${annotation.projectId}|${annotation.id}');
+      }
+      final taskIds = cloud.tasks.map((task) => task.id).toSet();
+      for (final task in tasksToWrite) {
+        taskIds.add(task.id);
+      }
 
       final metadata = BackupMetadata(
         userId: _userId!,
         timestamp: DateTime.now(),
         version: '1.0',
-        projectCount: projectMetadata.length,
-        taskCount: taskMetadataList.length,
-        photoCount: changedProjectIds.length,
-        annotationCount: snapshotAnnotations.length,
+        projectCount: projectIdsAfter.length,
+        taskCount: taskIds.length,
+        photoCount: photosUploaded,
+        annotationCount: annotationIds.length,
         totalSizeBytes: 0,
         type: BackupType.delta,
       );
       await _firestoreService.saveBackupMetadata(
         metadata,
-        taskFolders: taskFolders,
+        taskFolders: taskFoldersToWrite,
+        taskFoldersUpdatedAt: taskFoldersUpdatedAt,
       );
-
-      await _persistJsonSnapshot(
-        projects: projectMetadata,
-        tasks: taskMetadataList,
-        taskFolders: taskFolders,
-        annotations: snapshotAnnotations,
-        metadata: metadata,
-      );
-
       await _deltaSyncManager.updateLastSyncTime(DateTime.now());
-      await _deltaSyncManager.clearChanges();
+      await _deltaSyncManager.clearSucceeded(succeeded, snapshotTimes);
 
-      // Re-queue visual projects whose photo could not be uploaded so their
-      // content is retried on the next scheduled/exit backup (not just the name).
-      if (unresolvedProjectIds.isNotEmpty) {
-        BackupLogger.warning(
-          'Delta: ${unresolvedProjectIds.length} project(s) had no uploaded photo; re-marking for retry',
-          report: false,
-        );
-        for (final id in unresolvedProjectIds) {
-          await _deltaSyncManager.markChanged(
-            dataType: DataType.project,
-            itemId: id,
-          );
-        }
-      }
-
-      onProgress(ProgressInfo(operation: 'delta', current: 6, total: 6, currentItem: 'Complete'));
-
+      onProgress(ProgressInfo(
+        operation: 'delta',
+        current: 6,
+        total: 6,
+        currentItem: 'Complete',
+      ));
       final duration = DateTime.now().difference(startTime);
-      BackupLogger.info('Delta backup done in ${duration.inSeconds}s — ${changedProjectIds.length} project(s) updated');
+      BackupLogger.info(
+        'Delta backup done in ${duration.inSeconds}s — ${projectsToWrite.length} project(s) updated',
+      );
       return BackupResult.success(metadata, duration);
     } catch (e, stackTrace) {
+      await _deltaSyncManager.clearSucceeded(succeeded, snapshotTimes);
       final duration = DateTime.now().difference(startTime);
       BackupLogger.error('Delta backup failed', e, stackTrace);
-      return BackupResult.failure(e.toString(), duration);
+      final type = e is BackupException ? e.type : null;
+      return BackupResult.failure(e.toString(), duration, errorType: type);
+    }
+  }
+
+  bool _localWins(DateTime? local, DateTime? cloud, {required bool exists}) {
+    if (!exists) return true;
+    if (local == null) return false;
+    if (cloud == null) return true;
+    return local.isAfter(cloud);
+  }
+
+  bool _tombstoneWins(
+    DateTime deletedAt,
+    DateTime? cloudUpdated, {
+    required bool exists,
+  }) {
+    if (!exists) return false;
+    if (cloudUpdated == null) return true;
+    return deletedAt.isAfter(cloudUpdated);
+  }
+
+  String _changeKey(DataType type, String id) => '${type.name}|$id';
+
+  DateTime? _readUpdatedAt(Object? raw) {
+    if (raw is String) return DateTime.tryParse(raw);
+    return null;
+  }
+
+  FolderItem? _findFolderItem(Map<String, FolderItem> items, String id) {
+    final direct = items[id];
+    if (direct != null) return direct;
+    for (final item in items.values) {
+      if (item.projectId == id) return item;
+    }
+    return null;
+  }
+
+  Future<void> _rememberFailure(BackupResult result) async {
+    final type = result.errorType;
+    if (type == BackupErrorType.authenticationError ||
+        type == BackupErrorType.permissionError) {
+      await _addToOfflineQueue(BackupType.delta);
+    }
+    if (result.success || _failureNotified || !_shouldNotify(result)) return;
+    _failureNotified = true;
+    BackupFailureNotice.show(
+      'Yedek buluta yazılamadı. Bağlantı düzelince tekrar denenecek.',
+      () {
+        _failureNotified = false;
+      },
+    );
+  }
+
+  bool _shouldNotify(BackupResult result) {
+    switch (result.errorMessage) {
+      case 'Firebase yok':
+      case 'User not authenticated':
+      case 'Otomatik yedek kapalı':
+      case 'Yedek zaten çalışıyor':
+      case 'Çevrimdışı':
+      case 'Wi-Fi bekleniyor':
+        return false;
+      default:
+        return true;
     }
   }
 
@@ -942,6 +1059,9 @@ class BackupService {
               dueDate: taskMap['dueDate'] != null
                   ? DateTime.tryParse(taskMap['dueDate'] as String)
                   : null,
+              updatedAt: taskMap['updatedAt'] is String
+                  ? DateTime.tryParse(taskMap['updatedAt'] as String)
+                  : null,
               tags: (taskMap['tags'] as List<dynamic>?)
                       ?.map((e) => e.toString())
                       .toList() ??
@@ -975,32 +1095,12 @@ class BackupService {
     return (json.decode(foldersJson) as List<dynamic>).cast<String>();
   }
 
-  Future<List<AnnotationMetadata>> _loadAllAnnotationMetadata(
-    List<ProjectMetadata> projects,
-  ) async {
-    final allAnnotations = <Annotation>[];
-    final annotationProjectMap = <String, String>{};
-
-    for (final project in projects) {
-      if (project.folderItemType == FolderItemType.folder) continue;
-      final projectData = await _localStorage.loadProject(project.id);
-      if (projectData == null) continue;
-      for (final annotation in projectData.annotations) {
-        allAnnotations.add(annotation);
-        annotationProjectMap[annotation.id] = project.id;
-      }
-    }
-
-    return allAnnotations
-        .map((a) => AnnotationMetadata(
-              id: a.id,
-              projectId: annotationProjectMap[a.id] ?? '',
-              type: a.type.name,
-              data: a.toJson(),
-              createdAt: DateTime.now(),
-            ))
-        .where((a) => a.projectId.isNotEmpty)
-        .toList();
+  Future<DateTime?> _loadTaskFoldersUpdatedAt() async {
+    if (_userId == null) return null;
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString('folders_storage_updated_at_$_userId');
+    if (raw == null) return null;
+    return DateTime.tryParse(raw);
   }
 
   Future<void> _persistJsonSnapshot({

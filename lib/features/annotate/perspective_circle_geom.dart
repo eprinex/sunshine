@@ -46,6 +46,15 @@ class PerspectiveCircleGeom {
   double get circumference => 2 * math.pi * trueRadius;
   double get area => math.pi * trueRadius * trueRadius;
 
+  /// `clamp` throws when the lower bound is above the upper bound.
+  /// A tiny major axis makes `majorLen * 1.5` smaller than 1.
+  static double _clampMinor(double requested, double majorLen) {
+    final hi = math.max(majorLen * 1.5, 0.0);
+    final lo = math.min(1.0, hi);
+    final value = requested.isFinite ? requested : lo;
+    return value.clamp(lo, hi);
+  }
+
   /// Rebuild points after editing major tip (keeps minor length, perpendicular).
   static List<Offset> withMajor(Offset center, Offset majorEnd, double minorLen) {
     final majorVec = majorEnd - center;
@@ -55,7 +64,7 @@ class PerspectiveCircleGeom {
     }
     final unit = majorVec / majorLen;
     final perp = Offset(-unit.dy, unit.dx);
-    final mLen = minorLen.clamp(1.0, majorLen * 1.5);
+    final mLen = _clampMinor(minorLen, majorLen);
     return [center, majorEnd, center + perp * mLen];
   }
 
@@ -69,7 +78,7 @@ class PerspectiveCircleGeom {
     final unit = majorVec / majorLen;
     final perp = Offset(-unit.dy, unit.dx);
     final signed = (finger - center).dx * perp.dx + (finger - center).dy * perp.dy;
-    final mLen = signed.abs().clamp(1.0, majorLen * 1.5);
+    final mLen = _clampMinor(signed.abs(), majorLen);
     return [center, majorEnd, center + perp * mLen * signed.sign];
   }
 

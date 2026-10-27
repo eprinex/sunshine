@@ -193,7 +193,11 @@ class AnnotateController extends Notifier<AnnotateState> {
   @override
   AnnotateState build() {
     ref.onDispose(() {
+      final pendingSave = _autoSaveDebounce?.isActive ?? false;
       _autoSaveDebounce?.cancel();
+      if (pendingSave) {
+        unawaited(_flushAutoSave());
+      }
       _pointBroadcastSettleTimer?.cancel();
     });
     ref.listen(realtimeSyncControllerProvider, (prev, next) {

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
@@ -23,6 +24,7 @@ class _DrawGuessPlayScreenState extends State<DrawGuessPlayScreen> {
   Color _color = const Color(0xFF111827);
   double _width = 8;
   bool _erase = false;
+  String _style = 'solid';
   Offset? _fingerPos;
   Timer? _ticker;
   DrawGuessRoom? _room;
@@ -120,6 +122,7 @@ class _DrawGuessPlayScreenState extends State<DrawGuessPlayScreen> {
         color: _erase ? 0x00000000 : _color.toARGB32(),
         width: _width,
         erase: _erase,
+        style: _erase ? 'solid' : _style,
       ),
     );
   }
@@ -153,9 +156,10 @@ class _DrawGuessPlayScreenState extends State<DrawGuessPlayScreen> {
       body: SafeArea(
         child: Stack(
           children: [
-            Column(
-              children: [
-                _TopBar(
+            _PlayStage(
+              landscape:
+                  MediaQuery.orientationOf(context) == Orientation.landscape,
+              top: _TopBar(
                   secondsLeft: _secondsLeft,
                   roundLabel:
                       'Tur ${(room.round?.index ?? 0) + 1}/${room.drawOrder.length}',
@@ -167,36 +171,31 @@ class _DrawGuessPlayScreenState extends State<DrawGuessPlayScreen> {
                   secretWord: _isDrawer ? word : null,
                   onLeave: () => DrawGuessNav.toEntry(context),
                 ),
-                Expanded(
-                  flex: _isDrawer ? 5 : 3,
-                  child: LayoutBuilder(
+                board: LayoutBuilder(
                     builder: (context, constraints) {
                       final canDraw = _isDrawer &&
                           room.status == DrawGuessRoomStatus.playing;
                       return Container(
                         margin: const EdgeInsets.fromLTRB(8, 4, 8, 4),
                         decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(16),
+                          color: const Color(0xFFFFFBF3),
+                          borderRadius: BorderRadius.circular(20),
                           border: Border.all(
                             color: canDraw
-                                ? const Color(0xFF3B82F6)
-                                : const Color(0xFFE2E8F0),
+                                ? const Color(0xFFE7B15A)
+                                : const Color(0xFFE4D8C4),
                             width: canDraw ? 2 : 1,
                           ),
-                          boxShadow: canDraw
-                              ? [
-                                  BoxShadow(
-                                    color: const Color(0xFF3B82F6)
-                                        .withValues(alpha: 0.18),
-                                    blurRadius: 12,
-                                    offset: const Offset(0, 4),
-                                  ),
-                                ]
-                              : null,
+                          boxShadow: const [
+                            BoxShadow(
+                              color: Color(0x14000000),
+                              blurRadius: 16,
+                              offset: Offset(0, 6),
+                            ),
+                          ],
                         ),
                         child: ClipRRect(
-                          borderRadius: BorderRadius.circular(14),
+                          borderRadius: BorderRadius.circular(18),
                           child: Listener(
                             behavior: HitTestBehavior.opaque,
                             onPointerDown: canDraw
@@ -237,55 +236,79 @@ class _DrawGuessPlayScreenState extends State<DrawGuessPlayScreen> {
                                     setState(() {});
                                   }
                                 : null,
-                            child: SizedBox(
-                              width: constraints.maxWidth,
-                              height: constraints.maxHeight,
-                              child: CustomPaint(
-                                painter: _BoardPainter(
-                                  strokes: _strokes,
-                                  live: List.of(_localPoints),
-                                  liveColor:
-                                      _erase ? Colors.white : _color,
-                                  liveWidth: _width,
-                                  erase: _erase,
-                                  finger: _fingerPos,
+                            child: Stack(
+                              children: [
+                                SizedBox(
+                                  width: constraints.maxWidth,
+                                  height: constraints.maxHeight,
+                                  child: CustomPaint(
+                                    painter: _BoardPainter(
+                                      strokes: _strokes,
+                                      live: List.of(_localPoints),
+                                      liveColor:
+                                          _erase ? Colors.white : _color,
+                                      liveWidth: _width,
+                                      erase: _erase,
+                                      style: _erase ? 'solid' : _style,
+                                    ),
+                                    child: const SizedBox.expand(),
+                                  ),
                                 ),
-                                child: const SizedBox.expand(),
-                              ),
+                                if (canDraw && _fingerPos != null)
+                                  _StrokeLoupe(
+                                    finger: _fingerPos!,
+                                    board: Size(
+                                      constraints.maxWidth,
+                                      constraints.maxHeight,
+                                    ),
+                                    strokes: _strokes,
+                                    live: List.of(_localPoints),
+                                    liveColor:
+                                        _erase ? Colors.white : _color,
+                                    liveWidth: _width,
+                                    erase: _erase,
+                                    style: _erase ? 'solid' : _style,
+                                  ),
+                              ],
                             ),
                           ),
                         ),
                       );
                     },
                   ),
-                ),
-                if (_isDrawer && room.status == DrawGuessRoomStatus.playing)
-                  _ToolBar(
-                    color: _color,
-                    width: _width,
-                    erase: _erase,
-                    onColor: (c) => setState(() {
-                      _color = c;
-                      _erase = false;
-                    }),
-                    onWidth: (w) => setState(() => _width = w),
-                    onErase: () => setState(() => _erase = true),
-                    onClear: () => _service.clearStrokes(widget.roomId),
-                    onUndo: () =>
-                        _service.undoLastStroke(widget.roomId, _uid),
-                  ),
-                Expanded(
-                  flex: _isDrawer ? 2 : 2,
-                  child: _ChatPanel(
-                    messages: _chat,
-                    controller: _chatCtrl,
-                    onSend: _sendChat,
-                    hint: _isDrawer
-                        ? 'Sohbet et (kelimeyi yazma)'
-                        : 'Tahminini yaz…',
-                  ),
-                ),
-              ],
+              tools: (_isDrawer &&
+                      room.status == DrawGuessRoomStatus.playing)
+                  ? _ToolBar(
+                      color: _color,
+                      width: _width,
+                      erase: _erase,
+                      style: _style,
+                      onColor: (c) => setState(() {
+                        _color = c;
+                        _erase = false;
+                      }),
+                      onStyle: (s) => setState(() {
+                        _style = s;
+                        _erase = false;
+                      }),
+                      onWidth: (w) => setState(() => _width = w),
+                      onErase: (w) => setState(() {
+                        _erase = true;
+                        _width = w;
+                      }),
+                      onClear: () => _service.clearStrokes(widget.roomId),
+                      onUndo: () =>
+                          _service.undoLastStroke(widget.roomId, _uid),
+                    )
+                  : const SizedBox.shrink(),
+              chat: _ChatPanel(
+                messages: _chat,
+                controller: _chatCtrl,
+                onSend: _sendChat,
+                hint: _isDrawer
+                    ? 'Sohbet et (kelimeyi yazma)'
+                    : 'Tahminini yaz…',
+              ),
             ),
             if (room.status == DrawGuessRoomStatus.roundEnd)
               _RoundEndOverlay(
@@ -299,6 +322,53 @@ class _DrawGuessPlayScreenState extends State<DrawGuessPlayScreen> {
         ),
       ),
     ),
+    );
+  }
+}
+
+class _PlayStage extends StatelessWidget {
+  final bool landscape;
+  final Widget top;
+  final Widget board;
+  final Widget tools;
+  final Widget chat;
+
+  const _PlayStage({
+    required this.landscape,
+    required this.top,
+    required this.board,
+    required this.tools,
+    required this.chat,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    if (landscape) {
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            flex: 3,
+            child: Column(
+              children: [
+                top,
+                Expanded(child: board),
+                tools,
+              ],
+            ),
+          ),
+          const VerticalDivider(width: 1),
+          Expanded(flex: 2, child: chat),
+        ],
+      );
+    }
+    return Column(
+      children: [
+        top,
+        Expanded(flex: 8, child: board),
+        tools,
+        Expanded(flex: 3, child: chat),
+      ],
     );
   }
 }
@@ -396,9 +466,11 @@ class _ToolBar extends StatelessWidget {
   final Color color;
   final double width;
   final bool erase;
+  final String style;
   final ValueChanged<Color> onColor;
+  final ValueChanged<String> onStyle;
   final ValueChanged<double> onWidth;
-  final VoidCallback onErase;
+  final ValueChanged<double> onErase;
   final VoidCallback onClear;
   final VoidCallback onUndo;
 
@@ -406,38 +478,55 @@ class _ToolBar extends StatelessWidget {
     required this.color,
     required this.width,
     required this.erase,
+    required this.style,
     required this.onColor,
+    required this.onStyle,
     required this.onWidth,
     required this.onErase,
     required this.onClear,
     required this.onUndo,
   });
 
+  static const _pens = <(String, String)>[
+    ('solid', 'Düz'),
+    ('marker', 'Markör'),
+    ('ink', 'İnce'),
+    ('highlighter', 'Fosforlu'),
+    ('pencil', 'Kurşun'),
+    ('dashed', 'Kesik'),
+  ];
+
+  static const _erasers = <(double, String)>[
+    (12, 'İnce silgi'),
+    (28, 'Orta silgi'),
+    (52, 'Kalın silgi'),
+  ];
+
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12),
+      padding: const EdgeInsets.fromLTRB(8, 0, 8, 2),
       child: Column(
         children: [
           SizedBox(
-            height: 36,
+            height: 34,
             child: ListView(
               scrollDirection: Axis.horizontal,
               children: [
                 for (final c in _DrawGuessPlayScreenState._palette)
                   Padding(
-                    padding: const EdgeInsets.only(right: 8),
+                    padding: const EdgeInsets.only(right: 6),
                     child: GestureDetector(
                       onTap: () => onColor(c),
                       child: Container(
-                        width: 28,
-                        height: 28,
+                        width: 26,
+                        height: 26,
                         decoration: BoxDecoration(
                           color: c,
                           shape: BoxShape.circle,
                           border: Border.all(
                             color: (!erase && color == c)
-                                ? Colors.black
+                                ? const Color(0xFFE7B15A)
                                 : Colors.black26,
                             width: (!erase && color == c) ? 2.5 : 1,
                           ),
@@ -447,33 +536,55 @@ class _ToolBar extends StatelessWidget {
                   ),
                 IconButton(
                   tooltip: 'Geri al',
+                  visualDensity: VisualDensity.compact,
                   onPressed: onUndo,
                   icon: const Icon(Icons.undo_rounded),
                 ),
                 IconButton(
-                  tooltip: 'Silgi',
-                  onPressed: onErase,
-                  icon: Icon(
-                    Icons.auto_fix_high_rounded,
-                    color: erase ? Colors.red : null,
-                  ),
-                ),
-                IconButton(
-                  tooltip: 'Temizle',
+                  tooltip: 'Tahtayı temizle',
+                  visualDensity: VisualDensity.compact,
                   onPressed: onClear,
                   icon: const Icon(Icons.delete_outline_rounded),
                 ),
               ],
             ),
           ),
+          SizedBox(
+            height: 40,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              children: [
+                for (final pen in _pens)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: ChoiceChip(
+                      label: Text(pen.$2),
+                      selected: !erase && style == pen.$1,
+                      visualDensity: VisualDensity.compact,
+                      onSelected: (_) => onStyle(pen.$1),
+                    ),
+                  ),
+                for (final eraser in _erasers)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: ChoiceChip(
+                      label: Text(eraser.$2),
+                      selected: erase && (width - eraser.$1).abs() < 1,
+                      visualDensity: VisualDensity.compact,
+                      onSelected: (_) => onErase(eraser.$1),
+                    ),
+                  ),
+              ],
+            ),
+          ),
           Row(
             children: [
-              const Text('Kalınlık'),
+              Text(erase ? 'Silgi' : 'Kalınlık', style: const TextStyle(fontSize: 12)),
               Expanded(
                 child: Slider(
-                  value: width,
+                  value: width.clamp(2, 56),
                   min: 2,
-                  max: 18,
+                  max: erase ? 56 : 22,
                   onChanged: onWidth,
                 ),
               ),
@@ -634,13 +745,115 @@ class _ChatPanel extends StatelessWidget {
   }
 }
 
+class _StrokeLoupe extends StatelessWidget {
+  final Offset finger;
+  final Size board;
+  final List<DrawGuessStroke> strokes;
+  final List<Offset> live;
+  final Color liveColor;
+  final double liveWidth;
+  final bool erase;
+  final String style;
+
+  const _StrokeLoupe({
+    required this.finger,
+    required this.board,
+    required this.strokes,
+    required this.live,
+    required this.liveColor,
+    required this.liveWidth,
+    required this.erase,
+    required this.style,
+  });
+
+  static const _size = 132.0;
+  static const _scale = 2.6;
+
+  @override
+  Widget build(BuildContext context) {
+    if (board.width < 8 || board.height < 8) return const SizedBox.shrink();
+    final ring = (liveWidth * _scale).clamp(10.0, _size - 12);
+    var left = finger.dx - _size / 2;
+    var top = finger.dy - _size - 36;
+    if (top < 4) top = finger.dy + 36;
+    left = left.clamp(4.0, max(4.0, board.width - _size - 4));
+    top = top.clamp(4.0, max(4.0, board.height - _size - 4));
+    final dx = _size / 2 - finger.dx * _scale;
+    final dy = _size / 2 - finger.dy * _scale;
+
+    return Positioned(
+      left: left,
+      top: top,
+      width: _size,
+      height: _size,
+      child: IgnorePointer(
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            border: Border.all(color: const Color(0xFFE7B15A), width: 3),
+            boxShadow: const [
+              BoxShadow(color: Color(0x66000000), blurRadius: 14, offset: Offset(0, 4)),
+            ],
+          ),
+          child: ClipOval(
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                Transform(
+                  transform: Matrix4.identity()
+                    ..translateByDouble(dx, dy, 0, 1)
+                    ..scaleByDouble(_scale, _scale, 1, 1),
+                  alignment: Alignment.topLeft,
+                  child: OverflowBox(
+                    alignment: Alignment.topLeft,
+                    minWidth: board.width,
+                    maxWidth: board.width,
+                    minHeight: board.height,
+                    maxHeight: board.height,
+                    child: CustomPaint(
+                      painter: _BoardPainter(
+                        strokes: strokes,
+                        live: live,
+                        liveColor: liveColor,
+                        liveWidth: liveWidth,
+                        erase: erase,
+                        style: style,
+                      ),
+                      size: board,
+                    ),
+                  ),
+                ),
+                Center(
+                  child: Container(
+                    width: ring,
+                    height: ring,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: erase
+                            ? const Color(0xFFE11D48)
+                            : const Color(0xFF111827),
+                        width: 1.4,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _BoardPainter extends CustomPainter {
   final List<DrawGuessStroke> strokes;
   final List<Offset> live;
   final Color liveColor;
   final double liveWidth;
   final bool erase;
-  final Offset? finger;
+  final String style;
 
   _BoardPainter({
     required this.strokes,
@@ -648,68 +861,78 @@ class _BoardPainter extends CustomPainter {
     required this.liveColor,
     required this.liveWidth,
     required this.erase,
-    this.finger,
+    this.style = 'solid',
   });
 
   @override
   void paint(Canvas canvas, Size size) {
-    // Opaque white board so strokes read clearly on phone screens.
     canvas.drawRect(
       Offset.zero & size,
-      Paint()..color = Colors.white,
+      Paint()..color = const Color(0xFFFFFBF3),
     );
 
     for (final s in strokes) {
-      _drawStroke(
+      _drawStyled(
         canvas,
         s.points.map((p) => Offset(p.x, p.y)).toList(),
-        Paint()
-          ..color = s.erase ? Colors.white : Color(s.color)
-          ..strokeWidth = s.width
-          ..strokeCap = StrokeCap.round
-          ..strokeJoin = StrokeJoin.round
-          ..style = PaintingStyle.stroke
-          ..isAntiAlias = true,
+        s.erase ? Colors.white : Color(s.color),
+        s.width,
+        s.erase ? 'solid' : s.style,
+        s.erase,
       );
     }
 
     if (live.isNotEmpty) {
-      final paint = Paint()
-        ..color = erase ? Colors.white : liveColor
-        ..strokeWidth = liveWidth
-        ..strokeCap = StrokeCap.round
-        ..strokeJoin = StrokeJoin.round
-        ..style = PaintingStyle.stroke
-        ..isAntiAlias = true;
-      if (live.length == 1) {
-        canvas.drawCircle(live.first, liveWidth / 2, paint..style = PaintingStyle.fill);
-      } else {
-        _drawStroke(canvas, live, paint);
-      }
-    }
-
-    // Finger indicator so the drawer always sees where they are painting.
-    if (finger != null && !erase) {
-      canvas.drawCircle(
-        finger!,
-        liveWidth * 0.55,
-        Paint()
-          ..color = liveColor.withValues(alpha: 0.35)
-          ..style = PaintingStyle.fill,
-      );
-      canvas.drawCircle(
-        finger!,
-        liveWidth * 0.55,
-        Paint()
-          ..color = liveColor
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.5,
+      _drawStyled(
+        canvas,
+        live,
+        erase ? Colors.white : liveColor,
+        liveWidth,
+        erase ? 'solid' : style,
+        erase,
       );
     }
   }
 
-  void _drawStroke(Canvas canvas, List<Offset> pts, Paint paint) {
-    if (pts.length < 2) return;
+  void _drawStyled(
+    Canvas canvas,
+    List<Offset> pts,
+    Color color,
+    double width,
+    String strokeStyle,
+    bool erasing,
+  ) {
+    if (pts.isEmpty) return;
+    var paintColor = erasing ? const Color(0xFFFFFBF3) : color;
+    var strokeWidth = width;
+    var cap = StrokeCap.round;
+    switch (strokeStyle) {
+      case 'marker':
+        paintColor = paintColor.withValues(alpha: 0.45);
+        strokeWidth = width * 1.7;
+      case 'ink':
+        strokeWidth = max(1.2, width * 0.45);
+      case 'highlighter':
+        paintColor = paintColor.withValues(alpha: 0.35);
+        strokeWidth = width * 2.4;
+        cap = StrokeCap.square;
+      case 'pencil':
+        paintColor = paintColor.withValues(alpha: 0.72);
+        strokeWidth = max(1.0, width * 0.65);
+      default:
+        break;
+    }
+    final paint = Paint()
+      ..color = paintColor
+      ..strokeWidth = strokeWidth
+      ..strokeCap = cap
+      ..strokeJoin = StrokeJoin.round
+      ..style = PaintingStyle.stroke
+      ..isAntiAlias = true;
+    if (pts.length == 1) {
+      canvas.drawCircle(pts.first, strokeWidth / 2, paint..style = PaintingStyle.fill);
+      return;
+    }
     final path = Path()..moveTo(pts.first.dx, pts.first.dy);
     for (var i = 1; i < pts.length; i++) {
       final p0 = pts[i - 1];
@@ -718,6 +941,17 @@ class _BoardPainter extends CustomPainter {
       path.quadraticBezierTo(p0.dx, p0.dy, mid.dx, mid.dy);
     }
     path.lineTo(pts.last.dx, pts.last.dy);
+    if (strokeStyle == 'dashed' && !erasing) {
+      for (final metric in path.computeMetrics()) {
+        var dist = 0.0;
+        while (dist < metric.length) {
+          final next = min(dist + 10, metric.length);
+          canvas.drawPath(metric.extractPath(dist, next), paint);
+          dist += 16;
+        }
+      }
+      return;
+    }
     canvas.drawPath(path, paint);
   }
 

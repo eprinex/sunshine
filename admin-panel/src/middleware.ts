@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
 
-const SESSION_COOKIE_NAME = process.env.SESSION_COOKIE_NAME || "admin_session";
 const PUBLIC_PATHS = ["/login", "/api/auth/session", "/auth/action"];
 
 export function middleware(req: NextRequest) {
@@ -17,7 +16,9 @@ export function middleware(req: NextRequest) {
   const isPublic = PUBLIC_PATHS.some(
     (p) => pathname === p || pathname.startsWith(`${p}/`),
   );
-  const session = req.cookies.get(SESSION_COOKIE_NAME)?.value;
+  const session =
+    req.cookies.get("__session")?.value ||
+    req.cookies.get("admin_session")?.value;
 
   if (!session && !isPublic && pathname !== "/login") {
     if (pathname.startsWith("/api/")) {

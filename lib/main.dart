@@ -7,6 +7,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_sign_in_dartio/google_sign_in_dartio.dart';
 import 'package:sunshine_life_hub/core/bootstrap/backup_bootstrap.dart';
+import 'package:sunshine_life_hub/services/backup/backup_failure_notice.dart';
 import 'package:sunshine_life_hub/core/config/app_bootstrap.dart';
 import 'package:sunshine_life_hub/core/config/google_config.dart';
 import 'package:sunshine_life_hub/core/router/app_router.dart';
@@ -15,7 +16,6 @@ import 'package:sunshine_life_hub/core/theme/theme_controller.dart';
 import 'package:sunshine_life_hub/core/theme/accent_controller.dart';
 import 'package:sunshine_life_hub/features/auth/services/account_access_service.dart';
 import 'package:sunshine_life_hub/services/backup/backup_run_tracker.dart';
-import 'package:sunshine_life_hub/services/backup/backup_service.dart';
 import 'package:sunshine_life_hub/features/annotate/services/project_share_service.dart';
 import 'package:sunshine_life_hub/features/auth/services/post_login_backup_gate.dart';
 import 'package:sunshine_life_hub/services/diagnostics/app_error_reporter.dart';
@@ -182,23 +182,6 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
         ),
       );
     }
-    // App leaving the foreground: flush any pending change immediately so a file
-    // or measurement added within the last debounce window is not lost if the
-    // process is killed while backgrounded.
-    if ((state == AppLifecycleState.paused ||
-            state == AppLifecycleState.detached) &&
-        AppBootstrap.firebaseReady) {
-      unawaited(_flushPendingBackup());
-    }
-  }
-
-  Future<void> _flushPendingBackup() async {
-    try {
-      final service = await BackupService.getInstance();
-      await service.flushPendingBackup();
-    } catch (error) {
-      debugPrint('Pending backup flush failed: $error');
-    }
   }
 
   @override
@@ -207,6 +190,7 @@ class _AppRootState extends ConsumerState<AppRoot> with WidgetsBindingObserver {
     final accent = ref.watch(accentControllerProvider);
     final router = ref.watch(routerProvider);
     return MaterialApp.router(
+      scaffoldMessengerKey: BackupFailureNotice.messengerKey,
       title: 'Sunshine Life Hub',
       debugShowCheckedModeBanner: false,
       locale: const Locale('tr'),

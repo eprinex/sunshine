@@ -277,7 +277,19 @@ class DrawGuessRoomService {
       return;
     }
     final drawerUid = drawOrder[roundIndex];
-    final word = DrawGuessWordBank.pick(settings.category);
+    final usedSnap = await _roomRef(roomId).child('usedWords').get();
+    final exclude = <String>{};
+    final rawUsed = usedSnap.value;
+    if (rawUsed is List) {
+      for (final w in rawUsed) {
+        exclude.add('$w');
+      }
+    } else if (rawUsed is Map) {
+      for (final w in rawUsed.values) {
+        exclude.add('$w');
+      }
+    }
+    final word = DrawGuessWordBank.pick(settings.category, exclude: exclude);
     final endsAt = DateTime.now().millisecondsSinceEpoch +
         settings.roundSeconds * 1000;
 
@@ -290,6 +302,7 @@ class DrawGuessRoomService {
         'endsAt': endsAt,
         'phase': 'drawing',
       },
+      'usedWords': [...exclude, word],
       'guessedThisRound': [],
       'strokes': {},
     });

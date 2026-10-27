@@ -12,6 +12,7 @@ class CloudBackupData {
   final List<ProjectMetadata> projects;
   final List<TaskMetadata> tasks;
   final List<String> taskFolders;
+  final DateTime? taskFoldersUpdatedAt;
   final List<AnnotationMetadata> annotations;
   final UserPreferences? preferences;
   final BackupMetadata? metadata;
@@ -20,6 +21,7 @@ class CloudBackupData {
     required this.projects,
     required this.tasks,
     this.taskFolders = const [],
+    this.taskFoldersUpdatedAt,
     required this.annotations,
     this.preferences,
     this.metadata,
@@ -29,6 +31,8 @@ class CloudBackupData {
         'projects': projects.map((e) => e.toJson()).toList(),
         'tasks': tasks.map((e) => e.toJson()).toList(),
         'taskFolders': taskFolders,
+        if (taskFoldersUpdatedAt != null)
+          'taskFoldersUpdatedAt': taskFoldersUpdatedAt!.toIso8601String(),
         'annotations': annotations.map((e) => e.toJson()).toList(),
         if (preferences != null) 'preferences': preferences!.toJson(),
         if (metadata != null) 'metadata': metadata!.toJson(),
@@ -44,6 +48,9 @@ class CloudBackupData {
                 .toList() ??
             [],
         taskFolders: (json['taskFolders'] as List<dynamic>?)?.cast<String>() ?? [],
+        taskFoldersUpdatedAt: json['taskFoldersUpdatedAt'] is String
+            ? DateTime.tryParse(json['taskFoldersUpdatedAt'] as String)
+            : null,
         annotations: (json['annotations'] as List<dynamic>?)
                 ?.map((e) => AnnotationMetadata.fromJson(e as Map<String, dynamic>))
                 .toList() ??
@@ -180,17 +187,23 @@ class FirestoreService {
   /// Save backup metadata
   Future<void> saveBackupMetadata(
     BackupMetadata metadata, {
-    List<String> taskFolders = const [],
+    List<String>? taskFolders,
+    DateTime? taskFoldersUpdatedAt,
   }) async {
     if (_userId == null) throw Exception('User not authenticated');
 
     return await _retryHandler.execute(
       operation: () async {
+        final payload = <String, dynamic>{...metadata.toJson()};
+        if (taskFolders != null) {
+          payload['taskFolders'] = taskFolders;
+          if (taskFoldersUpdatedAt != null) {
+            payload['taskFoldersUpdatedAt'] =
+                taskFoldersUpdatedAt.toIso8601String();
+          }
+        }
         await _firestore.collection('user_backups').doc(_userId).set(
-              {
-                ...metadata.toJson(),
-                'taskFolders': taskFolders,
-              },
+              payload,
               SetOptions(merge: true),
             );
       },
@@ -209,11 +222,16 @@ class FirestoreService {
         final backupDoc = await _firestore.collection('user_backups').doc(_userId).get();
         BackupMetadata? backupMetadata;
         List<String> taskFolders = [];
+        DateTime? taskFoldersUpdatedAt;
         if (backupDoc.exists) {
           final raw = Map<String, dynamic>.from(backupDoc.data()!);
           taskFolders =
               (raw.remove('taskFolders') as List<dynamic>?)?.cast<String>() ??
                   [];
+          final folderUpdatedRaw = raw.remove('taskFoldersUpdatedAt');
+          if (folderUpdatedRaw is String) {
+            taskFoldersUpdatedAt = DateTime.tryParse(folderUpdatedRaw);
+          }
           backupMetadata = BackupMetadata.fromJson(raw);
         }
 
@@ -275,6 +293,7 @@ class FirestoreService {
           projects: projects,
           tasks: tasks,
           taskFolders: taskFolders,
+          taskFoldersUpdatedAt: taskFoldersUpdatedAt,
           annotations: annotations,
           preferences: preferences,
           metadata: backupMetadata,

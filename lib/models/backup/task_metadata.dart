@@ -12,6 +12,7 @@ class TaskMetadata {
   final int fontWeight;
   final DateTime createdAt;
   final DateTime? dueDate;
+  final DateTime? updatedAt;
   final List<String> tags;
 
   const TaskMetadata({
@@ -28,6 +29,7 @@ class TaskMetadata {
     required this.fontWeight,
     required this.createdAt,
     this.dueDate,
+    this.updatedAt,
     required this.tags,
   });
 
@@ -45,6 +47,7 @@ class TaskMetadata {
         'fontWeight': fontWeight,
         'createdAt': createdAt.toIso8601String(),
         if (dueDate != null) 'dueDate': dueDate!.toIso8601String(),
+        if (updatedAt != null) 'updatedAt': updatedAt!.toIso8601String(),
         'tags': tags,
       };
 
@@ -82,6 +85,9 @@ class TaskMetadata {
       fontWeight: (json['fontWeight'] as num?)?.toInt() ?? 3,
       createdAt: createdAt,
       dueDate: dueDate,
+      updatedAt: json['updatedAt'] is String
+          ? DateTime.tryParse(json['updatedAt'] as String)
+          : null,
       tags: (json['tags'] as List<dynamic>?)?.map((e) => e.toString()).toList() ??
           const [],
     );
@@ -101,6 +107,7 @@ class TaskMetadata {
         'fontWeight': fontWeight.clamp(0, 8),
         'createdAt': createdAt.toIso8601String(),
         if (dueDate != null) 'dueDate': dueDate!.toIso8601String(),
+        if (updatedAt != null) 'updatedAt': updatedAt!.toIso8601String(),
         'tags': tags,
       };
 }

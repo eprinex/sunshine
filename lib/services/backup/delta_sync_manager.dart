@@ -53,6 +53,28 @@ class DeltaSyncManager {
     await _prefs.remove(_changedItemsKey);
   }
 
+  /// Başarıyla işlenen ve tur sırasında yeniden işaretlenmemiş kayıtları siler.
+  Future<void> clearSucceeded(
+    Set<String> succeededKeys,
+    Map<String, DateTime> snapshotTimes,
+  ) async {
+    if (succeededKeys.isEmpty) return;
+    final current = (await getChangedItems()).toList();
+    current.removeWhere((item) {
+      final key = '${item.dataType.name}|${item.itemId}';
+      if (!succeededKeys.contains(key)) return false;
+      final snap = snapshotTimes[key];
+      if (snap == null) return false;
+      return !item.timestamp.isAfter(snap);
+    });
+    if (current.isEmpty) {
+      await _prefs.remove(_changedItemsKey);
+      return;
+    }
+    final jsonList = current.map((item) => item.toJson()).toList();
+    await _prefs.setString(_changedItemsKey, jsonEncode(jsonList));
+  }
+
   /// Update last sync time
   Future<void> updateLastSyncTime(DateTime time) async {
     await _prefs.setString(_lastSyncTimeKey, time.toIso8601String());

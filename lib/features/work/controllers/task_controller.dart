@@ -170,9 +170,25 @@ class TaskController extends Notifier<TaskState> {
     }
   }
 
-  Future<void> _save() async {
+  Future<void> _save({
+    Set<String>? touchedTaskIds,
+    bool foldersChanged = false,
+  }) async {
     final uid = _userId;
     if (uid == null) return;
+
+    if (touchedTaskIds != null && touchedTaskIds.isNotEmpty) {
+      final now = DateTime.now();
+      state = state.copyWith(
+        tasks: [
+          for (final task in state.tasks)
+            if (touchedTaskIds.contains(task.id))
+              task.copyWith(updatedAt: now)
+            else
+              task,
+        ],
+      );
+    }
 
     final sp = await SharedPreferences.getInstance();
     final tasksKey = '$_kTasksKeyPrefix$uid';
@@ -182,6 +198,12 @@ class TaskController extends Notifier<TaskState> {
       jsonEncode(state.tasks.map((e) => e.toJson()).toList()),
     );
     await sp.setString(foldersKey, jsonEncode(state.folders));
+    if (foldersChanged) {
+      await sp.setString(
+        'folders_storage_updated_at_$uid',
+        DateTime.now().toIso8601String(),
+      );
+    }
 
     try {
       final deltaSyncManager = DeltaSyncManager(sp);
@@ -227,7 +249,7 @@ class TaskController extends Notifier<TaskState> {
       attachments: task.attachments,
     );
     state = state.copyWith(tasks: [...state.tasks, newTask]);
-    await _save();
+    await _save(touchedTaskIds: {newTask.id});
   }
 
   Future<void> updateTask(String id, TaskItem updated) async {
@@ -236,7 +258,7 @@ class TaskController extends Notifier<TaskState> {
     final tasks = [...state.tasks];
     tasks[index] = updated;
     state = state.copyWith(tasks: tasks);
-    await _save();
+    await _save(touchedTaskIds: {id});
   }
 
   Future<void> toggleTask(String id) async {
@@ -289,11 +311,11 @@ class TaskController extends Notifier<TaskState> {
       folders: [...state.folders, name],
       activeFolder: state.activeFolder,
     );
-    await _save();
+    await _save(foldersChanged: true);
   }
 
   Future<void> deleteFolder(String name) async {
-    // Klasör silinince içindeki görev/notlar klasörsüz kalır (silinmez)
+    final touched = state.tasks.where((t) => t.folder == name).map((t) => t.id).toSet();
     final updated = state.tasks
         .map((t) => t.folder == name ? t.copyWith(folder: null) : t)
         .toList();
@@ -302,7 +324,7 @@ class TaskController extends Notifier<TaskState> {
       tasks: updated,
       activeFolder: state.activeFolder == name ? null : state.activeFolder,
     );
-    await _save();
+    await _save(touchedTaskIds: touched, foldersChanged: true);
   }
 }
 

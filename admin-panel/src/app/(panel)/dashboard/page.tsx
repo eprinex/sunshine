@@ -39,8 +39,8 @@ export default function DashboardPage() {
   return (
     <div>
       <PageHeader
-        title="Dashboard"
-        subtitle="Operasyon merkezi — canlı özet"
+        title="Özet"
+        subtitle="Bugün açık olan işler"
         actions={
           <div className="flex flex-wrap gap-2 text-sm">
             <Link href="/support?status=open" className="rounded-lg border border-slate-700 px-3 py-2 hover:bg-slate-900">

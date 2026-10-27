@@ -131,6 +131,8 @@ class DrawGuessStroke {
   final int color;
   final double width;
   final bool erase;
+  /// solid, marker, ink, highlighter, pencil, dashed
+  final String style;
 
   const DrawGuessStroke({
     required this.id,
@@ -139,6 +141,7 @@ class DrawGuessStroke {
     required this.color,
     required this.width,
     this.erase = false,
+    this.style = 'solid',
   });
 
   Map<String, dynamic> toMap() => {
@@ -147,6 +150,7 @@ class DrawGuessStroke {
         'color': color,
         'width': width,
         'erase': erase,
+        'style': style,
       };
 
   factory DrawGuessStroke.fromMap(String id, Map<dynamic, dynamic> m) {
@@ -169,6 +173,7 @@ class DrawGuessStroke {
       color: (m['color'] as num?)?.toInt() ?? 0xFF000000,
       width: (m['width'] as num?)?.toDouble() ?? 4,
       erase: m['erase'] as bool? ?? false,
+      style: m['style'] as String? ?? 'solid',
     );
   }
 }

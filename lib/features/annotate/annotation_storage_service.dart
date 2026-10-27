@@ -48,7 +48,6 @@ class ProjectItem {
 enum ProjectType { image, canvas, pdf }
 
 class AnnotationStorageService {
-  static DateTime? _lastBackupScheduleAt;
   static final Set<String> _corruptProjectIds = <String>{};
 
   Future<Directory> get _appDir async {
@@ -78,6 +77,7 @@ class AnnotationStorageService {
       locked = editLocked;
     }
 
+    final stamped = await _stampChangedAnnotations(projectFile, annotations);
     final data = {
       'project': {
         'id': project.id,
@@ -90,8 +90,9 @@ class AnnotationStorageService {
         if (project.pdfPageCount != null) 'pdfPageCount': project.pdfPageCount,
         if (project.pdfPages != null) 'pdfPages': project.pdfPages,
       },
-      'annotations': annotations.map((a) => a.toJson()).toList(),
+      'annotations': stamped.map((a) => a.toJson()).toList(),
       'editLocked': locked,
+      'updatedAt': DateTime.now().toIso8601String(),
     };
     
     await projectFile.writeAsString(jsonEncode(data), encoding: utf8);
@@ -119,27 +120,55 @@ class AnnotationStorageService {
     }
   }
   
+  Future<List<Annotation>> _stampChangedAnnotations(
+    File projectFile,
+    List<Annotation> annotations,
+  ) async {
+    final previous = <String, Annotation>{};
+    if (await projectFile.exists()) {
+      try {
+        final bytes = await projectFile.readAsBytes();
+        final decoded = jsonDecode(utf8.decode(bytes, allowMalformed: true));
+        if (decoded is Map<String, dynamic>) {
+          final raw = decoded['annotations'];
+          if (raw is List) {
+            for (final entry in raw) {
+              if (entry is! Map) continue;
+              final ann = Annotation.fromJson(Map<String, dynamic>.from(entry));
+              if (ann.id.isEmpty) continue;
+              previous[ann.id] = ann;
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
+    final now = DateTime.now();
+    return [
+      for (final annotation in annotations)
+        _annotationBodyEquals(previous[annotation.id], annotation)
+            ? annotation.copyWith(updatedAt: previous[annotation.id]?.updatedAt)
+            : annotation.copyWith(updatedAt: now),
+    ];
+  }
+
+  bool _annotationBodyEquals(Annotation? previous, Annotation next) {
+    if (previous == null) return false;
+    final prevJson = previous.toJson()..remove('updatedAt');
+    final nextJson = next.toJson()..remove('updatedAt');
+    return jsonEncode(prevJson) == jsonEncode(nextJson);
+  }
+
   void _scheduleBackup() {
-    // Skip background backup trigger when auth is unavailable/not ready.
     if (!_canScheduleBackup()) {
       return;
     }
 
-    // Throttle backup scheduling to avoid rapid repeated triggers.
-    final now = DateTime.now();
-    if (_lastBackupScheduleAt != null &&
-        now.difference(_lastBackupScheduleAt!) < const Duration(seconds: 60)) {
-      return;
-    }
-    _lastBackupScheduleAt = now;
-
-    // Schedule backup asynchronously without blocking the save operation
     BackupService.getInstance().then((backupService) {
       backupService.scheduleBackup(type: BackupType.delta);
     }).catchError((error) {
-      // Silently fail - backup is not critical for project operations
       if (error is! UnimplementedError) {
-        // Log error in production
+        // Yedek zamanlayıcısı kaydı geri almaz.
       }
     });
   }
@@ -168,7 +197,7 @@ class AnnotationStorageService {
   }
 
   // Load project with annotations
-  Future<({ProjectItem project, List<Annotation> annotations, bool editLocked})?> loadProject(String projectId) async {
+  Future<({ProjectItem project, List<Annotation> annotations, bool editLocked, DateTime? updatedAt})?> loadProject(String projectId) async {
     if (_corruptProjectIds.contains(projectId)) {
       return null;
     }
@@ -209,15 +238,24 @@ class AnnotationStorageService {
           .toList();
 
       final editLocked = data['editLocked'] as bool? ?? false;
+      var updatedAt = data['updatedAt'] is String
+          ? DateTime.tryParse(data['updatedAt'] as String)
+          : null;
 
       final originalName = projectData['name'] as String;
       final needsMigration = sanitizedProjectName != originalName ||
           _annotationsNeedSanitization(annotationsData, annotations);
       if (needsMigration) {
         await saveProject(project, annotations, editLocked: editLocked);
+        updatedAt = DateTime.now();
       }
 
-      return (project: project, annotations: annotations, editLocked: editLocked);
+      return (
+        project: project,
+        annotations: annotations,
+        editLocked: editLocked,
+        updatedAt: updatedAt,
+      );
     } catch (e, stackTrace) {
       // Avoid repeating the same corruption log on every refresh/backup cycle.
       if (_corruptProjectIds.add(projectId)) {

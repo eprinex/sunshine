@@ -11,6 +11,9 @@ class FolderItem {
   final List<String> childIds; // For folders
   final int? colorValue; // Folder color (ARGB)
   final DateTime? deletedAt; // For trash functionality
+  final DateTime? updatedAt;
+
+  static const Object _unset = Object();
 
   const FolderItem({
     required this.id,
@@ -23,6 +26,7 @@ class FolderItem {
     this.childIds = const [],
     this.colorValue,
     this.deletedAt,
+    this.updatedAt,
   });
 
   // Count statistics
@@ -86,7 +90,8 @@ class FolderItem {
     String? projectId,
     List<String>? childIds,
     int? colorValue,
-    DateTime? deletedAt,
+    Object? deletedAt = _unset,
+    DateTime? updatedAt,
   }) {
     return FolderItem(
       id: id ?? this.id,
@@ -98,7 +103,8 @@ class FolderItem {
       projectId: projectId ?? this.projectId,
       childIds: childIds ?? this.childIds,
       colorValue: colorValue ?? this.colorValue,
-      deletedAt: deletedAt ?? this.deletedAt,
+      deletedAt: identical(deletedAt, _unset) ? this.deletedAt : deletedAt as DateTime?,
+      updatedAt: updatedAt ?? this.updatedAt,
     );
   }
 
@@ -113,6 +119,7 @@ class FolderItem {
         'childIds': childIds,
         if (colorValue != null) 'colorValue': colorValue,
         if (deletedAt != null) 'deletedAt': deletedAt!.toIso8601String(),
+        if (updatedAt != null) 'updatedAt': updatedAt!.toIso8601String(),
       };
 
   static FolderItem fromJson(Map<String, dynamic> json) => FolderItem(
@@ -126,6 +133,7 @@ class FolderItem {
         childIds: (json['childIds'] as List?)?.cast<String>() ?? [],
         colorValue: json['colorValue'] as int?,
         deletedAt: json['deletedAt'] != null ? DateTime.parse(json['deletedAt'] as String) : null,
+        updatedAt: json['updatedAt'] != null ? DateTime.tryParse(json['updatedAt'] as String) : null,
       );
 }
 

@@ -8,6 +8,7 @@ class ProjectMetadata {
   final String? photoStorageUrl;
   final DateTime createdAt;
   final DateTime? lastModified;
+  final DateTime? updatedAt;
   final int annotationCount;
   final bool editLocked;
 
@@ -31,6 +32,7 @@ class ProjectMetadata {
     this.photoStorageUrl,
     required this.createdAt,
     this.lastModified,
+    this.updatedAt,
     required this.annotationCount,
     this.editLocked = false,
     this.pdfStorageUrl,
@@ -58,6 +60,7 @@ class ProjectMetadata {
         photoStorageUrl: photoStorageUrl ?? this.photoStorageUrl,
         createdAt: createdAt,
         lastModified: lastModified ?? this.lastModified,
+        updatedAt: updatedAt,
         annotationCount: annotationCount,
         editLocked: editLocked,
         pdfStorageUrl: pdfStorageUrl ?? this.pdfStorageUrl,
@@ -78,6 +81,7 @@ class ProjectMetadata {
         if (photoStorageUrl != null) 'photoStorageUrl': photoStorageUrl,
         'createdAt': createdAt.toIso8601String(),
         if (lastModified != null) 'lastModified': lastModified!.toIso8601String(),
+        if (updatedAt != null) 'updatedAt': updatedAt!.toIso8601String(),
         'annotationCount': annotationCount,
         'editLocked': editLocked,
         if (pdfStorageUrl != null) 'pdfStorageUrl': pdfStorageUrl,
@@ -98,6 +102,7 @@ class ProjectMetadata {
         photoStorageUrl: json['photoStorageUrl'] as String?,
         createdAt: DateTime.parse(json['createdAt'] as String),
         lastModified: json['lastModified'] != null ? DateTime.parse(json['lastModified'] as String) : null,
+        updatedAt: json['updatedAt'] != null ? DateTime.tryParse(json['updatedAt'] as String) : null,
         annotationCount: json['annotationCount'] as int,
         editLocked: json['editLocked'] as bool? ?? false,
         pdfStorageUrl: json['pdfStorageUrl'] as String?,

@@ -56,6 +56,7 @@ class TaskItem {
   final FontWeight fontWeight;
   final DateTime createdAt;
   final DateTime? dueDate;
+  final DateTime? updatedAt;
   final List<String> tags;
   final List<DocumentAttachment> attachments;
 
@@ -74,6 +75,7 @@ class TaskItem {
     this.fontWeight = FontWeight.normal,
     required this.createdAt,
     this.dueDate,
+    this.updatedAt,
     this.tags = const [],
     this.attachments = const [],
   });
@@ -89,6 +91,7 @@ class TaskItem {
     double? fontSize,
     FontWeight? fontWeight,
     Object? dueDate = _unset,
+    DateTime? updatedAt,
     List<String>? tags,
     List<DocumentAttachment>? attachments,
   }) {
@@ -107,6 +110,7 @@ class TaskItem {
       fontWeight: fontWeight ?? this.fontWeight,
       createdAt: createdAt,
       dueDate: identical(dueDate, _unset) ? this.dueDate : dueDate as DateTime?,
+      updatedAt: updatedAt ?? this.updatedAt,
       tags: tags ?? this.tags,
       attachments: attachments ?? this.attachments,
     );
@@ -125,6 +129,7 @@ class TaskItem {
     'fontWeight': fontWeight.index,
     'createdAt': createdAt.toIso8601String(),
     if (dueDate != null) 'dueDate': dueDate!.toIso8601String(),
+    if (updatedAt != null) 'updatedAt': updatedAt!.toIso8601String(),
     'tags': tags,
     if (attachments.isNotEmpty)
       'attachments': attachments
@@ -163,6 +168,9 @@ class TaskItem {
           DateTime.now(),
       dueDate: json['dueDate'] != null
           ? DateTime.tryParse(json['dueDate'] as String)
+          : null,
+      updatedAt: json['updatedAt'] != null
+          ? DateTime.tryParse(json['updatedAt'] as String)
           : null,
       tags:
           (json['tags'] as List<dynamic>?)?.map((e) => e.toString()).toList() ??

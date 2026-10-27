@@ -127,7 +127,7 @@ class ConversationsService {
                 .collection('dm_conversations')
                 .where('participantIds', arrayContains: uid)
                 .snapshots()
-                .listen((_) => emit()),
+                .listen((_) => emit(), onError: (_) {}),
           );
         }
       },
