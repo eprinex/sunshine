@@ -17,8 +17,6 @@ Kullanıcıların fotoğraflar üzerine ölçüm, şekil ve metin ekleyebildiği
 | `lib/features/annotate/annotate_controller.dart` | State yönetimi |
 | `lib/features/annotate/annotate_painter.dart` | Canvas çizim |
 | `lib/features/annotate/annotation_model.dart` | Veri modeli |
-| `lib/features/annotate/project_service.dart` | Proje kayıt/yükleme |
-| `lib/features/annotate/pdf_export_service.dart` | PDF dışa aktarma |
 
 ---
 

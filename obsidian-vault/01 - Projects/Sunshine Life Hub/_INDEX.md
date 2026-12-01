@@ -13,7 +13,6 @@
 | Annotation System | 🟡 Geliştiriliyor |
 | Auth & Cloud | 🟡 Geliştiriliyor |
 | Games | 🟢 Tamamlandı |
-| Radio Player | 🟢 Tamamlandı |
 | Social Integration | 🟢 Tamamlandı |
 | Work Tools | 🟡 Geliştiriliyor |
 | Sync & Backup | 🟡 Geliştiriliyor |
@@ -26,7 +25,6 @@
 - [[Annotate System]]
 - [[Auth & Cloud]]
 - [[Games]]
-- [[Radio Player]]
 - [[Social Integration]]
 - [[Work Tools]]
 - [[Sync & Backup]]

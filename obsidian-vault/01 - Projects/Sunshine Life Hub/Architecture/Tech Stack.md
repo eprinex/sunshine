@@ -55,7 +55,6 @@
 
 | Paket | Kullanım |
 |---|---|
-| `just_audio` | Radyo streaming |
 | `audioplayers` | Ses oynatma |
 | `audio_session` | Sistem ses oturumu |
 | `image_picker` | Galeri/kamera seçimi |

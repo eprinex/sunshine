@@ -26,7 +26,6 @@
     /annotate/:id → AnnotateScreen
     /folder/:id  → FolderDetailScreen
     /trash       → TrashScreen
-  /radio         → RadioScreen
   /games         → GamesScreen
   /social        → SocialScreen
   /work          → WorkScreen

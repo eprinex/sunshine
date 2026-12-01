@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sunshine_life_hub/services/backup/delta_sync_manager.dart';
 import 'sync_status_indicator.dart';
 import 'sync_progress_bar.dart';
 import 'offline_status_indicator.dart';
@@ -187,8 +189,7 @@ class ManualSyncButton extends ConsumerWidget {
 }
 
 /// Last sync time provider
-final lastSyncTimeProvider = StreamProvider<DateTime?>((ref) {
-  // This would be implemented with actual last sync time tracking
-  // For now, return a mock stream
-  return Stream.value(DateTime.now().subtract(const Duration(minutes: 5)));
+final lastSyncTimeProvider = FutureProvider<DateTime?>((ref) async {
+  final prefs = await SharedPreferences.getInstance();
+  return DeltaSyncManager(prefs).getLastSyncTime();
 });

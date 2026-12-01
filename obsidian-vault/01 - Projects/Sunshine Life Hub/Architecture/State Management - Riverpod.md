@@ -35,7 +35,6 @@ lib/
 |---|---|---|
 | AuthController | `auth_controller.dart` | Kullanıcı oturumu |
 | AnnotateController | `annotate_controller.dart` | Annotation state |
-| RadioController | `radio_controller.dart` | Radyo oynatma |
 | ThemeController | `theme_controller.dart` | Tema |
 | AccentController | `accent_controller.dart` | Renk aksanı |
 
