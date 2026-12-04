@@ -60,3 +60,6 @@ app.*.map.json
 *.jks
 *.keystore
 
+# Firebase CLI local cache
+.firebase/
+

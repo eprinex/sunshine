@@ -2,7 +2,7 @@
   "name": "superapp-functions",
   "description": "FCM push when chat messages or project shares are created",
   "engines": {
-    "node": "20"
+    "node": "22"
   },
   "main": "index.js",
   "dependencies": {
