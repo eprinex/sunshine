@@ -11,6 +11,14 @@ class TeamService {
 
   String? get _currentUid => _auth.currentUser?.uid;
 
+  /// `teamIds` custom claim'i Storage/RTDB kurallarında üyelik kanıtı.
+  /// Üyelik değişince token'ı zorla yenile ki claim hemen geçerli olsun.
+  Future<void> _refreshTeamClaims() async {
+    try {
+      await _auth.currentUser?.getIdToken(true);
+    } catch (_) {}
+  }
+
   Future<Team> createTeam({
     required String name,
     required String captainName,
@@ -36,6 +44,7 @@ class TeamService {
     );
 
     await doc.set(team.toFirestore());
+    await _refreshTeamClaims();
     return team;
   }
 
@@ -80,12 +89,14 @@ class TeamService {
     await _teamsRef.doc(teamId).update({
       'members.$uid': member.toMap(),
     });
+    await _refreshTeamClaims();
   }
 
   Future<void> removeMember(String teamId, String uid) async {
     await _teamsRef.doc(teamId).update({
       'members.$uid': FieldValue.delete(),
     });
+    await _refreshTeamClaims();
   }
 
   Future<void> updateRole(String teamId, String uid, TeamRole role) async {

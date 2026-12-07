@@ -1,4 +1,5 @@
-const { onDocumentCreated, onDocumentDeleted, onDocumentUpdated } = require("firebase-functions/v2/firestore");
+const { onDocumentCreated, onDocumentDeleted, onDocumentUpdated, onDocumentWritten } = require("firebase-functions/v2/firestore");
+const { getAuth } = require("firebase-admin/auth");
 const { onSchedule } = require("firebase-functions/v2/scheduler");
 const { initializeApp } = require("firebase-admin/app");
 const { getFirestore } = require("firebase-admin/firestore");
@@ -549,3 +550,38 @@ exports.onExternalFoodOrderUpdated = onDocumentUpdated(
     }
   },
 );
+
+// ─── TEAM CLAIMS (Storage/RTDB üyelik kanıtı) ────────────────────────────────
+// teams/{teamId}.members değişince Auth custom claim `teamIds` güncellenir.
+// Storage ve RTDB kuralları bu claim'e bakar; claim token yenilenince geçerli.
+
+async function rebuildUserTeamClaims(uid) {
+  const auth = getAuth();
+  const snap = await db.collection("teams").get();
+  const teamIds = {};
+  snap.forEach((doc) => {
+    const members = doc.data()?.members || {};
+    if (members[uid]) teamIds[doc.id] = true;
+  });
+  const user = await auth.getUser(uid).catch(() => null);
+  if (!user) return;
+  const claims = { ...(user.customClaims || {}) };
+  if (Object.keys(teamIds).length) {
+    claims.teamIds = teamIds;
+  } else {
+    delete claims.teamIds;
+  }
+  await auth.setCustomUserClaims(uid, claims);
+}
+
+exports.syncTeamClaims = onDocumentWritten("teams/{teamId}", async (event) => {
+  const before = event.data?.before?.data() || {};
+  const after = event.data?.after?.data() || {};
+  const beforeMembers = Object.keys(before.members || {});
+  const afterMembers = Object.keys(after.members || {});
+
+  const toRefresh = new Set([...beforeMembers, ...afterMembers]);
+  for (const uid of toRefresh) {
+    await rebuildUserTeamClaims(uid);
+  }
+});

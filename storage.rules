@@ -21,10 +21,12 @@ service firebase.storage {
       allow delete: if request.auth != null;
     }
 
-    // Takım
+    // Takım — üyelik Auth custom claim `teamIds` ile kanıtlanır (üye olmayan
+    // giriş yapmış kullanıcı bile okuyamaz/yazamaz). Claim, teams/{id}
+    // değişince Cloud Function `syncTeamClaims` tarafından yazılır.
     match /teams/{teamId}/{allPaths=**} {
-      allow read: if request.auth != null;
-      allow write: if request.auth != null;
+      allow read, write: if request.auth != null
+        && request.auth.token.get('teamIds', {}).get(teamId, false) == true;
     }
 
     // Uygulama içi güncelleme APK — herkese okuma (bayat token / 403 önlenir).

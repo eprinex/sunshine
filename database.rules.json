@@ -94,43 +94,43 @@
     },
     "teams": {
       "$teamId": {
-        ".read": "auth != null",
-        ".write": "auth != null",
+        ".read": "auth != null && auth.token.teamIds[$teamId] == true",
+        ".write": "auth != null && auth.token.teamIds[$teamId] == true",
         "activeMembers": {
           "$userId": {
-            ".read": "auth != null",
-            ".write": "auth != null && auth.uid == $userId"
+            ".read": "auth != null && auth.token.teamIds[$teamId] == true",
+            ".write": "auth != null && auth.token.teamIds[$teamId] == true && auth.uid == $userId"
           }
         },
         "drawings": {
           "$projectId": {
-            ".read": "auth != null",
-            ".write": "auth != null",
+            ".read": "auth != null && auth.token.teamIds[$teamId] == true",
+            ".write": "auth != null && auth.token.teamIds[$teamId] == true",
             "activeUsers": {
               "$userId": {
-                ".read": "auth != null",
-                ".write": "auth != null && auth.uid == $userId"
+                ".read": "auth != null && auth.token.teamIds[$teamId] == true",
+                ".write": "auth != null && auth.token.teamIds[$teamId] == true && auth.uid == $userId"
               }
             },
             "annotations": {
-              ".read": "auth != null",
-              ".write": "auth != null"
+              ".read": "auth != null && auth.token.teamIds[$teamId] == true",
+              ".write": "auth != null && auth.token.teamIds[$teamId] == true"
             },
             "deletions": {
-              ".read": "auth != null",
-              ".write": "auth != null"
+              ".read": "auth != null && auth.token.teamIds[$teamId] == true",
+              ".write": "auth != null && auth.token.teamIds[$teamId] == true"
             },
             "liveChanges": {
-              ".read": "auth != null",
-              ".write": "auth != null"
+              ".read": "auth != null && auth.token.teamIds[$teamId] == true",
+              ".write": "auth != null && auth.token.teamIds[$teamId] == true"
             },
             "frozen": {
-              ".read": "auth != null",
-              ".write": "auth != null"
+              ".read": "auth != null && auth.token.teamIds[$teamId] == true",
+              ".write": "auth != null && auth.token.teamIds[$teamId] == true"
             },
             "objects3d": {
-              ".read": "auth != null",
-              ".write": "auth != null"
+              ".read": "auth != null && auth.token.teamIds[$teamId] == true",
+              ".write": "auth != null && auth.token.teamIds[$teamId] == true"
             }
           }
         }

@@ -55,6 +55,12 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
       return;
     }
 
+    // teamIds custom claim'i Storage/RTDB kurallarında üyelik kanıtı;
+    // açılışta token'ı yenile ki claim güncel olsun.
+    try {
+      await FirebaseAuth.instance.currentUser?.getIdToken(true);
+    } catch (_) {}
+
     final active = await AccountAccessService.ensureActive();
     if (!mounted) return;
     if (!active) {
