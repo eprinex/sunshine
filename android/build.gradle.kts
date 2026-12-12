@@ -24,16 +24,28 @@ subprojects {
 subprojects {
     project.evaluationDependsOn(":app")
 }
-// receive_sharing_intent 1.8.0 compiles its Java sources for JVM 1.8.
-// Keep its Kotlin compilation on the same target when Gradle runs on JDK 21.
+// receive_sharing_intent 1.8.0: Java tarafı JVM 11 derleniyor; Kotlin
+// hedefini aynı seviyeye sabitle (yoksa 1.8 kalıp "inconsistent JVM target"
+// hatası veriyor).
 subprojects {
     if (name == "receive_sharing_intent") {
         tasks.withType<KotlinCompile>().configureEach {
             compilerOptions {
-                jvmTarget.set(JvmTarget.JVM_1_8)
+                jvmTarget.set(JvmTarget.JVM_11)
             }
         }
     }
+}
+
+// Bazı eski plugin'ler (flutter_webrtc vb.) compileSdk'yı 31'de sabitliyor;
+// androidx bağımlılıkları 34+ istediği için hepsini 36'ya çek.
+subprojects {
+    fun bumpCompileSdk() {
+        if (pluginManager.hasPlugin("com.android.library")) {
+            the<com.android.build.gradle.LibraryExtension>().compileSdk = 36
+        }
+    }
+    if (state.executed) bumpCompileSdk() else afterEvaluate { bumpCompileSdk() }
 }
 
 tasks.register<Delete>("clean") {
