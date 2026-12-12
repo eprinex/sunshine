@@ -1,11 +1,14 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:sunshine_life_hub/features/annotate/annotation_storage_service.dart';
 import 'package:sunshine_life_hub/features/annotate/folder_model.dart';
 import 'package:sunshine_life_hub/features/annotate/folder_storage_service.dart';
 import 'package:sunshine_life_hub/features/annotate/services/project_share_service.dart';
 import 'package:sunshine_life_hub/features/friends/models/friend_models.dart';
+import 'package:sunshine_life_hub/features/team_collab/models/team_folder_item.dart';
 import 'package:sunshine_life_hub/features/team_collab/models/team_model.dart';
 import 'package:sunshine_life_hub/features/team_collab/services/support_ticket_service.dart';
+import 'package:sunshine_life_hub/features/team_collab/services/team_folder_service.dart';
 import 'package:sunshine_life_hub/features/work/models/task_item.dart';
 
 enum GlobalSearchGroup {
@@ -120,6 +123,11 @@ class GlobalSearchService {
 
   final FolderStorageService _folders;
   final AnnotationStorageService _annotations;
+  final TeamFolderService _teamFolders = TeamFolderService();
+
+  /// Takım öğeleri kısa süreli cache — her tuşta Firestore okumasın.
+  final Map<String, (DateTime, List<TeamFolderItem>)> _teamItemsCache = {};
+  static const _teamCacheTtl = Duration(seconds: 30);
 
   static const _settingsEntries = <(String, String, String)>[
     ('Yemek Listesi', 'Günün menüsü ve dışarı sipariş', '/meal-menu'),
@@ -156,7 +164,7 @@ class GlobalSearchService {
             GlobalSearchHit(
               group: GlobalSearchGroup.folders,
               title: item.name,
-              subtitle: 'Klasör',
+              subtitle: 'Kişisel · Klasör',
               route: '/annotate',
               extra: {'folderId': item.id},
             ),
@@ -166,7 +174,7 @@ class GlobalSearchService {
             GlobalSearchHit(
               group: GlobalSearchGroup.projects,
               title: item.name,
-              subtitle: _projectTypeLabel(item.type),
+              subtitle: 'Kişisel · ${_projectTypeLabel(item.type)}',
               route: '/annotate',
               extra: {'projectId': item.projectId, 'folderItemId': item.id},
             ),
@@ -198,7 +206,7 @@ class GlobalSearchService {
             GlobalSearchHit(
               group: GlobalSearchGroup.annotations,
               title: title,
-              subtitle: project.name,
+              subtitle: 'Kişisel · ${project.name}',
               route: '/annotate',
               extra: {'projectId': project.id},
             ),
@@ -206,6 +214,49 @@ class GlobalSearchService {
         }
       }
     } catch (_) {}
+
+    // Takım klasörleri / projeleri — üyelik Firestore kurallarıyla zaten
+    // sınırlı; isim + not + proje notu içinde ara.
+    for (final team in input.teams) {
+      List<TeamFolderItem> items;
+      try {
+        final cached = _teamItemsCache[team.id];
+        if (cached != null &&
+            DateTime.now().difference(cached.$1) < _teamCacheTtl) {
+          items = cached.$2;
+        } else {
+          items = await _teamFolders.watchFolders(team.id).first;
+          _teamItemsCache[team.id] = (DateTime.now(), items);
+        }
+      } catch (_) {
+        continue;
+      }
+      final uid = FirebaseAuth.instance.currentUser?.uid;
+      final isCaptain = uid != null &&
+          team.getRole(uid) == TeamRole.captain;
+      for (final item in items) {
+        if (item.isTrashed) continue;
+        if (uid != null &&
+            !item.canAccess(uid, isCaptain: isCaptain)) {
+          continue;
+        }
+        final hay = '${item.name} ${item.note ?? ''} ${item.projectNote ?? ''}'
+            .toLowerCase();
+        if (!hay.contains(q)) continue;
+        final isFolder = item.type == TeamFolderItemType.folder;
+        hits.add(
+          GlobalSearchHit(
+            group: isFolder
+                ? GlobalSearchGroup.folders
+                : GlobalSearchGroup.projects,
+            title: item.name,
+            subtitle: 'Takım: ${team.name} · ${_teamItemTypeLabel(item.type)}',
+            route: '/team-collaboration',
+            extra: {'teamId': team.id, 'teamItemId': item.id},
+          ),
+        );
+      }
+    }
 
     for (final team in input.teams) {
       if (!team.name.toLowerCase().contains(q)) continue;
@@ -326,6 +377,21 @@ class GlobalSearchService {
       ordered.addAll(byGroup[g] ?? const []);
     }
     return ordered;
+  }
+
+  String _teamItemTypeLabel(TeamFolderItemType type) {
+    switch (type) {
+      case TeamFolderItemType.folder:
+        return 'Klasör';
+      case TeamFolderItemType.image:
+        return 'Görsel';
+      case TeamFolderItemType.canvas:
+        return 'Tuval';
+      case TeamFolderItemType.canvas3d:
+        return '3D Tuval';
+      case TeamFolderItemType.pdf:
+        return 'PDF';
+    }
   }
 
   String _projectTypeLabel(FolderItemType type) {

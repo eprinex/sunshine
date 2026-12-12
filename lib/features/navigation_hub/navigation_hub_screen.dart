@@ -33,6 +33,7 @@ import 'package:sunshine_life_hub/features/team_collab/models/team_folder_item.d
 import 'package:sunshine_life_hub/features/team_collab/models/team_model.dart';
 import 'package:sunshine_life_hub/features/team_collab/screens/team_dm_chat_screen.dart';
 import 'package:sunshine_life_hub/features/team_collab/screens/team_draw_screen.dart';
+import 'package:sunshine_life_hub/features/team_collab/screens/team_folder_screen.dart';
 import 'package:sunshine_life_hub/features/team_collab/services/support_ticket_service.dart';
 import 'package:sunshine_life_hub/features/weather/weather_service.dart';
 import 'package:sunshine_life_hub/features/work/controllers/task_controller.dart';
@@ -229,7 +230,17 @@ class _NavigationHubScreenState extends ConsumerState<NavigationHubScreen>
         return;
       }
       if (teamId != null) {
-        context.push('/team-collaboration?teamId=$teamId');
+        final teamItemId = extra['teamItemId'] as String?;
+        if (teamItemId != null) {
+          await Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => TeamFolderScreen(teamId: teamId),
+            ),
+          );
+        } else {
+          context.push('/team-collaboration?teamId=$teamId');
+        }
         return;
       }
     }
